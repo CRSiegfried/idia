@@ -250,7 +250,7 @@ Asked alone and asked first of three, the same question moved by 0.010 on clef a
 
 ## GLiNER
 
-`Gliner(*, model="fastino/gliner2.5-small-v1", revision="7132dc4561c3f94563c6147e75ffa8ef34c4964a", threshold=0.5, runtime=None)`, registered as `gliner`, runs the GLiNER2 span extractor `fastino/gliner2.5-small-v1` in this process with gliner2, for `extraction` of text.
+`Gliner(*, model="fastino/gliner2.5-small-v1", revision="7132dc4561c3f94563c6147e75ffa8ef34c4964a", threshold=0.5, runtime=None, capabilities=None)`, registered as `gliner`, runs the GLiNER2 span extractor `fastino/gliner2.5-small-v1` in this process with gliner2, for `extraction` of text.
 Its `name` is `gliner` and its `model` the checkpoint's id.
 It is the one leaf idia ships that makes no wire call: what this section calls the pass is one forward pass of the model.
 

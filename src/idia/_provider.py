@@ -113,6 +113,7 @@ if TYPE_CHECKING:
         revision: str | None = ...,
         threshold: float = ...,
         runtime: GlinerRuntime | None = ...,
+        capabilities: Capabilities | None = ...,
         retry: RetryPolicy = ...,
         concurrency: ConcurrencyLimit | None = ...,
         rate: RateLimiter | None = ...,
@@ -215,6 +216,7 @@ if TYPE_CHECKING:
         revision: str | None = ...,
         threshold: float = ...,
         runtime: GlinerRuntime | None = ...,
+        capabilities: Capabilities | None = ...,
     ) -> Leaf: ...
 
     @overload

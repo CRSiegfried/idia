@@ -139,6 +139,7 @@ protocol the private module defines, imported under `TYPE_CHECKING`:
         revision: str | None = ...,
         threshold: float = ...,
         runtime: GlinerRuntime | None = ...,
+        capabilities: Capabilities | None = ...,
     ) -> Leaf: ...
 ```
 

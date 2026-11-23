@@ -6,6 +6,7 @@ its provenance, its lifecycle and its estimator. No test here needs gliner2 or t
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import importlib.metadata
 import threading
 from collections.abc import Mapping, Sequence
@@ -79,6 +80,14 @@ def test_the_leaf_is_named_and_pinned_by_default() -> None:
     assert leaf.capabilities is _RECORD
     assert leaf._revision == REVISION == _gliner._REVISION
     assert repr(leaf) == f"Gliner(revision={REVISION!r})"
+    asyncio.run(leaf.aclose())
+
+
+def test_a_changed_copy_of_the_record_replaces_it() -> None:
+    record = dataclasses.replace(_RECORD, max_questions=4)
+    leaf = Gliner(capabilities=record)
+    assert leaf.capabilities is record
+    assert Gliner(capabilities=None).capabilities is _RECORD
     asyncio.run(leaf.aclose())
 
 
