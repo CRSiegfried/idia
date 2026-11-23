@@ -7,6 +7,7 @@ All notable changes to idia are recorded here. The format follows [Keep a Change
 ### Added
 
 - `Rule.reported_invalid`, a rule a leaf sets itself: the provider reported its own answer invalid or incomplete. Clairic sets it for an answer the wire marks `valid: false` or `complete: false`, observed as the flags sent false joined by commas, with `:` and the wire's `failure_reason` after them when it gives one, the answer as mapped kept in the fault; a candidate shape under such a flag records `candidate_shape` after it. `validate` never sets it and passes such a fault through unchanged.
+- `Gliner(capabilities=...)`, and the same keyword on `idia.provider("gliner")` and `idia.leaf("gliner")`: a changed copy of the declared record replaces it, as for every other leaf.
 
 ### Changed
 

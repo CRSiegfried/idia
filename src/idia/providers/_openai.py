@@ -183,7 +183,7 @@ def map_status_error(
     error: openai.APIStatusError, credentials: tuple[str, ...] = ()
 ) -> ProviderError:
     """The status table over the SDK's error, a quota exhausted arriving as 429 made not
-    retryable; ``credentials`` are filtered out of the body's detail before its cut."""
+    retryable; ``credentials`` are filtered out of the body's detail, which is kept whole."""
     response = error.response
     mapped = status_error(
         error.status_code,

@@ -207,7 +207,8 @@ class Gliner:
     loaded, which needs no load. Its weights are the caller's to name: the leaf reports a
     ``revision`` the caller passed as the snapshot, as the caller's claim, and with none
     passed reports no snapshot and warns ``no-snapshot``. Loading and every pass run on
-    one worker the leaf owns, one at a time.
+    one worker the leaf owns, one at a time. ``capabilities`` replaces the declared
+    record, for a caller who knows better.
     """
 
     def __init__(
@@ -217,6 +218,7 @@ class Gliner:
         revision: str | None = _PINNED,
         threshold: float = _THRESHOLD,
         runtime: GlinerRuntime | None = None,
+        capabilities: Capabilities | None = None,
     ) -> None:
         if model != _MODEL:
             raise ValueError(f"Gliner does not know the model {model!r}; known: {_MODEL}")
@@ -224,6 +226,7 @@ class Gliner:
             raise ValueError(f"the threshold is in (0, 1], not {threshold!r}")
         if revision is not None and not str(revision).strip():
             raise ValueError("a revision names a commit, branch or tag; pass None for none")
+        self._capabilities = capabilities if capabilities is not None else _RECORD
         self._revision = revision
         self._threshold = threshold
         self._runtime = runtime
@@ -251,7 +254,7 @@ class Gliner:
 
     @property
     def capabilities(self) -> Capabilities:
-        return _RECORD
+        return self._capabilities
 
     @property
     def estimator(self) -> TokenEstimator:
@@ -358,7 +361,9 @@ class Gliner:
             for question in wire_request.questions
             if labels[question.key] in found
         }
-        answers, warnings = validate_answers(wire_request.questions, mapped, _RECORD.rounding)
+        answers, warnings = validate_answers(
+            wire_request.questions, mapped, self._capabilities.rounding
+        )
         if self._snapshot is None:
             warnings += (
                 Notice(
@@ -377,7 +382,7 @@ class Gliner:
         return WireResponse(
             answers=answers,
             elicitation="passthrough",
-            calibrated=_RECORD.calibrated,
+            calibrated=self._capabilities.calibrated,
             model_reported=_MODEL,
             snapshot=self._snapshot,
             prompt_sent={
