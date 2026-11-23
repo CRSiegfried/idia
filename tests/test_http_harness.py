@@ -1312,7 +1312,6 @@ _READ_BY_NAME: Final = frozenset(
         "openai-chat/gpt-4.1/base/score-absent-level.json",
         "cloudflare-clairic/clairic/base/candidate-estimate.json",
         "cloudflare-clairic/clairic/base/field-name-probe.json",
-        "cloudflare-clairic/clairic/base/list-items-object.json",
         "cloudflare-clairic/clairic/base/past-context/truncated.json",
     }
 )

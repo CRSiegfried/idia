@@ -10,8 +10,9 @@ images in a top-level array; :class:`Clairic` sends ``extraction`` questions as 
 registered as ``cloudflare-clef`` and ``cloudflare-clairic``, installed by the
 ``cloudflare`` extra; ``idia.cloudflare.cloudflare`` routes between them over one client.
 
-Neither model has a pinned version: the wire reports the short name, so every response
-carries a ``no-snapshot`` warning saying that alias drift cannot be detected from it.
+Neither model has a pinned version: the wire reports a name with no version (Clef its short
+name, Clairic ``clairic-27b``), so every response carries a ``no-snapshot`` warning saying
+that alias drift cannot be detected from it.
 """
 
 from __future__ import annotations
@@ -32,7 +33,6 @@ from idia.core import (
     UNBOUNDED,
     WARNING_EXTRA_ANSWER_KEY,
     WARNING_NO_SNAPSHOT,
-    WARNING_PROVIDER_TRUNCATED,
     Capabilities,
     Deadline,
     ExtractionAnswer,
@@ -58,6 +58,7 @@ from idia.core import (
     WireRequest,
     WireResponse,
     _image_media_type,  # pyright: ignore[reportPrivateUsage]
+    _image_size,  # pyright: ignore[reportPrivateUsage]
     _without_keys,  # pyright: ignore[reportPrivateUsage]
     unknown_options,
 )
@@ -92,8 +93,12 @@ _CLEF_NAMES: Final[Mapping[str, str]] = {
 }
 """Each name a Clef leaf takes, short or full, and the short name it reports."""
 _CLAIRIC_MODEL: Final = "clairic"
+_CLAIRIC_TOKENS: Final = 65_273
+"""The input tokens one Clairic prompt, the state and its fields, may hold. The wire
+refuses a larger one with 422 and code 3030, saying that no input was truncated."""
 _CLAIRIC_NAMES: Final = frozenset({_CLAIRIC_MODEL, f"{_CATALOG}{_CLAIRIC_MODEL}"})
-"""The two names Clairic takes, short and full; it reports the short one."""
+"""The two names Clairic takes, short and full; the leaf's ``model`` is the short one,
+while the wire reports ``clairic-27b``."""
 _REFERENCE_DATE: Final = "reference_date"
 _CLEF_OPTIONS: Final[frozenset[str]] = frozenset({_REFERENCE_DATE})
 """Clef reads no option. It knows Clairic's ``reference_date`` and neither sends it nor
@@ -125,18 +130,46 @@ _DISTRIBUTION_KEYS: Final = frozenset(
 # The estimators, fitted to the recorded usage. Clef counted a 5,941-character state at
 # about 4 characters a token and the state once however many questions; an image costs
 # (w/32)*(h/32)+3 tokens capped at 1,024, and an ImagePart carries no size, so every image
-# is costed at the cap. Clairic counted 133 to 148 schema tokens for one field and 76 state
-# tokens for 296 characters (43 for 79 digit-heavy ones); it may split the fields into
-# passes that each see the whole input, so the estimate is of one pass holding every field,
-# which is what the context limit bounds.
+# is costed at the cap.
 _CLEF_OVERHEAD: Final = 260
 _CLEF_STATE_CHARS: Final = 4
 _CLEF_QUESTION_CHARS: Final = 4
-_CLAIRIC_OVERHEAD: Final = 0
-_CLAIRIC_STATE_CHARS: Final = 3
-_CLAIRIC_FIELD_TOKENS: Final = 150
 _IMAGE_TOKENS: Final = 1_024
 _MARGIN: Final = 0.1
+
+# Clairic's limit is per prompt, the state and its fields; the wire may send the state
+# again in further prompts, which ``input_tokens`` counts, but each prompt is bounded alone,
+# so the estimate is of one prompt holding the state once and every field asked. Recorded
+# in November 2026: 76 state tokens for 296 characters, 59 for 224 and 41,738 for 167,507
+# (about 4 characters a token), 43 for 79 digit-heavy ones (about 1.8) and 27 for 77
+# holding emoji, so text is costed at a token per ASCII digit and 3 characters a token for
+# the rest; schema tokens of 109 and 110 for one text field, 430 for two, 116 for one
+# number and 219 for a time and a datetime, and 1,160 to 1,340 for one list, 2,528 for
+# two. Each field is costed by its value type, a list at the list cost whatever its items,
+# plus its instruction as text; its name is not costed.
+# Clairic codes an image in 32-pixel patches plus 2 markers, scaling one under about
+# 65,000 pixels up to that area, keeping its aspect, and none down, with no cap stated. An
+# image whose size its PNG or JPEG header gives is costed by that rule; any other is
+# costed as a 2,048-pixel square, 4,096 patches and the markers, and a larger one is
+# under-counted, which the wire refuses as past its context.
+_CLAIRIC_OVERHEAD: Final = 10
+_CLAIRIC_TEXT_CHARS: Final = 3
+_CLAIRIC_PATCH: Final = 32
+_CLAIRIC_IMAGE_MARKERS: Final = 2
+_CLAIRIC_MIN_IMAGE_AREA: Final = 65_000
+_CLAIRIC_FIELD_TOKENS: Final[Mapping[str, int]] = {
+    "text": 220,
+    "number": 130,
+    "date": 130,
+    "time": 130,
+    "datetime": 130,
+    "duration": 130,
+}
+"""The schema tokens of one field that is not a list, by value type."""
+_CLAIRIC_LIST_TOKENS: Final = 1_350
+"""The schema tokens of one list field, whatever its item type."""
+_CLAIRIC_IMAGE_TOKENS: Final = 4_098
+"""An image whose size cannot be read: a 2,048-pixel square's patches and markers."""
 
 
 def _clef_record(model: str) -> Capabilities:
@@ -183,8 +216,8 @@ def _clairic_record() -> Capabilities:
         kinds=frozenset({"extraction"}),
         modalities=frozenset({"text", "image"}),
         image_carriers=frozenset({"array"}),
-        max_input_tokens=65_536,
-        max_question_tokens=65_536,
+        max_input_tokens=_CLAIRIC_TOKENS,
+        max_question_tokens=_CLAIRIC_TOKENS,
         max_body_bytes=16_777_216,
         max_questions=UNBOUNDED,
         max_images=_MAX_IMAGES,
@@ -234,21 +267,63 @@ class _ClefEstimator:
         return TokenEstimate(tokens=tokens, margin=self.margin)
 
 
+def _clairic_text_tokens(text: str) -> int:
+    """A text's tokens as Clairic counts them, rounded up: one per ASCII digit and one per
+    3 of the other characters."""
+    digits = sum(character in "0123456789" for character in text)
+    return digits + math.ceil((len(text) - digits) / _CLAIRIC_TEXT_CHARS)
+
+
+def _clairic_field_tokens(question: Question) -> int:
+    """One field's schema tokens: a list's whatever its items, else its value type's, a
+    question with no value type or one Clairic does not know, which the leaf refuses, at
+    the largest scalar cost; plus its instruction's text, as sent."""
+    if question.is_list:
+        base = _CLAIRIC_LIST_TOKENS
+    else:
+        fallback = max(_CLAIRIC_FIELD_TOKENS.values())
+        base = _CLAIRIC_FIELD_TOKENS.get(question.value_type or "", fallback)
+    instruction = question.instruction
+    text = (
+        instruction
+        if isinstance(instruction, str)
+        else json.dumps(instruction, ensure_ascii=False, default=_plain)
+    )
+    return base + _clairic_text_tokens(text)
+
+
+def _clairic_image_tokens(image: ImagePart) -> int:
+    """One image's tokens: by Clairic's rule where its PNG or JPEG header gives its size,
+    one under 65,000 pixels scaled up to that area with its aspect kept, each side rounded
+    up to whole 32-pixel patches, plus 2 markers; 4,098 where the size cannot be read."""
+    size = _image_size(image.data)
+    if size is None or min(size) <= 0:
+        return _CLAIRIC_IMAGE_TOKENS
+    width, height = size
+    scale = max(1.0, math.sqrt(_CLAIRIC_MIN_IMAGE_AREA / (width * height)))
+    across = math.ceil(math.ceil(width * scale) / _CLAIRIC_PATCH)
+    down = math.ceil(math.ceil(height * scale) / _CLAIRIC_PATCH)
+    return across * down + _CLAIRIC_IMAGE_MARKERS
+
+
 class _ClairicEstimator:
-    """Clairic's estimate of one pass: the state's text at 3 characters a token, 150
-    tokens of schema per field, and 1,024 tokens per image."""
+    """Clairic's estimate of one prompt: 10 tokens, the state's text (a token per ASCII
+    digit, 3 other characters a token), each field's schema by its value type (220 for
+    text, 130 for any other scalar, 1,350 for a list) plus its instruction as text, and
+    each image by its size (4,098 tokens where it cannot be read)."""
 
     def __init__(self) -> None:
         self.margin = _MARGIN
 
     def estimate(self, state: State, questions: Sequence[Question]) -> TokenEstimate:
         text = "".join(part.text for part in state.parts if isinstance(part, TextPart))
-        images = sum(isinstance(part, ImagePart) for part in state.parts)
         tokens = (
             _CLAIRIC_OVERHEAD
-            + math.ceil(len(text) / _CLAIRIC_STATE_CHARS)
-            + len(questions) * _CLAIRIC_FIELD_TOKENS
-            + images * _IMAGE_TOKENS
+            + _clairic_text_tokens(text)
+            + sum(_clairic_field_tokens(question) for question in questions)
+            + sum(
+                _clairic_image_tokens(part) for part in state.parts if isinstance(part, ImagePart)
+            )
         )
         return TokenEstimate(tokens=tokens, margin=self.margin)
 
@@ -382,7 +457,7 @@ class _CloudflareLeaf(HttpLeaf):
         answers, validated = validate_answers(wire_request.questions, mapped, capabilities.rounding)
         snapshot = Notice(
             code=WARNING_NO_SNAPSHOT,
-            message=f"the wire reported the short name {model_reported!r}, with no version: "
+            message=f"the wire reported the model as {model_reported!r}, with no pinned version: "
             "alias drift cannot be detected from the response",
             field="snapshot",
         )
@@ -490,8 +565,11 @@ class Clairic(_CloudflareLeaf):
     It reads one request option, ``reference_date``, an ISO date that resolves dates
     written without a year, and sends it when given. ``model`` is ``clairic`` or its full
     name ``@cf/cloudflare/clairic``, its only model; the leaf reports ``clairic`` either
-    way. Credentials, ``capabilities`` and ``client`` are as for :class:`Clef`. The passes
-    its usage reports go in ``extras`` as ``{"passes": n}``.
+    way, whatever name the wire reports. Credentials, ``capabilities`` and ``client`` are as
+    for :class:`Clef`. The ``passes`` its usage reports, the sequential decoding steps it
+    took, go in ``extras`` as ``{"passes": n}``. An answer it reports invalid or incomplete
+    is that question's fault under ``reported_invalid``; the response's ``truncated`` flag,
+    which says only that some answer is, is not read.
     """
 
     _reports_passes = True
@@ -545,15 +623,6 @@ class Clairic(_CloudflareLeaf):
 
         sent = _sent(body["fields"], wire_request.questions)
         mapped, warnings = _map_answers(sent, answers, read)
-        if result.get("truncated") is True:
-            warnings += (
-                Notice(
-                    code=WARNING_PROVIDER_TRUNCATED,
-                    message="Clairic reported that it truncated the state; the answers are "
-                    "read from what it kept",
-                    field="state",
-                ),
-            )
         return self._response(
             capabilities=self._capabilities,
             wire_request=wire_request,
@@ -984,8 +1053,10 @@ def _span(pair: JsonValue, part: int) -> Span:
 
 def _spans(
     answer: Mapping[str, JsonValue], question: Question, part: int | None
-) -> Span | tuple[Span, ...] | None:
-    """The span, or a list's spans, into the state's one text part; none without one."""
+) -> Span | tuple[Span | None, ...] | None:
+    """The span, or a list's spans, into the state's one text part; none without one. A
+    list's spans are one per item as the wire gives them, an item it places nowhere
+    ``None``."""
     if part is None:
         return None
     if question.is_list:
@@ -994,14 +1065,54 @@ def _spans(
             return None
         if not isinstance(spans, tuple):
             raise _Shape(f"spans {spans!r}")
-        return tuple(_span(pair, part) for pair in spans)
+        return tuple(None if pair is None else _span(pair, part) for pair in spans)
     pair = answer.get("span")
     return None if pair is None else _span(pair, part)
+
+
+_REPORTED_FLAGS: Final = ("valid", "complete")
+"""The flags with which Clairic reports a generated answer of its own as invalid, not
+meeting the field's schema, or incomplete, its generation cut short."""
+
+
+def _reported_invalid(answer: Mapping[str, JsonValue]) -> str | None:
+    """What a fault observes of an answer Clairic reported invalid or incomplete: each
+    flag it sent as ``false``, joined by commas, then ``:`` and its ``failure_reason`` when
+    it sent one; ``None`` for an answer it did not so report."""
+    flags = [flag for flag in _REPORTED_FLAGS if answer.get(flag) is False]
+    if not flags:
+        return None
+    observed = ",".join(flags)
+    reason = answer.get("failure_reason")
+    if isinstance(reason, str) and reason:
+        observed += f":{reason}"
+    return observed
 
 
 def _clairic_answer(
     question: Question, answer: Mapping[str, JsonValue], part: int | None
 ) -> MappedAnswer:
+    """One answer read, or its fault. An answer Clairic itself reported invalid or
+    incomplete is judged first, before its type and shape: it is that question's fault
+    under ``reported_invalid``, holding the answer as mapped, or ``None`` when it does not
+    map. A wrong type or an answer that does not map records ``reported_invalid`` alone; a
+    candidate shape records ``reported_invalid`` then ``candidate_shape``."""
+    reported = _reported_invalid(answer)
+    if reported is None:
+        return _clairic_read(question, answer, part)
+    try:
+        mapped = _clairic_read(question, answer, part)
+    except _Shape:
+        mapped = None
+    failure = RuleFailure(rule=Rule.reported_invalid, observed=reported, bound=None)
+    if isinstance(mapped, Fault):
+        return Fault(key=question.key, failures=(failure, *mapped.failures), mapped=None)
+    return Fault(key=question.key, failures=(failure,), mapped=mapped)
+
+
+def _clairic_read(
+    question: Question, answer: Mapping[str, JsonValue], part: int | None
+) -> ExtractionAnswer | Fault:
     candidate = _candidate(answer)
     if candidate is not None:
         failure = RuleFailure(rule=Rule.candidate_shape, observed=candidate, bound=None)

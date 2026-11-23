@@ -74,6 +74,7 @@ from tests._cloudflare_cases import (
     IMAGE_REQUEST,
     ORDER,
     ORDER_NAMES,
+    PAST_CONTEXT_REFUSED,
     PAST_CONTEXT_TRUNCATED,
     QUESTION_ID_BODY,
     QUESTION_ID_CONTROL,
@@ -610,6 +611,21 @@ def test_the_status_mapper_reads_the_envelopes_error(
     assert error.retry_after == 2.0
 
 
+_OVERSIZE: Final = (
+    "AiError: AiError: AR input exceeds the trained context; no input was truncated "
+    "(0a1c13bf-b2a1-436e-8e44-d654618baff3)"
+)
+
+
+def test_clairic_refuses_a_state_past_its_context_through_the_status_table() -> None:
+    """A prompt past Clairic's context is refused with 422 and code 3030, nothing cut: a
+    non-retryable error quoting the wire whole, as any other 3030."""
+    wire = _Wire(_failing(422, _errors(3030, _OVERSIZE)))
+    error = _raises(_clairic(wire), CLAIRIC_FAILURE)
+    assert error.message == f"HTTP 422: 3030: {_OVERSIZE}"
+    assert (error.is_retryable, error.status_code, error.request_id) == (False, 422, _RAY)
+
+
 def test_an_error_body_nested_too_deeply_still_maps_to_a_provider_error() -> None:
     wire = _Wire(_failing(500, b"[" * 100_000))
     error = _raises(_clef(wire), clef_request("noul"))
@@ -808,9 +824,102 @@ def test_the_estimators() -> None:
     assert with_image.tokens > 1_024 + 260
     clairic = _clairic(_Wire()).estimator
     estimate = clairic.estimate(IMAGE_REQUEST.state, CLAIRIC_PROVIDER.questions)
-    text = cast(TextPart, IMAGE_REQUEST.state.parts[0]).text
-    assert estimate.tokens == -(-len(text) // 3) + 2 * 150 + 1_024
+    text = cast(TextPart, IMAGE_REQUEST.state.parts[0]).text  # no digit
+    home, refunds = (cast(str, q.instruction) for q in CLAIRIC_PROVIDER.questions)
+    assert not any(c.isdigit() for c in text + home + refunds)
+    instructions = -(-len(home) // 3) + -(-len(refunds) // 3)
+    # A 320-pixel square is over 65,000 pixels, so it is not scaled: 10 by 10 patches.
+    assert estimate.tokens == 10 + -(-len(text) // 3) + 220 + 130 + instructions + 102
     assert estimate.margin == 0.1
+    state_only = clairic.estimate(TEXT, ()).tokens
+    by_type = {
+        value_type: clairic.estimate(TEXT, (_extraction("f", value_type, instruction="?"),)).tokens
+        for value_type in ("text", "number", "date", "time", "datetime", "duration")
+    }
+    assert {k: v - state_only - 1 for k, v in by_type.items()} == {  # "?" is one token
+        "text": 220,
+        "number": 130,
+        "date": 130,
+        "time": 130,
+        "datetime": 130,
+        "duration": 130,
+    }
+    for value_type in ("text", "number", "date"):
+        listed = (_extraction("f", value_type, is_list=True, instruction="?"),)
+        assert clairic.estimate(TEXT, listed).tokens - state_only == 1_350 + 1
+
+
+def test_the_clairic_estimate_counts_a_digit_a_token_and_other_characters_three_a_token() -> None:
+    estimator = _clairic(_Wire()).estimator
+    empty = estimator.estimate(State(parts=(TextPart(text=""),)), ()).tokens
+    assert empty == 10
+
+    def state(text: str) -> int:
+        return estimator.estimate(State(parts=(TextPart(text=text),)), ()).tokens - empty
+
+    assert state("2026-10-18") == 8 + 1  # eight digits, two dashes rounded up
+    assert state("abcd") == 2
+    assert state("é🌧️x") == 2
+
+
+def test_the_clairic_estimate_is_exactly_additive_in_its_fields() -> None:
+    """Each field adds its own cost whatever its neighbours and its place: a chunk costs
+    the state alone plus each field's cost alone, in any order."""
+    estimator = _clairic(_Wire()).estimator
+    chunk = (*EXTRACTION.questions, _extraction("odd", "time", instruction="x" * 7))
+    alone = estimator.estimate(TEXT, ()).tokens
+    each = sum(estimator.estimate(TEXT, (q,)).tokens - alone for q in chunk)
+    for order in (chunk, chunk[::-1], chunk[2:] + chunk[:2]):
+        assert estimator.estimate(TEXT, order).tokens - alone == each
+    previous = alone
+    for end in range(1, len(chunk) + 1):
+        current = estimator.estimate(TEXT, chunk[:end]).tokens
+        assert previous < current
+        previous = current
+
+
+def test_the_clairic_estimate_counts_a_long_instruction() -> None:
+    estimator = _clairic(_Wire()).estimator
+    short = estimator.estimate(TEXT, (_extraction("f", "text", instruction="Who?"),))
+    long = estimator.estimate(TEXT, (_extraction("f", "text", instruction="Who? " * 3_000),))
+    assert long.tokens - short.tokens == 5_000 - 2  # 15,000 characters, none a digit
+
+
+def _png_header(width: int, height: int) -> bytes:
+    """A PNG's signature and IHDR chunk alone: enough for its size to be read."""
+    ihdr = width.to_bytes(4, "big") + height.to_bytes(4, "big") + b"\x08\x02\x00\x00\x00"
+    return b"\x89PNG\r\n\x1a\n" + (13).to_bytes(4, "big") + b"IHDR" + ihdr + b"\x00" * 4
+
+
+@pytest.mark.parametrize(
+    ("data", "tokens"),
+    [
+        (_png_header(4_000, 3_000), 125 * 94 + 2),  # not scaled down, no cap
+        (_png_header(320, 320), 10 * 10 + 2),
+        (_png_header(100, 50), 12 * 6 + 2),  # scaled up to 65,000 pixels: 361 by 181
+        (b"not an image", 4_098),
+        (_png_header(0, 10), 4_098),
+    ],
+)
+def test_the_clairic_estimate_costs_an_image_by_its_size(data: bytes, tokens: int) -> None:
+    estimator = _clairic(_Wire()).estimator
+    bare = estimator.estimate(State(parts=(TextPart(text="x"),)), ()).tokens
+    with_image = State(parts=(TextPart(text="x"), ImagePart(data=data, media_type="image/png")))
+    assert estimator.estimate(with_image, ()).tokens - bare == tokens
+
+
+def test_a_near_limit_state_with_several_lists_is_packed_into_requests_that_each_fit() -> None:
+    """A state of about 55,000 estimated tokens leaves room for three lists in one prompt:
+    Fit packs six lists into several wire requests, each fitting Clairic's 65,273 tokens
+    with the margin, every key exactly once."""
+    leaf = _clairic(_Wire())
+    state = State(parts=(TextPart(text="x" * 165_000),))
+    questions = tuple(_extraction(f"list_{n}", "text", is_list=True) for n in range(6))
+    request = Request(state=state, questions=questions, deadline=Deadline.after(30.0))
+    plan = Dispatcher(leaf).plan(request)
+    assert [len(w.questions) for w in plan.wire_requests] == [3, 3]
+    keys = [q.key for wire_request in plan.wire_requests for q in wire_request.questions]
+    assert keys == [q.key for q in questions]
 
 
 def test_the_registry_builds_each_leaf_under_its_name() -> None:
@@ -1131,14 +1240,15 @@ def test_clairic_list_spans_must_be_a_list() -> None:
     assert fault.failures[0].rule is Rule.kind_shape
 
 
-def test_clairic_truncation_is_a_warning_and_the_usage_is_kept_raw() -> None:
+def test_clairic_truncated_adds_no_warning_and_the_usage_is_kept_raw() -> None:
+    """``truncated`` now says only that some answer is invalid or incomplete, which each
+    such answer's own flags report; the wire refuses a state past its context and never
+    cuts one, so no ``provider-truncated`` warning is raised."""
     answers = {"home_team": {"type": "text", "value": "Riverside Rovers", "p_null": 0.0}}
     response = _read(EXTRACTION.questions[:1], answers, truncated=True, state_text="ignored")
     assert response.answers["home_team"] == ExtractionAnswer(value="Riverside Rovers", p_null=0.0)
-    assert [(w.code, w.field) for w in response.warnings] == [
-        (WARNING_PROVIDER_TRUNCATED, "state"),
-        (WARNING_NO_SNAPSHOT, "snapshot"),
-    ]
+    assert [(w.code, w.field) for w in response.warnings] == [(WARNING_NO_SNAPSHOT, "snapshot")]
+    assert WARNING_PROVIDER_TRUNCATED not in [w.code for w in response.warnings]
     assert response.usage is not None
     assert (response.usage.input_tokens, response.usage.output_tokens) == (250, 30)
     assert dict(response.extras) == {"passes": 1}
@@ -1147,11 +1257,213 @@ def test_clairic_truncation_is_a_warning_and_the_usage_is_kept_raw() -> None:
     assert [w.code for w in untruncated.warnings] == [WARNING_NO_SNAPSHOT]
 
 
+# The keys a generated answer carries on the wire as served from November 2026, beside
+# ``type``, ``value``, ``span``, ``p_null`` and ``confidence``; none of them is mapped.
+_GENERATED: Final[dict[str, object]] = {
+    "valid": True,
+    "complete": True,
+    "decoder": "parallel-ar-json-scalar-v1",
+    "tokens": 8,
+    "raw": '"Riverside Rovers"',
+    "grounding_method": "literal_source",
+    "span_method": "unique_literal_match",
+    "p_null_method": "ar_first_token_null_probability",
+    "log_probability": -0.0202,
+    "confidence_method": "ar_sequence_probability",
+}
+
+
+def _served(**answer: object) -> dict[str, object]:
+    """A generated answer as Clairic now serves it: ``answer`` over the unmapped keys."""
+    return {**_GENERATED, **answer}
+
+
+def _served_result(answers: Mapping[str, object]) -> dict[str, object]:
+    usage = {
+        "state_tokens": 76,
+        "image_tokens": 0,
+        "schema_tokens": 430,
+        "input_tokens": 582,
+        "output_tokens": 12,
+        "passes": 8,
+    }
+    return {"model": "clairic-27b", "answers": answers, "truncated": False, "usage": usage}
+
+
+def _read_served(questions: tuple[Question, ...], answers: Mapping[str, object]) -> WireResponse:
+    wire = _Wire(_ok(_served_result(answers)))
+    return _call(_clairic(wire), WireRequest(state=TEXT, questions=questions))
+
+
+def test_clairic_a_served_generated_answer_maps_as_before_and_its_extra_keys_are_not_read() -> None:
+    plain = {"type": "text", "value": "Riverside Rovers", "span": [0, 16]}
+    plain |= {"p_null": 0.0036, "confidence": 0.98}
+    served = _read_served((_extraction("home", "text"),), {"home": _served(**plain)})
+    before = _read((_extraction("home", "text"),), {"home": plain})
+    expected = ExtractionAnswer(
+        value="Riverside Rovers",
+        confidence=0.98,
+        p_null=0.0036,
+        span=Span(part=0, start=0, end=16),
+    )
+    assert served.answers["home"] == before.answers["home"] == expected
+    assert not any(isinstance(answer, Fault) for answer in served.answers.values())
+
+
+def test_clairic_reports_the_served_model_name_and_keeps_its_own() -> None:
+    served = _read_served((_extraction("home", "text"),), {"home": _served(type="text", value="x")})
+    assert served.model_reported == "clairic-27b"
+    assert served.snapshot is None
+    assert [w.code for w in served.warnings] == [WARNING_NO_SNAPSHOT]
+    assert "'clairic-27b'" in served.warnings[0].message
+    assert _clairic(_Wire()).model == "clairic"
+
+
+def test_clairic_keeps_non_zero_output_tokens_and_the_passes_as_reported() -> None:
+    served = _read_served((_extraction("home", "text"),), {"home": _served(type="text", value="x")})
+    assert served.usage is not None
+    assert (served.usage.input_tokens, served.usage.output_tokens) == (582, 12)
+    assert dict(served.extras) == {"passes": 8}
+
+
+def _invalid(observed: str, mapped: ExtractionAnswer | None, key: str = "home") -> Fault:
+    failure = idia.RuleFailure(rule=Rule.reported_invalid, observed=observed, bound=None)
+    return Fault(key=key, failures=(failure,), mapped=mapped)
+
+
+@pytest.mark.parametrize(
+    ("flags", "observed"),
+    [
+        ({"valid": False}, "valid"),
+        ({"complete": False}, "complete"),
+        ({"valid": False, "complete": False}, "valid,complete"),
+    ],
+)
+def test_clairic_an_answer_reported_invalid_or_incomplete_is_a_fault_and_siblings_stand(
+    flags: Mapping[str, object], observed: str
+) -> None:
+    questions = (_extraction("home", "text"), _extraction("away", "text"))
+    answers = {
+        "home": _served(type="text", value=None, span=None, p_null=0.2, confidence=0.0, **flags),
+        "away": _served(type="text", value="Harbour Town", p_null=0.0, confidence=0.9),
+    }
+    response = _read_served(questions, answers)
+    assert response.answers["home"] == _invalid(
+        observed, ExtractionAnswer(value=None, confidence=0.0, p_null=0.2)
+    )
+    assert response.answers["away"] == ExtractionAnswer(
+        value="Harbour Town", confidence=0.9, p_null=0.0
+    )
+
+
+def test_clairic_a_reported_failure_reason_is_carried_and_the_mapped_value_kept_as_given() -> None:
+    answer = _served(
+        type="number", value=4250.5, valid=False, failure_reason="not_in_source", confidence=0.0
+    )
+    response = _read_served((_extraction("refunds", "number"),), {"refunds": answer})
+    assert response.answers["refunds"] == _invalid(
+        "valid:not_in_source",
+        ExtractionAnswer(value=4250.5, confidence=0.0),
+        key="refunds",
+    )
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {"type": "number", "value": 1, "complete": False},
+        {"type": "text", "value": 1, "complete": False, "p_null": "low"},
+        {"type": "list", "value": ["a"], "spans": "0-1", "complete": False},
+    ],
+)
+def test_clairic_a_reported_answer_that_does_not_map_is_one_fault_with_nothing_mapped(
+    answer: Mapping[str, object],
+) -> None:
+    """A wrong type or a wrong shape under a false flag gives the one ``reported_invalid``
+    failure, no other, and nothing mapped."""
+    question = _extraction("home", "text", is_list=answer["type"] == "list")
+    response = _read_served((question,), {"home": answer})
+    assert response.answers["home"] == _invalid("complete", None)
+
+
+def test_clairic_a_reported_candidate_shape_records_both_failures_in_order() -> None:
+    """A candidate shape under a false flag records ``reported_invalid`` then
+    ``candidate_shape``, with nothing mapped."""
+    answer = {"type": "estimate", "value": 1, "mean": 1, "complete": False}
+    response = _read_served((_extraction("home", "text"),), {"home": answer})
+    assert response.answers["home"] == Fault(
+        key="home",
+        failures=(
+            idia.RuleFailure(rule=Rule.reported_invalid, observed="complete", bound=None),
+            idia.RuleFailure(rule=Rule.candidate_shape, observed="estimate", bound=None),
+        ),
+        mapped=None,
+    )
+
+
+def test_clairic_a_reported_answer_that_maps_to_a_wrong_value_keeps_only_its_report() -> None:
+    """Validation passes the leaf's fault through, so a value of the wrong type under a
+    false flag is not judged again."""
+    answer = {"type": "number", "value": "many", "valid": False}
+    response = _read_served((_extraction("crowd", "number"),), {"crowd": answer})
+    assert response.answers["crowd"] == _invalid("valid", ExtractionAnswer(value="many"), "crowd")
+
+
+@pytest.mark.parametrize("flag", ["false", 0, None])
+def test_clairic_only_a_false_flag_reports_an_answer_invalid(flag: object) -> None:
+    answer = _served(type="text", value="x", valid=flag, complete=flag)
+    response = _read_served((_extraction("home", "text"),), {"home": answer})
+    assert response.answers["home"] == ExtractionAnswer(value="x")
+
+
+def test_clairic_a_valid_null_answer_is_not_determined_and_no_fault() -> None:
+    answer = _served(type="text", value=None, span=None, p_null=0.96, confidence=0.96)
+    answer["retry_input_tokens"] = 211
+    response = _read_served((_extraction("captain", "text"),), {"captain": answer})
+    assert response.answers["captain"] == ExtractionAnswer(
+        value=None, guess=None, confidence=0.96, p_null=0.96
+    )
+
+
+def test_clairic_a_list_carries_a_null_span_per_unplaced_item_and_its_p_null() -> None:
+    officials = _served(
+        type="list",
+        value=["Ana Ruiz", "Tom Bell", "Ana Ruiz"],
+        spans=[None, [92, 100], None],
+        confidences=[0.98, 0.97, 0.76],
+        p_nulls=[0.001, 0.014, 0.085],
+        confidence=0.19,
+        p_null=0.001,
+    )
+    numbers = _served(type="list", value=[12, 12], spans=[None, None], p_null=0.0002)
+    questions = (
+        _extraction("officials", "text", is_list=True),
+        _extraction("numbers", "number", is_list=True),
+    )
+    read = _read_served(questions, {"officials": officials, "numbers": numbers}).answers
+    assert read["officials"] == ExtractionAnswer(
+        value=("Ana Ruiz", "Tom Bell", "Ana Ruiz"),
+        confidence=0.19,
+        p_null=0.001,
+        span=(None, Span(part=0, start=92, end=100), None),
+    )
+    assert read["numbers"] == ExtractionAnswer(value=(12, 12), p_null=0.0002, span=(None, None))
+
+
+def test_clairic_a_number_carries_its_span() -> None:
+    answer = _served(type="number", value=4250.5, span=[197, 205], p_null=0.0002)
+    read = _read_served((_extraction("refunds", "number"),), {"refunds": answer}).answers
+    assert read["refunds"] == ExtractionAnswer(
+        value=4250.5, p_null=0.0002, span=Span(part=0, start=197, end=205)
+    )
+
+
 def test_the_past_context_cassette_replays_truncated_with_its_usage() -> None:
-    """The wire's answer to a state past its context, sent to the leaf directly since Fit
-    refuses the request: one request, read with the truncation warning and the usage
-    recorded. The cassette holds its body with sorted keys, so it is replayed by name and
-    the body sent compared by value (:data:`PAST_CONTEXT_TRUNCATED`)."""
+    """The wire's answer of October 2026 to a state past its context, sent to the leaf
+    directly since Fit refuses the request: one request, read with the usage recorded and,
+    since ``truncated`` no longer means the state was cut, no truncation warning. The
+    cassette holds its body with sorted keys, so it is replayed by name and the body sent
+    compared by value (:data:`PAST_CONTEXT_TRUNCATED`)."""
     cassette = load_cassette(PAST_CONTEXT_TRUNCATED)
     assert cassette.wire_request == CLAIRIC_FAILURE
     stored = cassette.response
@@ -1164,13 +1476,32 @@ def test_the_past_context_cassette_replays_truncated_with_its_usage() -> None:
         cassette.request["url"],
         cassette.request["body"],
     )
-    assert WARNING_PROVIDER_TRUNCATED in [w.code for w in response.warnings]
+    assert WARNING_PROVIDER_TRUNCATED not in [w.code for w in response.warnings]
     assert response.answers == cassette.expected
     assert response.usage is not None
     assert response.usage.input_tokens == 65_523
     assert response.usage.raw_usage["state_tokens"] == 65_388
     assert dict(response.extras) == {"passes": 1}
     assert response.usage.raw_usage["passes"] == 1
+
+
+def test_the_refused_past_context_cassette_replays_a_refusal_with_nothing_truncated() -> None:
+    """The wire's answer of November 2026 to the same request: refused with 422 and code
+    3030, no input truncated, a non-retryable error through the status table. Fit refuses
+    the request, so the cassette is replayed to the leaf by name; the body sent is the one
+    stored, in its order."""
+    cassette = load_cassette(PAST_CONTEXT_REFUSED)
+    assert cassette.wire_request == CLAIRIC_FAILURE
+    assert cassette.expected is None
+    stored = cassette.response
+    headers = replay_headers(stored["headers"])
+    wire = _Wire(httpx2.Response(stored["status"], headers=headers, json=stored["body"]))
+    error = _raises(_clairic(wire), CLAIRIC_FAILURE)
+    [request] = wire.requests
+    assert body_key(parse_body(request.content)) == body_key(cassette.request["body"])
+    assert (error.status_code, error.is_retryable) == (422, False)
+    assert error.message.startswith("HTTP 422: 3030: ")
+    assert "no input was truncated" in error.message
 
 
 def test_clairic_passes_are_in_extras_and_extras_empty_when_unreported() -> None:
@@ -1332,6 +1663,21 @@ def test_the_clairic_field_order_probe_replays_as_recorded() -> None:
     assert _order_replay(CLAIRIC_DIR, build) == "fields"
 
 
+def test_a_null_value_and_a_guess_from_october_are_kept_as_given() -> None:
+    """The October 2026 recordings answered ``home_team`` with a null value and a guess;
+    the leaf keeps the guess beside the null value and never moves it into ``value``.
+    No November recording holds such an answer, so this keeps the reading tested."""
+    cassette = load_cassette(CLAIRIC_DIR / ORDER / "order-a-1.json")
+    stored = cassette.response
+    headers = replay_headers(stored["headers"])
+    wire = _Wire(httpx2.Response(stored["status"], headers=headers, json=stored["body"]))
+    answer = _call(_clairic(wire), cassette.wire_request).answers["home_team"]
+    assert isinstance(answer, ExtractionAnswer)
+    assert (answer.value, answer.guess) == (None, "Riverside Rovers")
+    assert cassette.expected is not None
+    assert answer == cassette.expected["home_team"]
+
+
 def test_a_reversed_clef_request_misses_the_cassette_of_its_first_order(tmp_path: Path) -> None:
     """The match compares key order: Clef's questions are a JSON object, so the probe's
     reversed request, equal in value to the first order's, is not answered by the first
@@ -1457,7 +1803,7 @@ def test_clairic_an_aliased_fault_and_a_stray_id_name_the_callers_keys() -> None
         "crowd": {"type": "number", "value": 1, "p_null": 0.0},
     }
     questions = (_extraction("crowd", "number"), _extraction(_REF, "text"))
-    response = _read(questions, answers, truncated=True)
+    response = _read(questions, answers)
     assert list(response.answers) == ["crowd", _REF]
     fault = response.answers["crowd"]
     assert isinstance(fault, Fault)
@@ -1466,7 +1812,6 @@ def test_clairic_an_aliased_fault_and_a_stray_id_name_the_callers_keys() -> None
     assert response.answers[_REF] == ExtractionAnswer(value="Riverside Rovers", p_null=0.0)
     assert [(w.code, w.field) for w in response.warnings] == [
         (WARNING_EXTRA_ANSWER_KEY, "crowd"),
-        (WARNING_PROVIDER_TRUNCATED, "state"),
         (WARNING_NO_SNAPSHOT, "snapshot"),
     ]
 
@@ -1567,6 +1912,16 @@ def test_cloudflare_routes_the_label_kinds_to_clef_and_extraction_to_clairic() -
     assert router.capabilities == router_record("clef-flash")
     asyncio.run(router.aclose())
     assert clef.client.is_closed
+
+
+@pytest.mark.parametrize(("model", "tokens"), [("clef", 65_273), ("clef-flash", 24_000)])
+def test_the_routers_token_limits_are_the_lesser_of_its_members(model: str, tokens: int) -> None:
+    """Clef on ``clef`` holds 65,536 tokens and Clairic 65,273, so the router derives
+    Clairic's; clef-flash's 24,000 is the lesser on ``clef-flash``."""
+    router = cloudflare(account_id=ACCOUNT, api_token=TOKEN, clef_model=model)  # type: ignore[arg-type]
+    assert router.capabilities.max_input_tokens == tokens
+    assert router.capabilities.max_question_tokens == tokens
+    asyncio.run(router.aclose())
 
 
 def test_cloudflare_takes_a_clef_models_full_name() -> None:

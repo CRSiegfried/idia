@@ -74,6 +74,11 @@ ANSWERS: Mapping[str, Answer] = {
         p_null=None,
         span=(Span(part=0, start=0, end=1), Span(part=1, start=2, end=5)),
     ),
+    "list_with_unplaced_items": ExtractionAnswer(
+        value=("Ana", "Tom", "Ana"),
+        p_null=0.001,
+        span=(None, Span(part=0, start=4, end=7), None),
+    ),
     "date": ExtractionAnswer(value=datetime.date(2026, 1, 2), p_null=0.0),
     "time": ExtractionAnswer(value=datetime.time(12, 30), p_null=0.0),
     "datetime": ExtractionAnswer(
@@ -94,6 +99,11 @@ ANSWERS: Mapping[str, Answer] = {
         mapped=LabelAnswer(probabilities=(("red", 0.75), ("green", 0.5))),
     ),
     "empty_fault": Fault(key="empty_fault", failures=(), mapped=None),
+    "reported_invalid": Fault(
+        key="reported_invalid",
+        failures=(RuleFailure(rule=Rule.reported_invalid, observed="valid,complete", bound=None),),
+        mapped=ExtractionAnswer(value=None, confidence=0.0),
+    ),
 }
 
 

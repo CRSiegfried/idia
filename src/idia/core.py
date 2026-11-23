@@ -1043,7 +1043,8 @@ class Rule(enum.StrEnum):
     """Every rule answer validation runs, plus those a leaf sets itself.
 
     ``candidate_shape`` marks a candidate shape returned for an admitted kind; the three
-    logprob rules mark what the chat leaf's read protocol could not do. A leaf builds those
+    logprob rules mark what the chat leaf's read protocol could not do; ``reported_invalid``
+    marks an answer the provider itself reported invalid or incomplete. A leaf builds those
     faults itself; ``validate`` never sets them.
     """
 
@@ -1065,6 +1066,7 @@ class Rule(enum.StrEnum):
     empty_logprobs = "empty_logprobs"
     label_absent_from_logprobs = "label_absent_from_logprobs"
     off_label_mass_above_bound = "off_label_mass_above_bound"
+    reported_invalid = "reported_invalid"
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -1172,15 +1174,17 @@ class ExtractionAnswer:
     ``value`` is the provider's value of the declared type, or ``None`` when the state does
     not determine one; ``guess`` is the provider's own guess beside it, which idia never
     fills and never moves into ``value``. ``p_null`` is the provider's probability that no
-    value exists, or ``None`` where it gives none, as for a list; idia never computes
-    one. A list carries one span per item.
+    value exists, or ``None`` where it gives none; idia never computes one. A single
+    value's ``span`` is a :class:`Span` or ``None``; a list's is a tuple of one entry per
+    item, as the provider gives them, each a :class:`Span` or ``None`` where the provider
+    places that item nowhere.
     """
 
     value: Value | None
     guess: Value | None = None
     confidence: float | None = None
     p_null: float | None = None
-    span: Span | tuple[Span, ...] | None = None
+    span: Span | tuple[Span | None, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

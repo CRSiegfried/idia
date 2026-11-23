@@ -149,8 +149,8 @@ class ClairicHarness(_CloudflareHarness):
     model: ClassVar[str] = "clairic"
     cassette_dir = CLAIRIC_DIR
     failure_cassette = FIELD_NAME_PROBE
-    """The wire's one recorded refusal; it answers a state past its context truncated rather
-    than refusing it."""
+    """A refusal recorded in the cassette directory; the wire's refusal of a state past its
+    context is kept apart, under ``past-context/``, since Fit refuses its request."""
 
     @property
     def capabilities(self) -> Capabilities:

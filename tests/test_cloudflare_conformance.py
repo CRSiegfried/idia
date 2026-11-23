@@ -20,6 +20,7 @@ from idia import (
     ImagePart,
     Request,
     Span,
+    State,
     TextPart,
 )
 from idia.conformance import (
@@ -102,6 +103,18 @@ def test_the_leaf_halfs_not_applicable_set(
     assert _not_applicable(leaf_checks(make)) == expected
 
 
+def test_clairics_l25_note_is_pinned() -> None:
+    """No November recording holds a null value with a guess, so L25 checks only that the
+    leaf fills no guess; the October reading of a guess is tested on its own cassette."""
+    verdicts = asyncio.run(run_checks(leaf_checks(ClairicHarness)))
+    [l25] = [v for v in verdicts if v.id == "L25"]
+    assert l25.result == "pass"
+    assert l25.reason == (
+        "no expected extraction has a null value and a guess, so only that the leaf "
+        "fills no guess was checked, not that a guess is kept and never moved into value"
+    )
+
+
 @pytest.mark.parametrize(
     ("make", "expected"),
     [
@@ -144,14 +157,35 @@ def test_the_clef_estimate_covers_the_recorded_usage() -> None:
         assert covered >= _usage(cassette)["input_tokens"], request.questions[0].key
 
 
-def test_the_clairic_estimate_covers_one_pass_of_the_recorded_usage() -> None:
+def test_the_clairic_estimate_covers_one_prompt_of_the_recorded_usage() -> None:
+    """Each recorded success's state, schema and image tokens, one prompt holding the state
+    once and every field, are covered by the estimate with its margin; the cassettes hold
+    one and several fields, a list, two lists, and six fields with a list among them."""
     estimator = Clairic(account_id=ACCOUNT, api_token=TOKEN).estimator
+    shapes: set[tuple[int, int]] = set()
     for cassette in _successes(CLAIRIC_DIR):
         request = cassette.wire_request
         estimate = estimator.estimate(request.state, request.questions)
         usage = _usage(cassette)
+        prompt = usage["state_tokens"] + usage["schema_tokens"] + usage["image_tokens"]
         covered = math.ceil(estimate.tokens * (1 + estimate.margin))
-        assert covered >= usage["input_tokens"] / usage["passes"], request.questions[0].key
+        assert covered >= prompt, request.questions[0].key
+        lists = sum(question.is_list for question in request.questions)
+        shapes.add((len(request.questions), lists))
+    assert {(1, 0), (2, 0), (2, 2), (6, 1)} <= shapes
+
+
+def test_the_clairic_estimate_covers_a_long_digit_heavy_state() -> None:
+    """The times cassette's state, dates and clock times, cost about 1.8 characters a token
+    on the wire; repeated to a long state, the estimate with its margin still covers it."""
+    times = load_cassette(CLAIRIC_DIR / "times.json")
+    [part] = times.wire_request.state.parts
+    assert isinstance(part, TextPart)
+    recorded = _usage(times)["state_tokens"]
+    copies = 1_000
+    long = State(parts=(TextPart(text=" ".join([part.text] * copies)),))
+    estimate = Clairic(account_id=ACCOUNT, api_token=TOKEN).estimator.estimate(long, ())
+    assert math.ceil(estimate.tokens * (1 + estimate.margin)) >= copies * recorded
 
 
 @pytest.mark.parametrize("model", ["clef", "clef-flash"])
@@ -166,7 +200,10 @@ def test_clef_counts_the_state_once_per_request(model: str) -> None:
 
 def test_every_recorded_text_span_slices_the_state_to_its_value() -> None:
     """Clairic's offsets are code points: the emoji cassette's target follows characters
-    that are two UTF-16 units each, and still slices exactly."""
+    that are two UTF-16 units each, and still slices exactly. A text answer with neither a
+    value nor a guess has no span, and a list item the wire placed nowhere, one whose text
+    the state holds more than once, has a null span; a number's span covers its literal as
+    written, so it is left out."""
     sliced = 0
     for cassette in _successes(CLAIRIC_DIR):
         assert cassette.expected is not None
@@ -175,10 +212,22 @@ def test_every_recorded_text_span_slices_the_state_to_its_value() -> None:
             if not isinstance(answer, ExtractionAnswer) or kinds[key] != "text":
                 continue
             text = answer.value if answer.value is not None else answer.guess
+            if text is None:
+                assert answer.span is None, key
+                continue
             texts = text if isinstance(text, tuple) else (text,)
             spans = answer.span if isinstance(answer.span, tuple) else (answer.span,)
             assert len(spans) == len(texts)
+            state_text = "".join(
+                part.text
+                for part in cassette.wire_request.state.parts
+                if isinstance(part, TextPart)
+            )
             for value, span in zip(texts, spans, strict=True):
+                if span is None and isinstance(answer.span, tuple):
+                    assert isinstance(value, str)
+                    assert state_text.count(value) > 1, (key, value)
+                    continue
                 assert isinstance(span, Span)
                 part = cassette.wire_request.state.parts[span.part]
                 assert isinstance(part, TextPart)
@@ -224,9 +273,10 @@ def test_fit_never_sends_what_the_wire_refused() -> None:
     assert [len(w.questions) for w in plan.wire_requests] == [64, 1]
 
 
-def test_fit_refuses_the_state_the_wire_truncated() -> None:
-    """Clairic answered a state past its context truncated, not refused (the past-context
-    cassette); Fit refuses that request before any call."""
+def test_fit_refuses_a_state_past_clairics_context_before_any_call() -> None:
+    """A state past Clairic's 65,273-token context, which the wire refuses (and in October
+    2026 answered truncated: the past-context cassettes), is refused by Fit before any call,
+    as the state's own overflow."""
     dispatcher = Dispatcher(Clairic(account_id=ACCOUNT, api_token=TOKEN))
     request = Request(
         state=CLAIRIC_FAILURE.state,
@@ -238,4 +288,4 @@ def test_fit_refuses_the_state_the_wire_truncated() -> None:
         dispatcher.plan(request)
     assert refused.value.check == "max_input_tokens"
     assert refused.value.state_overflow
-    assert refused.value.limit == 65_536
+    assert refused.value.limit == 65_273

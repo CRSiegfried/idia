@@ -149,6 +149,7 @@ def aliased(wire_request: WireRequest) -> WireRequest:
     )
 
 
+# Clairic's order trio is from the October 2026 recording, before the November drift.
 ORDER: Final = "order"
 """The subdirectory, per model, of the question-order probe: the same request sent twice
 unchanged and once with its questions reversed, kept out of the leaf's ``*.json`` glob."""
@@ -240,8 +241,9 @@ year, a list, a duration, and a field the state does not determine."""
 CLAIRIC_PROVIDER: Final = WireRequest(
     state=TEXT, questions=EXTRACTION.questions[:2], options=CLAIRIC_OPTIONS
 )
-"""Clairic's share of the provider half's request, and its kind cassette: the live run
-answered its text field with a null value and a guess."""
+"""Clairic's share of the provider half's request, and its kind cassette: a text field and
+a number, each answered with a span. The October 2026 run answered the text field with a
+null value and a guess; the November one settled it."""
 CLAIRIC_KIND: Final = "provider"
 
 EMOJI: Final = WireRequest(
@@ -283,13 +285,66 @@ TIMES: Final = WireRequest(
 )
 """The two value types the model page does not show."""
 
+UNSETTLED: Final = WireRequest(
+    state=TEXT,
+    questions=(
+        Question(
+            key="home_team", kind="extraction", instruction="The home team.", value_type="text"
+        ),
+        Question(
+            key="captain",
+            kind="extraction",
+            instruction="The home captain.",
+            value_type="text",
+        ),
+        Question(
+            key="refunds", kind="extraction", instruction="Ticket refunds.", value_type="number"
+        ),
+    ),
+    options=CLAIRIC_OPTIONS,
+)
+"""A text field the state settles, one it does not (the captain, never named), and a
+number whose literal is in the state, which the wire may place with a span."""
+
+REPEATS: Final = WireRequest(
+    state=State(
+        parts=(
+            TextPart(
+                text="Officials on Saturday: Ana Ruiz refereed the first half. Tom Bell ran "
+                "the line. After the break Ana Ruiz handed over to Tom Bell, and Ana Ruiz "
+                "then ran the line. Gates opened at 12 and closed at 12; 12 stewards were "
+                "on duty."
+            ),
+        )
+    ),
+    questions=(
+        Question(
+            key="officials",
+            kind="extraction",
+            instruction="Every official mentioned, each time they are mentioned.",
+            value_type="text",
+            is_list=True,
+        ),
+        Question(
+            key="numbers",
+            kind="extraction",
+            instruction="Every number in the text, each time it appears.",
+            value_type="number",
+            is_list=True,
+        ),
+    ),
+    options=CLAIRIC_OPTIONS,
+)
+"""Two lists whose items repeat in the state, so no item has a unique place in it: the
+wire gives such an item a null span, and each list its ``p_null``."""
+
 _HOME_TEAM: Final = Question(
     key="home_team", kind="extraction", instruction="The home team.", value_type="text"
 )
 # Clairic counts about 4.01 characters per token on this text: its 239,381-character
-# state (806 copies) cost 59,646 state tokens on the wire (2026-10-22). The estimator keeps
-# text/3, which over-counts: the safe direction. 1,128 copies, about 1.4 times as many,
-# are 335,015 characters, about 83,500 wire tokens, past the 65,536-token context.
+# state (806 copies) cost 59,646 state tokens on the wire (2026-10-22). 1,128 copies,
+# about 1.4 times as many, are 335,015 characters, about 83,500 wire tokens, past the
+# 65,273-token context.
 _LONG_COPIES: Final = 1128
 
 CLAIRIC_FAILURE: Final = WireRequest(
@@ -298,10 +353,11 @@ CLAIRIC_FAILURE: Final = WireRequest(
     options=CLAIRIC_OPTIONS,
 )
 """A request Fit refuses, sent to the leaf directly: a text state of 335,015 characters,
-about 83,500 tokens at the wire's rate, past its 65,536-token context for one pass. It was
-drawn as Clairic's failure, but the wire answered it (U7): its answer is
-:data:`PAST_CONTEXT_TRUNCATED`. The 239,381-character state before it was answered whole,
-at 59,781 input tokens, under the context."""
+about 83,500 tokens at the wire's rate, past its 65,273-token context. It was drawn as
+Clairic's failure, but in October 2026 the wire answered it truncated:
+:data:`PAST_CONTEXT_TRUNCATED`. From November 2026 the wire refuses it, nothing truncated:
+:data:`PAST_CONTEXT_REFUSED`. The 239,381-character state before it was answered whole, at
+59,781 input tokens, under the context."""
 
 PAST_CONTEXT_DIR: Final = CLAIRIC_DIR / "past-context"
 """Evidence whose request Fit refuses, kept out of the leaf's own ``*.json`` glob."""
@@ -316,11 +372,18 @@ sorted keys and matches no request the leaf sends, so the test replays it by nam
 single-response wire and compares the body sent by value: its sent order was never kept,
 and a recorded body is never reordered by hand."""
 
+PAST_CONTEXT_REFUSED: Final = PAST_CONTEXT_DIR / "refused.json"
+"""Evidence kept on purpose: :data:`CLAIRIC_FAILURE` sent to the leaf directly in November
+2026, when the wire refused it with 422 and code 3030, saying the input exceeds the
+trained context and no input was truncated. Recorded once through the leaf, never
+overwritten; Fit refuses the request, so no dispatch ever sends it, and a test replays it
+to the leaf by name. Its body is the one the leaf sends, in its order."""
+
 FIELD_NAME_PROBE: Final = "field-name-probe"
 """A failure probe sent outside the leaf: a field named ``1bad``, which the leaf would
 send as ``f0``, to show the wire refusing a name its pattern does not take (422, code
-3030). It is also Clairic's failure cassette, the one its harness replays for a failure,
-since the wire answers :data:`CLAIRIC_FAILURE` rather than refusing it."""
+3030). It is also Clairic's failure cassette, the one its harness replays for a failure: a
+refusal in the cassette directory, where :data:`PAST_CONTEXT_REFUSED` is kept apart."""
 FIELD_NAME_REQUEST: Final = WireRequest(
     state=TEXT,
     questions=(dataclasses.replace(_HOME_TEAM, key="1bad"),),
@@ -391,6 +454,8 @@ candidate shape replaces."""
 CLEF_ROUNDING: Final = Rounding(probability_decimals=4, score_decimals=4)
 """Four decimals, as every recorded probability, confidence and expected level shows."""
 _CLEF_TOKENS: Final = {"clef": 65_536, "clef-flash": 24_000}
+CLAIRIC_TOKENS: Final = 65_273
+"""The input tokens one Clairic prompt may hold, the wire's schema's figure."""
 
 
 def clef_record(model: str) -> Capabilities:
@@ -435,8 +500,8 @@ def clairic_record() -> Capabilities:
         kinds=frozenset({"extraction"}),
         modalities=frozenset({"text", "image"}),
         image_carriers=frozenset({"array"}),
-        max_input_tokens=65_536,
-        max_question_tokens=65_536,
+        max_input_tokens=CLAIRIC_TOKENS,
+        max_question_tokens=CLAIRIC_TOKENS,
         max_body_bytes=16 * 1024 * 1024,
         max_questions=UNBOUNDED,
         max_images=4,
@@ -468,14 +533,14 @@ def clairic_record() -> Capabilities:
 
 def router_record(model: str) -> Capabilities:
     """The record the router must derive over the two leaves: the most restrictive limit
-    of each, the label caps from Clef alone, no key pattern, the modalities' union."""
-    clef = clef_record(model)
+    of each, the token limits the lesser of Clef's and Clairic's, the label caps from Clef
+    alone, no key pattern, the modalities' union."""
     return Capabilities(
         kinds=frozenset({"noul", "choice", "score", "extraction"}),
         modalities=frozenset({"text", "json", "image"}),
         image_carriers=frozenset({"array"}),
-        max_input_tokens=clef.max_input_tokens,
-        max_question_tokens=clef.max_question_tokens,
+        max_input_tokens=min(_CLEF_TOKENS[model], CLAIRIC_TOKENS),
+        max_question_tokens=min(_CLEF_TOKENS[model], CLAIRIC_TOKENS),
         max_body_bytes=13 * 1024 * 1024,
         max_questions=64,
         max_images=4,
