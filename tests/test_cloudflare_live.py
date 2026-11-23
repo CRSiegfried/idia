@@ -7,13 +7,15 @@ Clef, per model: a success per kind, the provider half's singles, an image, a lo
 asked one and three questions (whether the state is counted once, from usage), and the
 failure (65 questions, one past the cap). Clairic: the provider half's request, which is
 also its kind cassette, and its singles, a state with characters outside the BMP before
-the target (the span unit), the two value types the model page does not show, and one raw
-call outside the leaf asking for an ``estimate``, whose reply is the candidate-shape
-cassette; then, as the test right after it, so a whole-file run records the same cassettes
-in the same order and the past-context call still comes last, Clairic's refusals (``-k refusals``):
+the target (the span unit), the two value types the model page does not show, a text
+field the state does not settle beside a number whose literal it holds (``unsettled``),
+two lists whose items repeat (``repeats``), and one raw call outside the leaf asking for
+an ``estimate``, whose reply is the candidate-shape cassette; then, as the test right after
+it, so a whole-file run records the same cassettes in the same order and the past-context
+calls still come last, Clairic's refusals (``-k refusals``):
 the field-name probe, a raw call sending a field named ``1bad``, recorded once and never
-overwritten, and the past-context call, a request Fit refuses (a state past the context
-for one pass) sent to the leaf directly, likewise recorded once; and, as its own test,
+overwritten, and the past-context calls, a request Fit refuses (a state past the context)
+sent to the leaf directly, each likewise recorded once; and, as its own test,
 the extraction (text, a number with decimals and a unit in its instruction, a date without
 a year under ``reference_date``, a list, a duration, and a field the state does not
 determine). A test per model, selected by ``-k order``, records the question-order
@@ -38,16 +40,17 @@ the estimate; a 4xx for the field-name and question-id probes, whose 200 means t
 took the name or id and fails the run, and whose 429 or 5xx is no evidence and stops it,
 nothing written; a model gone, a 404 or code 3042 or 5007, stops it too.
 
-A real Clairic refusal of a request the leaf sends does not exist yet. The refusals' run
-of 2026-10-22 recorded the field-name probe (422, code 3030), and the wire answered
-:data:`~tests._cloudflare_cases.CLAIRIC_FAILURE`, its state past the context, with
-``truncated: true`` rather than refusing it (U7). So the probe is Clairic's failure
-cassette, and the answer is kept as evidence at
-:data:`~tests._cloudflare_cases.PAST_CONTEXT_TRUNCATED`. The past-context call is recorded
-to a side file outside the cassette directory and written there only when the wire answers
-it truncated; a 429, a 5xx or no response is no evidence and stops the run, nothing kept;
-any other outcome, an answer not truncated or a refusal, keeps the side file, stops the
-run and reports its path: a result to investigate, since it contradicts the evidence.
+The refusals' run of 2026-10-22 recorded the field-name probe (422, code 3030), and the
+wire answered :data:`~tests._cloudflare_cases.CLAIRIC_FAILURE`, its state past the context,
+with ``truncated: true`` rather than refusing it; that answer is kept as evidence at
+:data:`~tests._cloudflare_cases.PAST_CONTEXT_TRUNCATED`, and the probe stays Clairic's
+failure cassette. From November 2026 the wire refuses the same request with 422 and code
+3030, no input truncated, kept at :data:`~tests._cloudflare_cases.PAST_CONTEXT_REFUSED`.
+Each past-context call is recorded to a side file outside the cassette directory and
+written at its path only when the wire gives the evidence it is named for, an answer
+truncated or a refusal; a 429, a 5xx or no response is no evidence and stops the run,
+nothing kept; any other outcome keeps the side file, stops the run and reports its path: a
+result to investigate.
 """
 
 from __future__ import annotations
@@ -95,15 +98,18 @@ from tests._cloudflare_cases import (
     IMAGE_REQUEST,
     ORDER,
     ORDER_NAMES,
+    PAST_CONTEXT_REFUSED,
     PAST_CONTEXT_TRUNCATED,
     QUESTION_ID_BODY,
     QUESTION_ID_PROBE,
     QUESTION_ID_REQUEST,
     RECOUNT_ONE,
     RECOUNT_THREE,
+    REPEATS,
     TEXT,
     TIMES,
     TOKEN_ENV,
+    UNSETTLED,
     WORDING,
     aliased,
     clef_dir,
@@ -420,9 +426,44 @@ async def _past_context() -> None:
     print(f"past-context: truncated, usage {usage[0]}")
 
 
+async def _past_context_refused() -> None:
+    """:data:`CLAIRIC_FAILURE` sent to the leaf directly again, its cassette checked on a
+    side file and written at :data:`PAST_CONTEXT_REFUSED` only once the wire has refused it
+    as past its context: 422 with code 3030, nothing else. A credentials failure, a 429, a
+    5xx or no response is no evidence and stops the run, nothing kept; an answer or any
+    other refusal keeps the side file and stops it, a result to investigate. Recorded once,
+    never overwritten."""
+    if PAST_CONTEXT_REFUSED.exists():
+        return
+
+    def refused(side: Path, result: WireResponse | ProviderError) -> None:
+        if not isinstance(result, ProviderError):
+            pytest.fail("the wire answered the past-context call rather than refusing it")
+        status = result.status_code
+        if status is None or status in (401, 403, 429) or status >= 500:
+            side.unlink()
+            pytest.fail(f"the past-context call got {result!r}: no evidence; nothing kept")
+        if status != 422 or not result.message.startswith("HTTP 422: 3030: "):
+            pytest.fail(f"the past-context call was refused otherwise: {result}")
+
+    try:
+        result = await record_cassette(
+            PAST_CONTEXT_REFUSED,
+            _clairic,
+            CLAIRIC_FAILURE,
+            Deadline.after(_SECONDS),
+            redact=_redact(),
+            check=refused,
+        )
+    except NoExchange as error:
+        pytest.fail(f"the past-context call got no response ({error}): no evidence")
+    print(f"past-context: refused, {result}")
+
+
 async def _refusals() -> None:
     await _field_name_probe()
     await _past_context()
+    await _past_context_refused()
 
 
 def _slices(wire_request: WireRequest, result: WireResponse) -> list[str]:
@@ -458,6 +499,8 @@ async def _clairic_run() -> None:
         await _clairic_call(name, wire_request)
     await _clairic_call("emoji", EMOJI, spans=True)
     await _clairic_call("times", TIMES)
+    await _clairic_call("unsettled", UNSETTLED, spans=True)
+    await _clairic_call("repeats", REPEATS, spans=True)
     await _estimate()
 
 
@@ -481,8 +524,8 @@ def test_live_clairic() -> None:
 
 
 def test_live_clairic_refusals() -> None:
-    """The field-name probe and the past-context call, last of Clairic's run: a stop loses
-    nothing. Each is recorded once; with both cassettes present it sends nothing."""
+    """The field-name probe and the past-context calls, last of Clairic's run: a stop loses
+    nothing. Each is recorded once; with every cassette present it sends nothing."""
     asyncio.run(_refusals())
 
 
@@ -496,9 +539,6 @@ def test_live_clairic_order() -> None:
 
 
 def test_live_clairic_extraction() -> None:
-    """The extraction over every value type and a list. Its first recording sent a list's
-    ``items`` as an object, which the wire refused with 400 and code 5006; the leaf now sends
-    the type string, so no replay matches that cassette, ``list-items-object``, and it is
-    kept as the record of the refusal."""
+    """The extraction over every value type and a list."""
     result = asyncio.run(_clairic_call("extraction", EXTRACTION, spans=True))
     assert isinstance(result, WireResponse), result

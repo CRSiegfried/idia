@@ -517,6 +517,29 @@ def test_leaf_built_logprob_faults_pass_through_unchanged() -> None:
         assert validate(choice(), fault, UNROUNDED) is fault
 
 
+def test_validate_answers_passes_a_leaf_built_reported_invalid_fault_through() -> None:
+    """A provider's own report that an answer is invalid or incomplete is a fault the leaf
+    builds, the answer as mapped kept beside it; validation hands it back unchanged and its
+    siblings stand."""
+    mapped = ExtractionAnswer(value=None, confidence=0.0, p_null=0.2)
+    fault = Fault(
+        key="a",
+        failures=(
+            RuleFailure(rule=Rule.reported_invalid, observed="valid:not_in_source", bound=None),
+        ),
+        mapped=mapped,
+    )
+    sibling = ExtractionAnswer(value="Riverside Rovers", p_null=0.0)
+    answers, warnings = validate_answers(
+        [extraction("a", "text"), extraction("b", "text")],
+        {"a": fault, "b": sibling},
+        UNROUNDED,
+    )
+    assert answers["a"] is fault
+    assert answers["b"] is sibling
+    assert warnings == ()
+
+
 def test_off_label_mass_is_not_checked_by_validate() -> None:
     answer = NoulAnswer(probability=0.5, off_label_mass=0.99, derived=frozenset({"probability"}))
     assert validate(noul(), answer, UNROUNDED) is answer

@@ -2,10 +2,10 @@
   "expected": {
     "home_team": {
       "type": "ExtractionAnswer",
-      "value": null,
-      "guess": "Riverside Rovers",
-      "confidence": 0.6441899538040161,
-      "p_null": 0.6884178519248962,
+      "value": "Riverside Rovers",
+      "guess": null,
+      "confidence": 0.9799679203563841,
+      "p_null": 0.0035926806393052346,
       "span": {
         "type": "Span",
         "part": 0,
@@ -45,28 +45,37 @@
   "response": {
     "body": {
       "result": {
-        "model": "clairic",
+        "model": "clairic-27b",
         "answers": {
           "home_team": {
             "type": "text",
-            "p_null": 0.6884178519248962,
+            "value": "Riverside Rovers",
+            "valid": true,
+            "complete": true,
+            "decoder": "parallel-ar-json-scalar-v1",
+            "tokens": 8,
+            "raw": "\"Riverside Rovers\"",
             "span": [
               0,
               16
             ],
-            "guess": "Riverside Rovers",
-            "confidence": 0.6441899538040161,
-            "value": null
+            "grounding_method": "literal_source",
+            "span_method": "unique_literal_match",
+            "p_null": 0.0035926806393052346,
+            "p_null_method": "ar_first_token_null_probability",
+            "confidence": 0.9799679203563841,
+            "log_probability": -0.02023544218351958,
+            "confidence_method": "ar_sequence_probability"
           }
         },
         "truncated": false,
         "usage": {
           "state_tokens": 76,
           "image_tokens": 0,
-          "schema_tokens": 135,
-          "input_tokens": 211,
-          "output_tokens": 0,
-          "passes": 1
+          "schema_tokens": 110,
+          "input_tokens": 186,
+          "output_tokens": 8,
+          "passes": 8
         }
       },
       "success": true,
@@ -76,12 +85,12 @@
     "headers": {
       "api-version": "2026-10-01.epoch",
       "cache-control": "no-store",
-      "cf-ai-neurons": "1.92",
-      "cf-ai-req-id": "5c9949ca-577c-4d23-a4b1-5db07dea30eb",
+      "cf-ai-neurons": "1.69",
+      "cf-ai-req-id": "face420a-2c8e-433c-a8de-ceeabae40f7d",
       "connection": "keep-alive",
       "content-encoding": "gzip",
       "content-type": "application/json",
-      "date": "Thu, 22 Oct 2026 16:28:46 GMT",
+      "date": "Mon, 23 Nov 2026 14:16:24 GMT",
       "server": "cloudflare",
       "set-cookie": "<filtered>",
       "transfer-encoding": "chunked"

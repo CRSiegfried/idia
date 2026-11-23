@@ -1,19 +1,11 @@
 {
   "expected": {
-    "attendance": {
-      "type": "ExtractionAnswer",
-      "value": null,
-      "guess": 300,
-      "confidence": 0.03599526404472994,
-      "p_null": 0.9999998807907104,
-      "span": null
-    },
     "home_team": {
       "type": "ExtractionAnswer",
-      "value": null,
-      "guess": "Riverside Rovers",
-      "confidence": 0.6441899538040161,
-      "p_null": 0.6884178519248962,
+      "value": "Riverside Rovers",
+      "guess": null,
+      "confidence": 0.9799679203563841,
+      "p_null": 0.0035926806393052346,
       "span": {
         "type": "Span",
         "part": 0,
@@ -21,32 +13,31 @@
         "end": 16
       }
     },
-    "inspection": {
+    "refunds": {
       "type": "ExtractionAnswer",
-      "value": {
-        "type": "timedelta",
-        "value": 2700.0
-      },
-      "guess": {
-        "type": "timedelta",
-        "value": 2700.0
-      },
-      "confidence": 0.9999336034224678,
-      "p_null": 6.279661874941667e-07,
-      "span": null
+      "value": 4250.5,
+      "guess": null,
+      "confidence": 0.9860323116152242,
+      "p_null": 0.00011588547110851803,
+      "span": {
+        "type": "Span",
+        "part": 0,
+        "start": 197,
+        "end": 205
+      }
     },
     "match_date": {
       "type": "ExtractionAnswer",
       "value": {
         "type": "date",
-        "value": "2026-10-17"
+        "value": "2016-10-17"
       },
       "guess": {
         "type": "date",
-        "value": "2026-10-17"
+        "value": "2016-10-17"
       },
-      "confidence": 0.9989451495480582,
-      "p_null": 0.0005334904417395592,
+      "confidence": 0.4451422358130233,
+      "p_null": 0.010410877875983715,
       "span": null
     },
     "referees": {
@@ -56,8 +47,8 @@
         "Tom Bell"
       ],
       "guess": null,
-      "confidence": 0.9987507230500803,
-      "p_null": null,
+      "confidence": 0.9985779499309528,
+      "p_null": 8.481047026056575e-05,
       "span": [
         {
           "type": "Span",
@@ -73,12 +64,26 @@
         }
       ]
     },
-    "refunds": {
+    "inspection": {
       "type": "ExtractionAnswer",
-      "value": 4250.5,
-      "guess": 4250.5,
-      "confidence": 0.9999946356095605,
-      "p_null": 1.6672748870405485e-06,
+      "value": {
+        "type": "timedelta",
+        "value": 2700.0
+      },
+      "guess": {
+        "type": "timedelta",
+        "value": 2700.0
+      },
+      "confidence": 0.9518108959680244,
+      "p_null": 0.005860643927007914,
+      "span": null
+    },
+    "attendance": {
+      "type": "ExtractionAnswer",
+      "value": null,
+      "guess": null,
+      "confidence": 0.9564237355578756,
+      "p_null": 0.9564237355578756,
       "span": null
     }
   },
@@ -134,32 +139,53 @@
   "response": {
     "body": {
       "result": {
-        "model": "clairic",
+        "model": "clairic-27b",
         "answers": {
           "home_team": {
             "type": "text",
-            "p_null": 0.6884178519248962,
+            "value": "Riverside Rovers",
+            "valid": true,
+            "complete": true,
+            "decoder": "parallel-ar-json-scalar-v1",
+            "tokens": 8,
+            "raw": "\"Riverside Rovers\"",
             "span": [
               0,
               16
             ],
-            "guess": "Riverside Rovers",
-            "confidence": 0.6441899538040161,
-            "value": null
+            "grounding_method": "literal_source",
+            "span_method": "unique_literal_match",
+            "p_null": 0.0035926806393052346,
+            "p_null_method": "ar_first_token_null_probability",
+            "confidence": 0.9799679203563841,
+            "log_probability": -0.02023544218351958,
+            "confidence_method": "ar_sequence_probability"
           },
           "refunds": {
             "type": "number",
-            "p_null": 1.6672748870405485e-06,
-            "guess": 4250.5,
-            "confidence": 0.9999946356095605,
-            "value": 4250.5
+            "value": 4250.5,
+            "valid": true,
+            "complete": true,
+            "decoder": "parallel-ar-json-scalar-v1",
+            "tokens": 7,
+            "raw": "4250.5",
+            "span": [
+              197,
+              205
+            ],
+            "p_null": 0.00011588547110851803,
+            "p_null_method": "ar_first_token_null_probability",
+            "confidence": 0.9860323116152242,
+            "log_probability": -0.014066154515603557,
+            "confidence_method": "ar_sequence_probability",
+            "span_method": "unique_literal_match"
           },
           "match_date": {
             "type": "date",
-            "p_null": 0.0005334904417395592,
-            "guess": "2026-10-17",
-            "confidence": 0.9989451495480582,
-            "value": "2026-10-17"
+            "p_null": 0.010410877875983715,
+            "guess": "2016-10-17",
+            "confidence": 0.4451422358130233,
+            "value": "2016-10-17"
           },
           "referees": {
             "type": "list",
@@ -167,6 +193,21 @@
               "Ana Ruiz",
               "Tom Bell"
             ],
+            "confidences": [
+              0.9993044027776613,
+              0.9993396310338134
+            ],
+            "confidence": 0.9985779499309528,
+            "valid": true,
+            "complete": true,
+            "p_null": 8.481047026056575e-05,
+            "p_null_method": "first_item_null_probability",
+            "p_nulls": [
+              8.481047026056575e-05,
+              0.00020342646013480465
+            ],
+            "log_probability": -0.001423062141839182,
+            "confidence_method": "ar_sequence_probability",
             "spans": [
               [
                 232,
@@ -176,33 +217,41 @@
                 245,
                 253
               ]
-            ],
-            "confidence": 0.9987507230500803
+            ]
           },
           "inspection": {
             "type": "duration",
-            "p_null": 6.279661874941667e-07,
+            "p_null": 0.005860643927007914,
             "unit": "seconds",
             "guess": 2700,
-            "confidence": 0.9999336034224678,
+            "confidence": 0.9518108959680244,
             "value": 2700
           },
           "attendance": {
             "type": "number",
-            "p_null": 0.9999998807907104,
-            "guess": 300,
-            "confidence": 0.03599526404472994,
-            "value": null
+            "value": null,
+            "valid": true,
+            "complete": true,
+            "decoder": "parallel-ar-json-scalar-v1",
+            "tokens": 4,
+            "raw": "null",
+            "span": null,
+            "p_null": 0.9564237355578756,
+            "p_null_method": "ar_first_token_null_probability",
+            "confidence": 0.9564237355578756,
+            "log_probability": -0.044554226100444794,
+            "confidence_method": "ar_sequence_probability",
+            "retry_input_tokens": 215
           }
         },
         "truncated": false,
         "usage": {
           "state_tokens": 76,
           "image_tokens": 0,
-          "schema_tokens": 411,
-          "input_tokens": 563,
-          "output_tokens": 0,
-          "passes": 2
+          "schema_tokens": 1997,
+          "input_tokens": 2909,
+          "output_tokens": 41,
+          "passes": 8
         }
       },
       "success": true,
@@ -212,12 +261,12 @@
     "headers": {
       "api-version": "2026-10-01.epoch",
       "cache-control": "no-store",
-      "cf-ai-neurons": "5.12",
-      "cf-ai-req-id": "2ca445f8-37e4-410b-97fb-d85f0e1ca504",
+      "cf-ai-neurons": "26.45",
+      "cf-ai-req-id": "f6bbaa01-81f1-44a1-a409-42ab36e90836",
       "connection": "keep-alive",
       "content-encoding": "gzip",
       "content-type": "application/json",
-      "date": "Thu, 22 Oct 2026 16:28:48 GMT",
+      "date": "Mon, 23 Nov 2026 14:16:28 GMT",
       "server": "cloudflare",
       "set-cookie": "<filtered>",
       "transfer-encoding": "chunked"

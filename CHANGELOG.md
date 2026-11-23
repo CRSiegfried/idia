@@ -2,6 +2,26 @@
 
 All notable changes to idia are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0, a minor release may break the API; each break is listed under **Changed** or **Removed**. A new question kind, a new elicitation or a new validation rule is a minor release and is listed here.
 
+## [Unreleased]
+
+### Added
+
+- `Rule.reported_invalid`, a rule a leaf sets itself: the provider reported its own answer invalid or incomplete. Clairic sets it for an answer the wire marks `valid: false` or `complete: false`, observed as the flags sent false joined by commas, with `:` and the wire's `failure_reason` after them when it gives one, the answer as mapped kept in the fault; a candidate shape under such a flag records `candidate_shape` after it. `validate` never sets it and passes such a fault through unchanged.
+
+### Changed
+
+- `ExtractionAnswer.span` takes `None` among a list's spans: one entry per item, a `Span` or `None` for an item the provider places nowhere, as Clairic gives an item that repeats in the state. A caller reading a list's spans must handle `None`.
+- Clairic faults an answer the wire reports invalid or incomplete under `reported_invalid`, where it read it as an answer; its siblings stand.
+- Clairic no longer raises `provider-truncated`: the wire now refuses a state past its context with 422 and code 3030, nothing truncated, and its `truncated` flag says only that some answer is invalid or incomplete. `WARNING_PROVIDER_TRUNCATED` stays public.
+- Clairic's `max_input_tokens` and `max_question_tokens` are 65,273, where they were 65,536: the wire's limit for one prompt, the state and its fields. The `cloudflare` router's derived token limits are 65,273 over `clef`, the lesser of its members'.
+- Clairic's `extras["passes"]` is kept as the wire reports it, which now counts sequential decoding steps, not passes over the fields.
+- Clairic's estimator models one prompt: 10 tokens; the state's text at a token per ASCII digit and 3 other characters a token; each field by its value type (220 tokens for text, 130 for any other scalar, 1,350 for a list) plus its instruction, counted as text; and each image by its size, a PNG or JPEG under 65,000 pixels scaled up to that area, in 32-pixel patches plus 2, or 4,098 tokens where its size cannot be read. It costed 150 tokens a field and 1,024 an image.
+- The providers spec gives Clairic as served from November 2026: the model reported as `clairic-27b`, the leaf's `model` still `clairic`; `output_tokens` non-zero and kept as reported; a list's `p_null` and a number's span carried; an unsettled text answer with no `guess`.
+
+### Removed
+
+- The Clairic cassette of a list sent with object items, which the wire no longer refuses.
+
 ## [0.2.0] - 2026-11-16
 
 ### Added
@@ -52,5 +72,6 @@ The first release.
 
 - The binding to ommat ships with ommat, as `ommat[idia]`; idia has no dependency on ommat.
 
+[Unreleased]: https://github.com/CRSiegfried/idia/compare/v0.2.0...HEAD
 [0.2.0]: https://github.com/CRSiegfried/idia/releases/tag/v0.2.0
 [0.1.0]: https://github.com/CRSiegfried/idia/releases/tag/v0.1.0

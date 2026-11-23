@@ -1,0 +1,208 @@
+{
+  "expected": {
+    "home_team": {
+      "type": "ExtractionAnswer",
+      "value": "Riverside Rovers",
+      "guess": null,
+      "confidence": 0.9799679203563841,
+      "p_null": 0.0035926806393052346,
+      "span": {
+        "type": "Span",
+        "part": 0,
+        "start": 0,
+        "end": 16
+      }
+    },
+    "captain": {
+      "type": "ExtractionAnswer",
+      "value": null,
+      "guess": null,
+      "confidence": 0.9611586215201969,
+      "p_null": 0.9611586215201969,
+      "span": null
+    },
+    "refunds": {
+      "type": "ExtractionAnswer",
+      "value": 4250.5,
+      "guess": null,
+      "confidence": 0.9404656147622953,
+      "p_null": 0.00019099925987142916,
+      "span": {
+        "type": "Span",
+        "part": 0,
+        "start": 197,
+        "end": 205
+      }
+    }
+  },
+  "features": [],
+  "format": 2,
+  "leaf": "cloudflare-clairic",
+  "model": "clairic",
+  "request": {
+    "body": {
+      "model": "clairic",
+      "state": "Riverside Rovers v Harbour Town, Saturday 17 October: the match was called off after an hour of heavy rain; the sun came out at six, when the ground was already under water. Ticket refunds come to 4,250.50 pounds. The referees were Ana Ruiz and Tom Bell, and the pitch inspection took 45 minutes.",
+      "fields": {
+        "home_team": {
+          "type": "text",
+          "instructions": "The home team."
+        },
+        "captain": {
+          "type": "text",
+          "instructions": "The home captain."
+        },
+        "refunds": {
+          "type": "number",
+          "instructions": "Ticket refunds."
+        }
+      },
+      "reference_date": "2026-10-21"
+    },
+    "headers": {
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "authorization": "<filtered>",
+      "connection": "keep-alive",
+      "content-length": "549",
+      "content-type": "application/json",
+      "host": "api.cloudflare.com"
+    },
+    "method": "POST",
+    "url": "https://api.cloudflare.com/client/v4/accounts/conformance-account/ai/run/@cf/cloudflare/clairic"
+  },
+  "response": {
+    "body": {
+      "result": {
+        "model": "clairic-27b",
+        "answers": {
+          "home_team": {
+            "type": "text",
+            "value": "Riverside Rovers",
+            "valid": true,
+            "complete": true,
+            "decoder": "parallel-ar-json-scalar-v1",
+            "tokens": 8,
+            "raw": "\"Riverside Rovers\"",
+            "span": [
+              0,
+              16
+            ],
+            "grounding_method": "literal_source",
+            "span_method": "unique_literal_match",
+            "p_null": 0.0035926806393052346,
+            "p_null_method": "ar_first_token_null_probability",
+            "confidence": 0.9799679203563841,
+            "log_probability": -0.02023544218351958,
+            "confidence_method": "ar_sequence_probability"
+          },
+          "captain": {
+            "type": "text",
+            "value": null,
+            "valid": true,
+            "complete": true,
+            "decoder": "parallel-ar-json-scalar-v1",
+            "tokens": 4,
+            "raw": "null",
+            "span": null,
+            "p_null": 0.9611586215201969,
+            "p_null_method": "ar_first_token_null_probability",
+            "confidence": 0.9611586215201969,
+            "log_probability": -0.039615824818611145,
+            "confidence_method": "ar_sequence_probability",
+            "retry_input_tokens": 211
+          },
+          "refunds": {
+            "type": "number",
+            "value": 4250.5,
+            "valid": true,
+            "complete": true,
+            "decoder": "parallel-ar-json-scalar-v1",
+            "tokens": 7,
+            "raw": "4250.5",
+            "span": [
+              197,
+              205
+            ],
+            "p_null": 0.00019099925987142916,
+            "p_null_method": "ar_first_token_null_probability",
+            "confidence": 0.9404656147622953,
+            "log_probability": -0.061380191502394155,
+            "confidence_method": "ar_sequence_probability",
+            "span_method": "unique_literal_match"
+          }
+        },
+        "truncated": false,
+        "usage": {
+          "state_tokens": 76,
+          "image_tokens": 0,
+          "schema_tokens": 538,
+          "input_tokens": 766,
+          "output_tokens": 19,
+          "passes": 8
+        }
+      },
+      "success": true,
+      "errors": [],
+      "messages": []
+    },
+    "headers": {
+      "api-version": "2026-10-01.epoch",
+      "cache-control": "no-store",
+      "cf-ai-neurons": "6.96",
+      "cf-ai-req-id": "4b4ddf01-2864-44be-a27a-3f70d188fedb",
+      "connection": "keep-alive",
+      "content-encoding": "gzip",
+      "content-type": "application/json",
+      "date": "Mon, 23 Nov 2026 14:16:26 GMT",
+      "server": "cloudflare",
+      "set-cookie": "<filtered>",
+      "transfer-encoding": "chunked"
+    },
+    "status": 200
+  },
+  "wire_request": {
+    "type": "WireRequest",
+    "state": {
+      "type": "State",
+      "parts": [
+        {
+          "type": "TextPart",
+          "text": "Riverside Rovers v Harbour Town, Saturday 17 October: the match was called off after an hour of heavy rain; the sun came out at six, when the ground was already under water. Ticket refunds come to 4,250.50 pounds. The referees were Ana Ruiz and Tom Bell, and the pitch inspection took 45 minutes."
+        }
+      ]
+    },
+    "questions": [
+      {
+        "type": "Question",
+        "key": "home_team",
+        "kind": "extraction",
+        "instruction": "The home team.",
+        "labels": [],
+        "value_type": "text",
+        "is_list": false
+      },
+      {
+        "type": "Question",
+        "key": "captain",
+        "kind": "extraction",
+        "instruction": "The home captain.",
+        "labels": [],
+        "value_type": "text",
+        "is_list": false
+      },
+      {
+        "type": "Question",
+        "key": "refunds",
+        "kind": "extraction",
+        "instruction": "Ticket refunds.",
+        "labels": [],
+        "value_type": "number",
+        "is_list": false
+      }
+    ],
+    "options": {
+      "reference_date": "2026-10-21"
+    }
+  }
+}

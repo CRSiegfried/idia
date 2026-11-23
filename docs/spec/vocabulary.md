@@ -72,7 +72,7 @@ Nothing in it was computed by idia.
   `noul_complement(probability)` gives the probability of no: the exact decimal difference `1 - probability`, of the probability as its repr writes it, converted to the nearest float and never rounded, so `0.7` gives `0.3` where the float subtraction gives `0.30000000000000004`.
   It raises `TypeError` for a bool or a value that is not a number and `ValueError` for one that is not finite or lies outside 0 to 1; nothing stores it on an answer, and a leaf never calls it.
 - `LabelAnswer(probabilities, confidence=None, chosen=None, expected_level=None, echo=None, echo_of=None)`: `probabilities` pairs each label name with its probability in wire order; `echo` is the labels or legend the wire echoed back, and `echo_of` says which.
-- `ExtractionAnswer(value, guess=None, confidence=None, p_null=None, span=None)`: `value` of the declared type or `None`; `guess` the provider's own, never filled by idia and never moved into `value`; `p_null` the provider's probability that no value exists, `None` where it gives none (a list, for one), never computed by idia; `span` one per item for a list.
+- `ExtractionAnswer(value, guess=None, confidence=None, p_null=None, span=None)`: `value` of the declared type or `None`; `guess` the provider's own, never filled by idia and never moved into `value`; `p_null` the provider's probability that no value exists, `None` where it gives none, never computed by idia; `span` a `Span` or `None` for a single value, and for a list a tuple with one entry per item, as the provider gives them, each a `Span` or `None` for an item it places nowhere.
 - `Span(part, start, end)`: `part` the index, in `state.parts`, of the text part the value was found in; `start` and `end` 0-based, end-exclusive code-point offsets, so `text[start:end]` is the span's text.
 - `BoxAnswer(region, confidence=None)` with `Box(top, left, bottom, right)` as fractions of the image.
 - `Refusal()`: the provider declined; an answer, never an exception.
@@ -103,7 +103,8 @@ Nothing is renormalized, rounded or corrected.
 - **A score's `expected_level`** present is a number, not a bool, that a float can hold (`not_finite`, observed as above), and is then judged against the probabilities.
 
 For a range rule `observed` is the value and `bound` the limit crossed; for a tolerance rule `observed` is the deviation and `bound` the tolerance; for an order rule the two values out of order.
-`Rule.candidate_shape`, `empty_logprobs`, `label_absent_from_logprobs` and `off_label_mass_above_bound` are set by a leaf itself; `validate` never checks the off-label bound.
+`Rule.candidate_shape`, `empty_logprobs`, `label_absent_from_logprobs`, `off_label_mass_above_bound` and `reported_invalid` are set by a leaf itself; `validate` never checks the off-label bound.
+`Rule.reported_invalid` marks an answer the provider itself reported invalid or incomplete; `observed` says what it reported, as the leaf's section of the [providers spec](providers.md) gives it, `bound` is `None`, and the fault holds the answer as mapped, or `None` when it does not map.
 
 ## Responses
 
@@ -118,7 +119,7 @@ For a range rule `observed` is the value and `bound` the limit crossed; for a to
 - `Response(answers, outcomes, warnings=())`.
   It has no provenance of its own; the outcomes hold it.
 - `Notice(code, message, field=None)`: something the caller should know that is not a fault, held in `warnings`.
-  The codes the core raises are published as constants: `WARNING_EXTRA_ANSWER_KEY` (`extra-answer-key`), `WARNING_UNCHECKED_LIMIT` (`unchecked-limit`), `WARNING_OVERFLOW_POLICY` (`overflow-policy`), `WARNING_PROVIDER_TRUNCATED` (`provider-truncated`, a leaf's report that the wire truncated the state), `WARNING_UNKNOWN_OPTION` (`unknown-option`, field `options`), `WARNING_NO_SNAPSHOT` (`no-snapshot`) and `WARNING_LABEL_ABSENT_FROM_LOGPROBS` (`label-absent-from-logprobs`), raised by a chat leaf, and `WARNING_CHOSEN_BELOW_MAX` (`chosen-below-max`, field the question's key).
+  The codes the core raises are published as constants: `WARNING_EXTRA_ANSWER_KEY` (`extra-answer-key`), `WARNING_UNCHECKED_LIMIT` (`unchecked-limit`), `WARNING_OVERFLOW_POLICY` (`overflow-policy`), `WARNING_PROVIDER_TRUNCATED` (`provider-truncated`, a leaf's report that the wire truncated the state; no shipped leaf raises it), `WARNING_UNKNOWN_OPTION` (`unknown-option`, field `options`), `WARNING_NO_SNAPSHOT` (`no-snapshot`) and `WARNING_LABEL_ABSENT_FROM_LOGPROBS` (`label-absent-from-logprobs`), raised by a chat leaf, and `WARNING_CHOSEN_BELOW_MAX` (`chosen-below-max`, field the question's key).
 - `FailedAttempt(provider, model_requested, error, request_id, started_at, duration, usage=None)`.
 
 ### Provenance

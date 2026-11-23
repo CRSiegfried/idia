@@ -10,8 +10,8 @@
         "type": "time",
         "value": "15:00:00"
       },
-      "confidence": 0.9979289680002853,
-      "p_null": 4.452091616258258e-06,
+      "confidence": 0.8864658938120852,
+      "p_null": 0.0034957940224558115,
       "span": null
     },
     "moved_to": {
@@ -24,8 +24,8 @@
         "type": "datetime",
         "value": "2026-10-18T14:30:00"
       },
-      "confidence": 0.9999984502810619,
-      "p_null": 2.6659691343411396e-08,
+      "confidence": 0.8245029170071612,
+      "p_null": 0.002275862032547593,
       "span": null
     }
   },
@@ -64,20 +64,20 @@
   "response": {
     "body": {
       "result": {
-        "model": "clairic",
+        "model": "clairic-27b",
         "answers": {
           "kickoff": {
             "type": "time",
-            "p_null": 4.452091616258258e-06,
+            "p_null": 0.0034957940224558115,
             "guess": "15:00:00",
-            "confidence": 0.9979289680002853,
+            "confidence": 0.8864658938120852,
             "value": "15:00:00"
           },
           "moved_to": {
             "type": "datetime",
-            "p_null": 2.6659691343411396e-08,
+            "p_null": 0.002275862032547593,
             "guess": "2026-10-18T14:30:00",
-            "confidence": 0.9999984502810619,
+            "confidence": 0.8245029170071612,
             "value": "2026-10-18T14:30:00"
           }
         },
@@ -85,8 +85,8 @@
         "usage": {
           "state_tokens": 43,
           "image_tokens": 0,
-          "schema_tokens": 166,
-          "input_tokens": 209,
+          "schema_tokens": 219,
+          "input_tokens": 262,
           "output_tokens": 0,
           "passes": 1
         }
@@ -98,12 +98,12 @@
     "headers": {
       "api-version": "2026-10-01.epoch",
       "cache-control": "no-store",
-      "cf-ai-neurons": "1.90",
-      "cf-ai-req-id": "60238c05-8479-4bb0-a246-978c5b0b4b28",
+      "cf-ai-neurons": "2.38",
+      "cf-ai-req-id": "8990b893-b940-4875-a159-2019b0c19d3b",
       "connection": "keep-alive",
       "content-encoding": "gzip",
       "content-type": "application/json",
-      "date": "Thu, 22 Oct 2026 16:28:47 GMT",
+      "date": "Mon, 23 Nov 2026 14:16:25 GMT",
       "server": "cloudflare",
       "set-cookie": "<filtered>",
       "transfer-encoding": "chunked"

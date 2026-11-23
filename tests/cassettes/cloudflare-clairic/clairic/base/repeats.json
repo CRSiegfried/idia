@@ -1,0 +1,206 @@
+{
+  "expected": {
+    "officials": {
+      "type": "ExtractionAnswer",
+      "value": [
+        "Ana Ruiz",
+        "Tom Bell",
+        "Ana Ruiz",
+        "Ana Ruiz"
+      ],
+      "guess": null,
+      "confidence": 0.18899458452657134,
+      "p_null": 0.0010321965156743038,
+      "span": [
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    "numbers": {
+      "type": "ExtractionAnswer",
+      "value": [
+        12,
+        12,
+        12
+      ],
+      "guess": null,
+      "confidence": 0.5266069990290759,
+      "p_null": 0.00023047457031314745,
+      "span": [
+        null,
+        null,
+        null
+      ]
+    }
+  },
+  "features": [],
+  "format": 2,
+  "leaf": "cloudflare-clairic",
+  "model": "clairic",
+  "request": {
+    "body": {
+      "model": "clairic",
+      "state": "Officials on Saturday: Ana Ruiz refereed the first half. Tom Bell ran the line. After the break Ana Ruiz handed over to Tom Bell, and Ana Ruiz then ran the line. Gates opened at 12 and closed at 12; 12 stewards were on duty.",
+      "fields": {
+        "officials": {
+          "type": "list",
+          "instructions": "Every official mentioned, each time they are mentioned.",
+          "items": "text"
+        },
+        "numbers": {
+          "type": "list",
+          "instructions": "Every number in the text, each time it appears.",
+          "items": "number"
+        }
+      },
+      "reference_date": "2026-10-21"
+    },
+    "headers": {
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "authorization": "<filtered>",
+      "connection": "keep-alive",
+      "content-length": "519",
+      "content-type": "application/json",
+      "host": "api.cloudflare.com"
+    },
+    "method": "POST",
+    "url": "https://api.cloudflare.com/client/v4/accounts/conformance-account/ai/run/@cf/cloudflare/clairic"
+  },
+  "response": {
+    "body": {
+      "result": {
+        "model": "clairic-27b",
+        "answers": {
+          "officials": {
+            "type": "list",
+            "value": [
+              "Ana Ruiz",
+              "Tom Bell",
+              "Ana Ruiz",
+              "Ana Ruiz"
+            ],
+            "confidences": [
+              0.9763480300166818,
+              0.9681435411778929,
+              0.7620294317578382,
+              0.4065214394885891
+            ],
+            "confidence": 0.18899458452657134,
+            "valid": true,
+            "complete": true,
+            "p_null": 0.0010321965156743038,
+            "p_null_method": "first_item_null_probability",
+            "p_nulls": [
+              0.0010321965156743038,
+              0.014062761465283572,
+              0.08504817807964037,
+              0.26815122365141647
+            ],
+            "log_probability": -1.6660369176315726,
+            "confidence_method": "ar_sequence_probability",
+            "spans": [
+              null,
+              null,
+              null,
+              null
+            ]
+          },
+          "numbers": {
+            "type": "list",
+            "value": [
+              12,
+              12,
+              12
+            ],
+            "confidences": [
+              0.9957161308691098,
+              0.9755293926804997,
+              0.9646901929274191
+            ],
+            "confidence": 0.5266069990290759,
+            "valid": true,
+            "complete": true,
+            "p_null": 0.00023047457031314745,
+            "p_null_method": "first_item_null_probability",
+            "p_nulls": [
+              0.00023047457031314745,
+              0.022968122019156892,
+              0.033070475919717665
+            ],
+            "log_probability": -0.6413007410301361,
+            "confidence_method": "ar_sequence_probability",
+            "spans": [
+              null,
+              null,
+              null
+            ]
+          }
+        },
+        "truncated": false,
+        "usage": {
+          "state_tokens": 59,
+          "image_tokens": 0,
+          "schema_tokens": 2528,
+          "input_tokens": 3472,
+          "output_tokens": 47,
+          "passes": 5
+        }
+      },
+      "success": true,
+      "errors": [],
+      "messages": []
+    },
+    "headers": {
+      "api-version": "2026-10-01.epoch",
+      "cache-control": "no-store",
+      "cf-ai-neurons": "31.56",
+      "cf-ai-req-id": "44b4bd39-4697-4561-a0f3-904cdf42f582",
+      "connection": "keep-alive",
+      "content-encoding": "gzip",
+      "content-type": "application/json",
+      "date": "Mon, 23 Nov 2026 14:16:27 GMT",
+      "server": "cloudflare",
+      "set-cookie": "<filtered>",
+      "transfer-encoding": "chunked"
+    },
+    "status": 200
+  },
+  "wire_request": {
+    "type": "WireRequest",
+    "state": {
+      "type": "State",
+      "parts": [
+        {
+          "type": "TextPart",
+          "text": "Officials on Saturday: Ana Ruiz refereed the first half. Tom Bell ran the line. After the break Ana Ruiz handed over to Tom Bell, and Ana Ruiz then ran the line. Gates opened at 12 and closed at 12; 12 stewards were on duty."
+        }
+      ]
+    },
+    "questions": [
+      {
+        "type": "Question",
+        "key": "officials",
+        "kind": "extraction",
+        "instruction": "Every official mentioned, each time they are mentioned.",
+        "labels": [],
+        "value_type": "text",
+        "is_list": true
+      },
+      {
+        "type": "Question",
+        "key": "numbers",
+        "kind": "extraction",
+        "instruction": "Every number in the text, each time it appears.",
+        "labels": [],
+        "value_type": "number",
+        "is_list": true
+      }
+    ],
+    "options": {
+      "reference_date": "2026-10-21"
+    }
+  }
+}

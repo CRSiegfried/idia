@@ -2,10 +2,10 @@
   "expected": {
     "home_team": {
       "type": "ExtractionAnswer",
-      "value": null,
-      "guess": "Riverside Rovers",
-      "confidence": 0.6441899538040161,
-      "p_null": 0.6884178519248962,
+      "value": "Riverside Rovers",
+      "guess": null,
+      "confidence": 0.9799679203563841,
+      "p_null": 0.0035926806393052346,
       "span": {
         "type": "Span",
         "part": 0,
@@ -16,10 +16,15 @@
     "refunds": {
       "type": "ExtractionAnswer",
       "value": 4250.5,
-      "guess": 4250.5,
-      "confidence": 0.9999879599963383,
-      "p_null": 3.6446401736611733e-06,
-      "span": null
+      "guess": null,
+      "confidence": 0.9860323116152242,
+      "p_null": 0.00011588547110851803,
+      "span": {
+        "type": "Span",
+        "part": 0,
+        "start": 197,
+        "end": 205
+      }
     }
   },
   "features": [],
@@ -57,35 +62,56 @@
   "response": {
     "body": {
       "result": {
-        "model": "clairic",
+        "model": "clairic-27b",
         "answers": {
           "home_team": {
             "type": "text",
-            "p_null": 0.6884178519248962,
+            "value": "Riverside Rovers",
+            "valid": true,
+            "complete": true,
+            "decoder": "parallel-ar-json-scalar-v1",
+            "tokens": 8,
+            "raw": "\"Riverside Rovers\"",
             "span": [
               0,
               16
             ],
-            "guess": "Riverside Rovers",
-            "confidence": 0.6441899538040161,
-            "value": null
+            "grounding_method": "literal_source",
+            "span_method": "unique_literal_match",
+            "p_null": 0.0035926806393052346,
+            "p_null_method": "ar_first_token_null_probability",
+            "confidence": 0.9799679203563841,
+            "log_probability": -0.02023544218351958,
+            "confidence_method": "ar_sequence_probability"
           },
           "refunds": {
             "type": "number",
-            "p_null": 3.6446401736611733e-06,
-            "guess": 4250.5,
-            "confidence": 0.9999879599963383,
-            "value": 4250.5
+            "value": 4250.5,
+            "valid": true,
+            "complete": true,
+            "decoder": "parallel-ar-json-scalar-v1",
+            "tokens": 7,
+            "raw": "4250.5",
+            "span": [
+              197,
+              205
+            ],
+            "p_null": 0.00011588547110851803,
+            "p_null_method": "ar_first_token_null_probability",
+            "confidence": 0.9860323116152242,
+            "log_probability": -0.014066154515603557,
+            "confidence_method": "ar_sequence_probability",
+            "span_method": "unique_literal_match"
           }
         },
         "truncated": false,
         "usage": {
           "state_tokens": 76,
           "image_tokens": 0,
-          "schema_tokens": 283,
-          "input_tokens": 435,
-          "output_tokens": 0,
-          "passes": 2
+          "schema_tokens": 226,
+          "input_tokens": 378,
+          "output_tokens": 15,
+          "passes": 8
         }
       },
       "success": true,
@@ -95,12 +121,12 @@
     "headers": {
       "api-version": "2026-10-01.epoch",
       "cache-control": "no-store",
-      "cf-ai-neurons": "3.95",
-      "cf-ai-req-id": "10054868-77ef-4c8d-b5c6-bb75ec1f8b04",
+      "cf-ai-neurons": "3.44",
+      "cf-ai-req-id": "33445d1d-d7b1-4cba-81b4-96c7d348311f",
       "connection": "keep-alive",
       "content-encoding": "gzip",
       "content-type": "application/json",
-      "date": "Thu, 22 Oct 2026 16:28:45 GMT",
+      "date": "Mon, 23 Nov 2026 14:16:23 GMT",
       "server": "cloudflare",
       "set-cookie": "<filtered>",
       "transfer-encoding": "chunked"

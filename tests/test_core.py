@@ -841,7 +841,9 @@ def test_label_answer_echo_names_what_it_echoes() -> None:
     assert ExtractionAnswer(value=None, p_null=1.0).guess is None
     assert BoxAnswer(region=Box(top=0, left=0, bottom=1, right=1)).confidence is None
     assert Rule.candidate_shape.value == "candidate_shape"
-    assert len(Rule) == 18
+    assert Rule.reported_invalid.value == "reported_invalid"
+    assert list(Rule)[-1] is Rule.reported_invalid
+    assert len(Rule) == 19
 
 
 # ----------------------------------------------------------------------------------------
