@@ -2,9 +2,9 @@
 
 idia is a Python library for putting closed questions (yes or no, one label of a set, a level on a scale, a value found in the input) to judgement models, which return probabilities and typed values instead of prose. You write one request: an input and the questions about it. idia checks it against the provider's limits before any call, packs the questions into calls as full as those limits allow, retries inside one deadline, and returns the answers together in one response, each as the provider gave it, with a record of which model took each call.
 
-![A terminal: eight questions about one message go to a stand-in provider in three calls, one of them retried, then a longer text is refused before any call](https://raw.githubusercontent.com/CRSiegfried/idia/main/docs/assets/demo.gif)
+![Eight questions about one message, drawn as small one-eyed hexagons, are packed into three calls, sent to a provider in turn with one retry, and come back as one response](https://raw.githubusercontent.com/CRSiegfried/idia/main/docs/assets/demo.svg)
 
-*Eight questions about one support message go to a provider that takes three questions per call. idia plans three calls and runs them in turn. The second call gets a 429 and is retried, and one answer whose probabilities sum to 1.2 comes back as a `Fault` while the other seven stand. Then the same questions are asked about a text too long for one call, and idia refuses the request before calling anything. The provider is a stand-in with canned answers, so the recording needs no API key; the plan, the retry, the fault and the refusal are idia's. The source is in [docs/assets/demo](docs/assets/demo).*
+*Eight questions about one support message, each drawn as a small idia, go to a provider that takes three questions per call. idia packs them into three calls that each carry the message, and sends the calls in turn. The second call gets a 429 and is retried. One answer breaks a rule and comes back as a fault, and the other seven stand. Everything returns in one response. The provider is a stand-in with canned answers; the groups, the retry and the fault are drawn from a run of idia by [draw.py](docs/assets/demo/draw.py), and [triage.py](docs/assets/demo/triage.py) prints the same run in a terminal.*
 
 ## TL;DR
 

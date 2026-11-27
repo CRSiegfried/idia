@@ -4,6 +4,8 @@
   interpreter and prints the text block that follows it.
 - The demo the README's terminal recording shows, in docs/assets/demo, runs and prints the
   plan, the retry, the fault and the refusal the recording shows.
+- The README's animation, docs/assets/demo.svg, is what docs/assets/demo/draw.py draws from
+  a run of the same request.
 - The tutorial's examples make live calls, so they are compiled, never run.
 - The how-to guide on writing a leaf is a working example in several files: each Python
   block's first line names the file it belongs to, the blocks of one file joined in order.
@@ -131,6 +133,18 @@ def test_recorded_demo_refuses_a_long_thread_before_any_call() -> None:
     assert "check max_input_tokens, state_overflow True" in shown
     assert "0 calls made, nothing truncated" in shown
     assert "call 1" not in shown
+
+
+def test_readme_animation_is_what_its_script_draws() -> None:
+    done = subprocess.run(
+        [sys.executable, "-X", "utf8", RECORDED_DEMO.with_name("draw.py")],
+        capture_output=True,
+        encoding="utf-8",
+        timeout=60,
+    )
+    assert done.returncode == 0, done.stderr
+    drawn = (ROOT / "docs" / "assets" / "demo.svg").read_text(encoding="utf-8")
+    assert done.stdout == drawn, "run draw.py again: docs/assets/demo.svg is not what it draws"
 
 
 def test_tutorial_examples_compile() -> None:
