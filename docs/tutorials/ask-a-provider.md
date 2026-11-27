@@ -1,6 +1,6 @@
 # Ask a provider
 
-In this tutorial you put questions to Cloudflare's decision models through idia: a yes/no
+In this tutorial you put questions to Cloudflare's judgement models through idia: a yes/no
 question and a choice to Clef, an extraction to Clairic, both kinds at once through the
 `cloudflare()` router, and finally a request that fails, to see what idia hands back. You
 need Python 3.11 or later and a Cloudflare account id and API token with Workers AI access.

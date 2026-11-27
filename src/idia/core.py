@@ -42,7 +42,7 @@ ValueType: TypeAlias = Literal["text", "number", "date", "time", "datetime", "du
 Elicitation: TypeAlias = Literal["passthrough", "logprobs"]
 """How a provider's raw output became probabilities.
 
-``passthrough`` is what every decision model reports: the probabilities are the wire's own.
+``passthrough`` is what every judgement model reports: the probabilities are the wire's own.
 ``logprobs`` is the chat leaf's read of a token distribution by its fixed protocol.
 """
 
@@ -1090,7 +1090,7 @@ class LabelAnswer:
     ``probabilities`` pairs each label name with the provider's probability, as given.
     ``chosen``, ``expected_level`` and an echo of the labels are kept where the provider
     reports them. ``off_label_mass`` and ``derived`` are filled by the chat leaf only: a
-    decision model's answer has ``None`` and an empty set.
+    judgement model's answer has ``None`` and an empty set.
     """
 
     probabilities: tuple[tuple[str, float], ...]
@@ -1112,7 +1112,7 @@ class NoulAnswer:
     """The answer to a ``noul``: the provider's probability of yes, as given.
 
     There is no second value and no sum check. ``off_label_mass`` and ``derived`` are the
-    chat leaf's; a decision model's answer has ``None`` and an empty set.
+    chat leaf's; a judgement model's answer has ``None`` and an empty set.
     """
 
     probability: float
