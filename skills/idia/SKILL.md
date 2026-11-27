@@ -1,11 +1,11 @@
 ---
 name: idia
-description: Use when code asks an LLM or decision model closed questions (yes/no, a label, a score, an extracted value, an image region) to classify, route or triage an input and needs the model's probabilities rather than text to parse, or batches many questions about one input into few calls, with the idia Python library over System One, OpenAI (Decisions or chat logprobs), Cloudflare (Clef, Clairic), or GLiNER2 run in process.
+description: Use when code asks an LLM or judgement model closed questions (yes/no, a label, a score, an extracted value, an image region) to classify, route or triage an input and needs the model's probabilities rather than text to parse, or batches many questions about one input into few calls, with the idia Python library over System One, OpenAI (Decisions or chat logprobs), Cloudflare (Clef, Clairic), or GLiNER2 run in process.
 ---
 
 # idia
 
-idia puts closed questions about one input to a decision-model provider and returns each
+idia puts closed questions about one input to a judgement-model provider and returns each
 answer as the provider gave it (probabilities for yes/no, labels and levels), with who
 answered. The questions of one request are packed into calls as full as the provider's
 limits allow, each call sending the input once.

@@ -11,6 +11,7 @@ All notable changes to idia are recorded here. The format follows [Keep a Change
 
 ### Changed
 
+- The kind of model idia asks, which returns probabilities instead of prose, is called a judgement model in the docs, the skill and the package description, where it was called a decision model. No name in the API changes.
 - `ExtractionAnswer.span` takes `None` among a list's spans: one entry per item, a `Span` or `None` for an item the provider places nowhere, as Clairic gives an item that repeats in the state. A caller reading a list's spans must handle `None`.
 - Clairic faults an answer the wire reports invalid or incomplete under `reported_invalid`, where it read it as an answer; its siblings stand.
 - Clairic no longer raises `provider-truncated`: the wire now refuses a state past its context with 422 and code 3030, nothing truncated, and its `truncated` flag says only that some answer is invalid or incomplete. `WARNING_PROVIDER_TRUNCATED` stays public.

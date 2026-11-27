@@ -2,6 +2,8 @@
 
 - The README's keyless demo, the Python between its demo markers, runs in a fresh
   interpreter and prints the text block that follows it.
+- The demo the README's terminal recording shows, in docs/assets/demo, runs and prints the
+  plan, the retry, the fault and the refusal the recording shows.
 - The tutorial's examples make live calls, so they are compiled, never run.
 - The how-to guide on writing a leaf is a working example in several files: each Python
   block's first line names the file it belongs to, the blocks of one file joined in order.
@@ -15,6 +17,7 @@
   is not matched.
 """
 
+import os
 import re
 import subprocess
 import sys
@@ -29,6 +32,8 @@ WRITE_A_LEAF = ROOT / "docs" / "how-to" / "write-a-leaf.md"
 ADD_A_PROVIDER = ROOT / "docs" / "how-to" / "add-a-provider-to-idia.md"
 VERSION = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
 PINNED = f"https://github.com/CRSiegfried/idia/blob/v{VERSION}/"
+RECORDED_DEMO = ROOT / "docs" / "assets" / "demo" / "triage.py"
+ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
 DEMO = re.compile(r"<!-- demo -->\n(.*?)<!-- /demo -->", re.DOTALL)
 BLOCK = re.compile(r"```(\w*)\n(.*?)```", re.DOTALL)
@@ -95,6 +100,37 @@ def test_readme_demo_prints_what_the_readme_shows(tmp_path: Path) -> None:
     )
     assert done.returncode == 0, done.stderr
     assert done.stdout == shown
+
+
+def recorded_demo(*args: str) -> str:
+    """What the recording's demo prints, its colour codes removed and its pauses set to none."""
+    done = subprocess.run(
+        [sys.executable, "-X", "utf8", RECORDED_DEMO, *args],
+        capture_output=True,
+        encoding="utf-8",
+        timeout=60,
+        env={**os.environ, "DEMO_PAUSE": "0"},
+    )
+    assert done.returncode == 0, done.stderr
+    return ANSI.sub("", done.stdout)
+
+
+def test_recorded_demo_packs_retries_and_faults_as_the_recording_shows() -> None:
+    shown = recorded_demo()
+    assert "idia plans 3 calls" in shown
+    assert "call 2  the message + 3 questions, attempt 2" in shown
+    assert "429 Too Many Requests  idia retries in 1s" in shown
+    assert "tone             Fault  sum_tolerance: its probabilities sum to 1.20" in shown
+    assert "8 questions in 3 calls, 4 attempts" in shown
+    assert "7 answers, 1 fault at tone" in shown
+
+
+def test_recorded_demo_refuses_a_long_thread_before_any_call() -> None:
+    shown = recorded_demo("--thread")
+    assert "DoesNotFit, raised before any call:" in shown
+    assert "check max_input_tokens, state_overflow True" in shown
+    assert "0 calls made, nothing truncated" in shown
+    assert "call 1" not in shown
 
 
 def test_tutorial_examples_compile() -> None:

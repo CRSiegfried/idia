@@ -167,7 +167,7 @@ class OpenAIChat(OpenAILeafBase):
 
     ``model`` is required: there is no default chat model. ``elicitation`` must be
     ``logprobs``; a candidate elicitation, or any other name not admitted, raises
-    ``ElicitationNotInRelease`` and ``passthrough``, a decision model's, ``ValueError``.
+    ``ElicitationNotInRelease`` and ``passthrough``, a judgement model's, ``ValueError``.
     ``max_off_label_mass`` bounds the mass outside the labels, unbounded by default.
     ``api_key`` defaults to ``OPENAI_API_KEY``; ``client`` is an injected ``AsyncOpenAI``,
     used with its retries at zero and never closed by the leaf; ``capabilities`` replaces

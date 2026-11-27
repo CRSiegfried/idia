@@ -42,7 +42,7 @@ The public names are those in `idia.__all__` and in the `__all__` of each module
   Building a question with any of them raises `KindNotInRelease(kind, candidate=True)` before any request exists; an unknown kind raises it with `candidate=False`, and an unknown value type raises `ValueError`.
 - **Value types**: `text`, `number`, `date`, `time`, `datetime`, `duration`, each held by the matching Python type (`str`; `int` or `float`, not `bool`; `date`; `time`; `datetime`; `timedelta`).
   A list value is a tuple of them.
-- **Elicitations**: `passthrough`, which every decision model reports, and `logprobs`, the chat leaf's.
+- **Elicitations**: `passthrough`, which every judgement model reports, and `logprobs`, the chat leaf's.
   The candidates `structured_output`, `verbalised` and `sampled_n` cannot build a chat leaf: construction raises `ElicitationNotInRelease(elicitation, candidate)`.
   `check_elicitation(name)` returns an admitted name or raises it.
 
@@ -78,7 +78,7 @@ Nothing in it was computed by idia.
 - `Refusal()`: the provider declined; an answer, never an exception.
 - `Fault(key, failures, mapped)`: every `RuleFailure(rule, observed, bound)` the answer broke, and the answer as mapped, or `None` when nothing could be mapped.
   A fault is scoped to one question; its siblings stand.
-- `off_label_mass` and `derived` on a label or noul answer are the chat leaf's; a decision model's answer carries `None` and an empty set.
+- `off_label_mass` and `derived` on a label or noul answer are the chat leaf's; a judgement model's answer carries `None` and an empty set.
 
 ## Validation
 
@@ -153,7 +153,7 @@ A figure is read from `extras` by the key its leaf documents, never from `raw_us
 
 `Usage(input_tokens, output_tokens, raw_usage={})`.
 `input_tokens` and `output_tokens` are as the wire reports them, each `None` when it reports none; `raw_usage` is the wire's usage object as given, its own keys unchanged.
-A decision model that returns probabilities or values and no text reports `output_tokens` 0, and 0 is kept as 0.
+A judgement model that returns probabilities or values and no text reports `output_tokens` 0, and 0 is kept as 0.
 A 0 does not mean an answer is missing: a question with no answer gets a `Fault`, a wire request that failed has an outcome with its `error` set, and `RequestFailed` is raised only when no wire request answered.
 
 ## Errors

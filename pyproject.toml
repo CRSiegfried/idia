@@ -1,7 +1,7 @@
 [project]
 name = "idia"
 version = "0.2.0"
-description = "Ask decision models many closed questions about one input, packed into calls within each provider's limits, and get their probabilities back, with retries, limits and provenance handled once."
+description = "Ask judgement models many closed questions about one input, packed into calls within each provider's limits, and get their probabilities back, with retries, limits and provenance handled once."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -10,7 +10,7 @@ authors = [
 ]
 requires-python = ">=3.11"
 dependencies = []
-keywords = ["decision model", "classification", "calibrated probabilities", "llm", "provider"]
+keywords = ["judgement model", "classification", "calibrated probabilities", "llm", "provider"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
