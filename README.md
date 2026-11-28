@@ -154,7 +154,7 @@ To ask a real model, install a provider's extra, export its credentials, and use
 
 Judgement models answer a closed question with probabilities, quickly and cheaply enough that my assistant's workflows now ask more than a hundred of them. A workflow asks many of those questions about the same input, and asked one per call, each question sends the whole input again.
 
-The providers also differ in their APIs, in their limits on what one call may hold and in their errors. I found no maintained library that covers closed questions end to end across providers, so I wrote idia.
+The providers also differ in their APIs, in their limits on what one call may hold and in their errors. Pydantic AI, the Vercel AI SDK and LiteLLM now reach judgement models too, for the label kinds. As of November 2026, none of them packs questions into calls by the provider's limits, holds every retry and wait to one deadline, keeps the good answers when one comes back broken, or handles extraction beside the label kinds. Hence, idia.
 
 It does the checking, packing and retrying in one place and leaves the answers alone. It doesn't renormalize, round or correct a probability, and it says on each outcome whether the provider claims its probabilities are calibrated. It depends on no decision engine. [ommat](https://github.com/CRSiegfried/ommat) is the engine I use it with.
 
@@ -210,6 +210,7 @@ It fits when:
 
 It doesn't fit when:
 
+- you ask only yes-or-no, choice or score questions of one provider, or you already run Pydantic AI, the Vercel AI SDK or a LiteLLM proxy. Their judgement-model support covers that, with agents, tracing or a gateway that idia lacks;
 - you want generated text, tool calls or an agent loop. idia asks closed questions and does nothing else;
 - later questions depend on earlier answers. idia asks the questions it is given, and an engine such as [ommat](https://github.com/CRSiegfried/ommat) decides which to ask;
 - you need answer caching, evaluation or calibration. idia has none of them, and it passes on a provider's calibration claim without testing it.
