@@ -73,6 +73,14 @@ def idia(r: float, stroke: str, look: int) -> str:
     )
 
 
+def provider() -> str:
+    """A cloud, drawn around the origin: whatever service answers the calls."""
+    outline = (
+        "M-44 36 A28 28 0 0 1 -50 -18 A36 36 0 0 1 16 -36 A27 27 0 0 1 58 -6 A22 22 0 0 1 46 36 Z"
+    )
+    return f'<path d="{outline}" fill="{FILL}" stroke="{GREEN}" stroke-width="2.5"/>'
+
+
 class Drawing:
     """SVG elements, each with the keyframes that animate it over one loop."""
 
@@ -199,9 +207,9 @@ def draw(groups: list[tuple[str, ...]], response: Response) -> str:
     # The provider, on the right.
     d.add(
         d.shown(1.0),
-        f'<g transform="translate({MODEL_X},{MODEL_Y})">{idia(62, GREEN, 4)}</g>'
-        + d.text(MODEL_X, MODEL_Y + 96, "provider")
-        + d.text(MODEL_X, MODEL_Y + 116, f"takes {per_call} questions per call"),
+        f'<g transform="translate({MODEL_X},{MODEL_Y})">{provider()}</g>'
+        + d.text(MODEL_X, MODEL_Y + 68, "provider")
+        + d.text(MODEL_X, MODEL_Y + 88, f"takes {per_call} questions per call"),
     )
 
     # Each call in turn: out, and back with the answers or the error.
