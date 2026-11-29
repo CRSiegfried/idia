@@ -22,6 +22,7 @@ import idia.providers
 from idia import (
     UNBOUNDED,
     Capabilities,
+    ConcurrencyLimit,
     Deadline,
     Dispatcher,
     ExtractionAnswer,
@@ -493,16 +494,19 @@ def test_p11_passes_outcomes_left_unsent_by_a_credential_error() -> None:
     # The same scenario P11 runs reaches the unsent path.
     harness = _split_by_credential_error()
     request = harness.request()
-    provider = harness.make([[Failure()] * (len(request.questions) + 2)])
+    # One slot, so the later wire requests are still waiting when the first is refused.
+    leaf = harness.leaf([Failure()] * (len(request.questions) + 2))
+    provider = Dispatcher(leaf, concurrency=ConcurrencyLimit(1))
     with pytest.raises(RequestFailed) as raised:
         asyncio.run(provider.answer(request))
-    first, *unsent = raised.value.response.outcomes
-    assert first.attempts == 1
+    outcomes = raised.value.response.outcomes
+    sent = [outcome for outcome in outcomes if outcome.attempts == 1]
+    unsent = [outcome for outcome in outcomes if outcome.attempts == 0]
+    assert sent
     assert unsent
     for outcome in unsent:
-        assert outcome.attempts == 0
         assert outcome.request_id is None
-        assert outcome.error is first.error
+        assert any(outcome.error is other.error for other in sent)
 
 
 class ComplementingHarness(ScriptedHarness):
@@ -540,7 +544,7 @@ def test_p20_and_p21_fail_a_provider_that_sends_past_a_credential_error() -> Non
     for id in ("P20", "P21"):
         reason = verdicts[id].reason
         assert reason is not None
-        assert "each makes exactly its first" in reason
+        assert "it sent past the stop" in reason
 
 
 class InventedUnsentProviders(ScriptedProviders):
@@ -555,7 +559,7 @@ class InventedUnsentProviders(ScriptedProviders):
         return _dishonest.InventsAnUnsentOutcome(super().make(exchanges, overrides=overrides))
 
 
-def test_p11_fails_an_unsent_outcome_whose_credential_error_no_earlier_outcome_holds() -> None:
+def test_p11_fails_an_unsent_outcome_whose_credential_error_no_other_outcome_holds() -> None:
     verdicts = _verdicts(
         provider_checks(lambda: InventedUnsentProviders("leaf", [CAPABILITIES], CAPABILITIES))
     )

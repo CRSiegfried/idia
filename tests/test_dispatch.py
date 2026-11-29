@@ -651,11 +651,12 @@ def test_failed_reask_leaves_the_fault_standing() -> None:
     assert response.outcomes[1].keys == ("q",)
 
 
-def test_credential_failure_leaves_the_rest_of_the_plan_unsent() -> None:
+def test_credential_failure_leaves_the_wire_requests_not_yet_called_unsent() -> None:
     # A Decisions-shaped leaf: 200 questions a wire request, so 201 make two.
     error = ProviderError("HTTP 401: invalid key", status_code=401, request_id="req-401")
     leaf = _leaf([error, _yes("again")], max_questions=200)
-    dispatcher = Dispatcher(leaf)
+    # One slot, so the second wire request is still waiting when the first fails.
+    dispatcher = Dispatcher(leaf, concurrency=ConcurrencyLimit(1))
     keys = tuple(f"q{index}" for index in range(201))
     request_ = request(*(noul(key) for key in keys))
     plan = dispatcher.plan(request_)
@@ -691,7 +692,9 @@ def test_only_a_non_retryable_401_or_403_stops_the_plan(
     error = ProviderError("refused", status_code=status, is_retryable=retryable)
     leaf = _leaf([error, error], max_questions=1)
     response = _failure(
-        Dispatcher(leaf, retry=RetryPolicy.without_delay(attempts=1)),
+        Dispatcher(
+            leaf, retry=RetryPolicy.without_delay(attempts=1), concurrency=ConcurrencyLimit(1)
+        ),
         request(noul("a"), noul("b")),
     )
     assert len(leaf.calls) == (1 if stops else 2)
@@ -701,7 +704,10 @@ def test_only_a_non_retryable_401_or_403_stops_the_plan(
 def test_credential_failure_leaves_the_reask_unsent_and_the_fault_standing() -> None:
     error = ProviderError("HTTP 401: invalid key", status_code=401)
     leaf = _leaf([{"a": _off_sum()}, error, {"c": _good()}], max_questions=1)
-    response = _answer(Dispatcher(leaf, reask=True), request(choice("a"), choice("b"), choice("c")))
+    response = _answer(
+        Dispatcher(leaf, reask=True, concurrency=ConcurrencyLimit(1)),
+        request(choice("a"), choice("b"), choice("c")),
+    )
     assert len(leaf.calls) == 2
     assert [outcome.keys for outcome in response.outcomes] == [("a",), ("b",), ("c",), ("a",)]
     assert [outcome.attempts for outcome in response.outcomes] == [1, 1, 0, 0]
@@ -714,12 +720,110 @@ def test_credential_failure_leaves_the_reask_unsent_and_the_fault_standing() -> 
 def test_credential_failure_on_a_reask_leaves_the_later_reasks_unsent() -> None:
     error = ProviderError("HTTP 403: forbidden", status_code=403)
     leaf = _leaf([{"a": _off_sum()}, {"b": _off_sum()}, error], max_questions=1)
-    response = _answer(Dispatcher(leaf, reask=True), request(choice("a"), choice("b")))
+    response = _answer(
+        Dispatcher(leaf, reask=True, concurrency=ConcurrencyLimit(1)),
+        request(choice("a"), choice("b")),
+    )
     assert len(leaf.calls) == 3
     assert [outcome.keys for outcome in response.outcomes] == [("a",), ("b",), ("a",), ("b",)]
     assert [outcome.attempts for outcome in response.outcomes] == [1, 1, 1, 0]
     assert response.outcomes[3].error is error
     assert isinstance(response.answers["b"], Fault)
+
+
+def test_a_plans_wire_requests_are_sent_concurrently() -> None:
+    # Each call waits until all three are in flight, so sending one at a time would stall.
+    in_flight = 0
+    all_in = asyncio.Event()
+
+    async def script(wire_request: WireRequest, deadline: Deadline) -> Item:
+        nonlocal in_flight
+        in_flight += 1
+        if in_flight == 3:
+            all_in.set()
+        await all_in.wait()
+        return {q.key: NoulAnswer(probability=0.7) for q in wire_request.questions}
+
+    leaf = _leaf(script, max_questions=1)
+    request_ = request(noul("a"), noul("b"), noul("c"), seconds=2.0)
+    response = _answer(Dispatcher(leaf), request_)
+    assert [outcome.keys for outcome in response.outcomes] == [("a",), ("b",), ("c",)]
+    assert all(outcome.error is None for outcome in response.outcomes)
+
+
+def test_a_concurrency_limit_of_one_sends_a_plan_one_wire_request_at_a_time() -> None:
+    in_flight = 0
+    most = 0
+
+    async def script(wire_request: WireRequest, deadline: Deadline) -> Item:
+        nonlocal in_flight, most
+        in_flight += 1
+        most = max(most, in_flight)
+        await asyncio.sleep(0.01)
+        in_flight -= 1
+        return {q.key: NoulAnswer(probability=0.7) for q in wire_request.questions}
+
+    leaf = _leaf(script, max_questions=1)
+    _answer(Dispatcher(leaf, concurrency=ConcurrencyLimit(1)), request(noul("a"), noul("b")))
+    assert most == 1
+
+
+def test_credential_failure_lets_the_wire_requests_already_in_a_call_finish() -> None:
+    # No limit: both wire requests are in a call when the first is refused.
+    error = ProviderError("HTTP 401: invalid key", status_code=401)
+
+    async def script(wire_request: WireRequest, deadline: Deadline) -> Item:
+        await asyncio.sleep(0)  # The other wire request's call starts meanwhile.
+        return error
+
+    leaf = _leaf(script, max_questions=1)
+    response = _failure(Dispatcher(leaf), request(noul("a"), noul("b")))
+    assert len(leaf.calls) == 2
+    assert [outcome.attempts for outcome in response.outcomes] == [1, 1]
+    assert all(outcome.error is error for outcome in response.outcomes)
+
+
+def test_the_unsent_carry_the_first_credential_error_to_arrive() -> None:
+    first = ProviderError("HTTP 401: first", status_code=401)
+    second = ProviderError("HTTP 401: second", status_code=401)
+    errors = iter((first, second))
+
+    async def script(wire_request: WireRequest, deadline: Deadline) -> Item:
+        await asyncio.sleep(0)
+        return next(errors)
+
+    leaf = _leaf(script, max_questions=1)
+    # Two slots: a and b are in a call together, c waits and is left unsent.
+    dispatcher = Dispatcher(leaf, concurrency=ConcurrencyLimit(2))
+    response = _failure(dispatcher, request(noul("a"), noul("b"), noul("c")))
+    assert len(leaf.calls) == 2
+    assert [outcome.attempts for outcome in response.outcomes] == [1, 1, 0]
+    assert response.outcomes[2].error is first
+
+
+def test_credential_failure_stops_a_retry_waiting_on_its_sleep() -> None:
+    busy = ProviderError("HTTP 429: busy", status_code=429, is_retryable=True, retry_after=0.05)
+    refused = ProviderError("HTTP 401: invalid key", status_code=401)
+
+    async def script(wire_request: WireRequest, deadline: Deadline) -> Item:
+        if wire_request.questions[0].key == "a":
+            return busy
+        await asyncio.sleep(0.01)  # Refused while a sleeps before its retry.
+        return refused
+
+    leaf = _leaf(script, max_questions=1)
+    response = _failure(Dispatcher(leaf), request(noul("a"), noul("b")))
+    assert len(leaf.calls) == 2
+    retrying, failed = response.outcomes
+    assert retrying.error is busy
+    assert retrying.attempts == 1
+    assert failed.error is refused
+
+
+def test_a_leaf_bug_in_one_wire_request_propagates_unwrapped() -> None:
+    leaf = _leaf([_yes("a"), "not an item"], max_questions=1)  # pyright: ignore[reportArgumentType]
+    with pytest.raises(TypeError, match="script gave a str"):
+        _answer(Dispatcher(leaf), request(noul("a"), noul("b")))
 
 
 def test_reask_is_off_by_default_and_fires_on_a_fault_only() -> None:

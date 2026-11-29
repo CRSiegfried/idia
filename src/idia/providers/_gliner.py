@@ -333,7 +333,10 @@ class Gliner:
         if deadline.passed():
             raise ProviderError("the deadline passed before the call", is_retryable=True)
         loop = asyncio.get_running_loop()
-        work = loop.run_in_executor(self._worker, _run, runtime, text, sent, self._threshold)
+        started = threading.Event()
+        work = loop.run_in_executor(
+            self._worker, _run, runtime, text, sent, self._threshold, started
+        )
         try:
             raw, tokens = await asyncio.wait_for(work, max(deadline.remaining(), 0.0))
         except asyncio.CancelledError:
@@ -344,6 +347,12 @@ class Gliner:
             if error is not None:
                 # The runtime raised it: a model failure, not the deadline's cut.
                 raise ProviderError(f"the model failed: {type(error).__name__}: {error}") from error
+            if not started.is_set():
+                # Still queued behind another call's pass: withdrawn, so it never runs.
+                raise ProviderError(
+                    "the deadline passed while the pass waited for the worker; it will not run",
+                    is_retryable=True,
+                ) from None
             raise ProviderError(
                 "the deadline passed during the pass, which runs to its end on the worker",
                 is_retryable=True,
@@ -416,8 +425,13 @@ class Gliner:
 
 
 def _run(
-    runtime: GlinerRuntime, text: str, labels: tuple[str, ...], threshold: float
+    runtime: GlinerRuntime,
+    text: str,
+    labels: tuple[str, ...],
+    threshold: float,
+    started: threading.Event,
 ) -> tuple[Mapping[str, Any], int]:
+    started.set()
     raw = runtime.extract_entities(text, labels, threshold)
     tokens = runtime.input_tokens(text, labels)
     if not isinstance(raw, Mapping) or type(tokens) is not int:  # pyright: ignore[reportUnnecessaryIsInstance]

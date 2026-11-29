@@ -447,8 +447,8 @@ practices, those idia sets for a leaf that runs its model in process.
   `asyncio.wait_for(future, max(deadline.remaining(), 0))`, and turn the deadline's cut
   into a retryable `ProviderError`; a `TimeoutError` the model itself raised is a model
   failure, not retryable. The forward pass cannot be stopped: it runs to its end, and a
-  call from another request, made before the pass ends, waits behind it inside its own
-  deadline. A call still queued behind it when its own deadline passes never runs.
+  call made before the pass ends, from another request or another wire request of the same
+  plan, waits behind it inside its own deadline. A call still queued behind it when its own deadline passes never runs.
 - **`aclose`.** Set a closed flag that `call` checks before anything is submitted, so a call
   or `load()` after `aclose` raises a non-retryable `ProviderError`, `the leaf is closed`,
   and runs nothing; a job still queued for the worker never runs, and its caller raises

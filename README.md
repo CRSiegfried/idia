@@ -173,7 +173,7 @@ It does the checking, packing and retrying in one place and leaves the answers a
 1. You build a `Request` and await `provider.answer(request)`.
 2. idia checks the request against the provider's `Capabilities`. A kind the provider lacks, too many labels on one question or an input too long for one call raises `DoesNotFit`, and no call is made.
 3. A request that fits whole is one call. Otherwise the questions are packed in order into calls as full as the limits allow, and each call repeats the state.
-4. The calls run one after another. A retryable error is retried with backoff, up to three attempts by default, and every wait counts against the request's deadline.
+4. The calls run at the same time; `ConcurrencyLimit(n)` caps how many are in flight. A retryable error is retried with backoff, up to three attempts by default, and every wait counts against the request's deadline.
 5. Each answer is checked against the rules for its kind. One that fails is a `Fault` under its key, and the other answers in the call are unaffected.
 6. You get a `Response` with the answers under your keys and one outcome per call. If no call answered, `answer` raises `RequestFailed`, which carries the same response.
 
@@ -263,7 +263,7 @@ idia is pre-release, an alpha at 0.3.0, with one maintainer. Before 1.0 a minor 
 
 It is pure Python. Its tests run on macOS and Linux, and Windows is untested. The tests replay recorded exchanges with each provider and make no live call, so a provider that has changed its API since a recording was made can fail in ways the tests don't show.
 
-The calls of one request run in sequence. To ask about many inputs at once, await several `answer` calls on one provider, which shares its rate and concurrency limits between them.
+The calls of one request run at the same time. To ask about many inputs at once, await several `answer` calls on one provider, which shares its rate and concurrency limits between them.
 
 ## Contributing
 

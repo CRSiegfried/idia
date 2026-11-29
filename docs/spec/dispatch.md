@@ -30,7 +30,7 @@ Closing again calls the leaf's `aclose` again; Dispatch keeps no closed flag, so
 
 On `answer`, the dispatcher first runs Fit's preflight and plan against the leaf's record, with the leaf's estimator unless another was given; `DoesNotFit` is raised before any call.
 `plan(request)` runs that preflight and plan alone and makes no call: it uses the leaf's record and `model`, the leaf's estimator unless another was given, and the dispatcher's overflow policy, and returns the [`FitPlan`](fit.md#the-plan) that `answer` runs, or raises `DoesNotFit`.
-Then, for each wire request in plan order, in sequence:
+Then it sends the plan's wire requests concurrently, each on its own, so the leaf may take them in any order; a `ConcurrencyLimit` bounds how many are in a call at once, and `ConcurrencyLimit(1)` sends them one at a time. For each wire request:
 
 - If the deadline has already passed, as `Deadline.passed()` reads it, the wire request is never sent: its outcome fails with `DeadlineExceeded` and lists no attempts.
 - Otherwise the attempt loop: take the concurrency slot, then a rate token, then call the leaf with the wire request and the caller's deadline, which is the leaf's own timeout.
@@ -39,7 +39,9 @@ Then, for each wire request in plan order, in sequence:
   The attempt is retried when the error's `is_retryable` is true, the policy has attempts left, a limiter can be taken before the deadline, and the retry delay ends before the deadline.
   When the error is not retryable or the policy's attempts are spent, the wire request fails with that error, the last one raised.
   When a retry is due but the deadline cannot fit it, its delay ending past the deadline, a limiter refusing or its wait ending past the deadline, or the deadline passing before the call, the wire request fails with `DeadlineExceeded`, saying the deadline ended it; the attempts made stay listed with the provider's errors, and the outcome's own `request_id` is `None`, each attempt keeping its own.
-- A wire request that fails with a credential error, a `ProviderError` whose `is_retryable` is false and whose `status_code` is 401 or 403, leaves every later wire request of the call unsent.
+- A wire request that fails with a credential error, a `ProviderError` whose `is_retryable` is false and whose `status_code` is 401 or 403, leaves unsent every wire request of the call that has not yet made its first call, checked before its limiters are taken and again before the call; one already in a call runs to its end, and one waiting to retry makes no further call and ends with its own last error, its attempts listed.
+  Without a `ConcurrencyLimit`, a bad key is usually refused on every wire request of the plan, since all are in a call before the first refusal returns.
+  The first credential error to arrive is the one the unsent outcomes carry.
   Each unsent one has an outcome as for a wire request never sent because the deadline passed, but with the credential error itself, the same object: its keys, the leaf's name and model, no attempts, no request id, its own `started_at`, a near-zero `latency` and preflight's `unchecked-limit` warnings for it.
   An unsent outcome holds the same error object as the failed one, so `outcome.error.request_id` names the failed wire request while the unsent outcome's own `request_id` is `None`.
   The stop belongs to that `answer` call alone: the dispatcher keeps no flag, so a concurrent or later call sends as usual.
@@ -93,11 +95,11 @@ Warnings: an outcome's are the wire response's followed by preflight's `unchecke
 
 ## The re-ask
 
-With `reask=True`, each plan wire request whose answers hold a `Fault` is sent once more, with the same state and options, in their order, and only the faulted questions, through the same loop under the same deadline.
+With `reask=True`, once every plan wire request has ended, each whose answers hold a `Fault` is sent once more, with the same state and options and only the faulted questions, through the same loop under the same deadline; the re-asks are sent concurrently, as the plan's are, and their outcomes follow the plan's in plan order.
 A `Refusal` is not re-asked.
 The re-ask's outcome is appended after the plan's outcomes, and only the keys its answers hold override the first answers.
 A re-ask that fails leaves the plan's fault standing in `answers`, with the failed re-ask outcome beside the plan's.
-After a credential error, in the plan or in an earlier re-ask, a re-ask is left unsent in the same way: its unsent outcome is appended after the plan's, and the plan's fault stands.
+After a credential error, in the plan or in a re-ask already called, a re-ask not yet called is left unsent in the same way: its unsent outcome is appended after the plan's, and the plan's fault stands.
 
 ## Router and Fallback
 

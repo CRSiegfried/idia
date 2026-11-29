@@ -2,8 +2,9 @@
 
 :class:`Dispatcher` wraps a :class:`~idia.core.Leaf` into a
 :class:`~idia.core.Provider`. On each ``answer`` it runs Fit's preflight and plan,
-then, inside the one deadline scope the request names, sends each wire request in plan
-order: it waits on the concurrency limit and the rate limiter, calls the leaf, judges a
+then, inside the one deadline scope the request names, sends the plan's wire requests
+concurrently, collecting each outcome at its plan index; for each it waits on the
+concurrency limit and the rate limiter, calls the leaf, judges a
 :class:`~idia.core.ProviderError` by the retry policy, refuses any sleep that would
 overrun the deadline, and builds one outcome per wire request. The response is Fit's merge
 of those outcomes, or :class:`~idia.core.RequestFailed` carrying it when none answered.
@@ -91,12 +92,24 @@ _CREDENTIAL_STATUSES: Final = frozenset({401, 403})
 the call's wire requests unsent."""
 
 
-def _credential_error(outcome: Outcome) -> ProviderError | None:
-    """The outcome's error when it is a credential error, else ``None``."""
-    error = outcome.error
-    if error is None or error.is_retryable or error.status_code not in _CREDENTIAL_STATUSES:
-        return None
-    return error
+def _is_credential_error(error: ProviderError) -> bool:
+    """A credential error: not retryable, with a 401 or 403 status."""
+    return not error.is_retryable and error.status_code in _CREDENTIAL_STATUSES
+
+
+class _Stop:
+    """One ``answer`` call's credential stop: the first credential error any of its wire
+    requests met, or ``None``. A wire request not yet called when it is set is left unsent."""
+
+    def __init__(self) -> None:
+        self.error: ProviderError | None = None
+
+
+class _Unsent:
+    """What the attempt loop returns for a wire request the stop left unsent."""
+
+    def __init__(self, error: ProviderError) -> None:
+        self.error = error
 
 
 # ----------------------------------------------------------------------------------------
@@ -217,16 +230,11 @@ class Dispatcher:
     async def answer(self, request: Request) -> Response:
         plan = self.plan(request)
         deadline = request.deadline
-        results: list[_Result] = []
-        # A credential error stops this call only: the wire requests after it go unsent.
-        stop: ProviderError | None = None
-        for wire_request, warnings in zip(plan.wire_requests, plan.outcome_warnings, strict=True):
-            if stop is not None:
-                results.append(self._unsent(wire_request, stop, warnings))
-                continue
-            result = await self._send(wire_request, deadline, warnings)
-            results.append(result)
-            stop = _credential_error(result[0])
+        # A credential error stops this call only: its wire requests not yet called go unsent.
+        stop = _Stop()
+        results = await self._send_all(
+            zip(plan.wire_requests, plan.outcome_warnings, strict=True), deadline, stop
+        )
         answers, outcomes = _merge(results)
         if all(received is None for _, received in results):
             raise RequestFailed(
@@ -242,16 +250,35 @@ class Dispatcher:
             answers = merged
         return Response(answers=answers, outcomes=outcomes, warnings=plan.response_warnings)
 
+    async def _send_all(
+        self,
+        sends: Iterable[tuple[WireRequest, tuple[Notice, ...]]],
+        deadline: Deadline,
+        stop: _Stop,
+    ) -> list[_Result]:
+        """Send the wire requests concurrently and return their results in the order given."""
+        try:
+            async with asyncio.TaskGroup() as group:
+                tasks = [
+                    group.create_task(self._send(wire_request, deadline, warnings, stop))
+                    for wire_request, warnings in sends
+                ]
+        except BaseExceptionGroup as failures:
+            # A leaf's bug is the caller's to see as itself, not wrapped by the group.
+            raise failures.exceptions[0] from None
+        return [task.result() for task in tasks]
+
     async def _ask_again(
         self,
         plan: FitPlan,
         results: Sequence[_Result],
         deadline: Deadline,
-        stop: ProviderError | None,
+        stop: _Stop,
     ) -> list[_Result]:
-        """One more wire request per plan wire request whose answers hold a fault; after a
-        credential error, ``stop``, each is left unsent."""
-        again: list[_Result] = []
+        """One more wire request per plan wire request whose answers hold a fault, sent
+        concurrently once the plan's are done; after a credential error, each not yet called
+        is left unsent."""
+        sends: list[tuple[WireRequest, tuple[Notice, ...]]] = []
         for wire_request, (_, received) in zip(plan.wire_requests, results, strict=True):
             if received is None:
                 continue
@@ -266,13 +293,8 @@ class Dispatcher:
                 state=wire_request.state, questions=faulted, options=wire_request.options
             )
             warnings = _unchecked(self._leaf.capabilities, wire_request.state, faulted)
-            if stop is not None:
-                again.append(self._unsent(retry_request, stop, warnings))
-                continue
-            result = await self._send(retry_request, deadline, warnings)
-            again.append(result)
-            stop = _credential_error(result[0])
-        return again
+            sends.append((retry_request, warnings))
+        return await self._send_all(sends, deadline, stop)
 
     def _unsent(
         self, wire_request: WireRequest, error: ProviderError, warnings: tuple[Notice, ...]
@@ -333,17 +355,23 @@ class Dispatcher:
         )
 
     async def _send(
-        self, wire_request: WireRequest, deadline: Deadline, warnings: tuple[Notice, ...]
+        self,
+        wire_request: WireRequest,
+        deadline: Deadline,
+        warnings: tuple[Notice, ...],
+        stop: _Stop,
     ) -> _Result:
         """Send one wire request with its retries and build its outcome."""
         started_at = time.time()
         start = time.monotonic()
         failed: list[FailedAttempt] = []
-        result: WireResponse | ProviderError
+        result: WireResponse | ProviderError | _Unsent
         if deadline.passed():
             result = DeadlineExceeded()
         else:
-            result = await self._attempts(wire_request, deadline, failed)
+            result = await self._attempts(wire_request, deadline, failed, stop)
+        if isinstance(result, _Unsent):
+            return self._unsent(wire_request, result.error, warnings)
         leaf = self._leaf
         keys = tuple(question.key for question in wire_request.questions)
         latency = time.monotonic() - start
@@ -384,17 +412,26 @@ class Dispatcher:
         return outcome, result.answers
 
     async def _attempts(
-        self, wire_request: WireRequest, deadline: Deadline, failed: list[FailedAttempt]
-    ) -> WireResponse | ProviderError:
+        self,
+        wire_request: WireRequest,
+        deadline: Deadline,
+        failed: list[FailedAttempt],
+        stop: _Stop,
+    ) -> WireResponse | ProviderError | _Unsent:
         """The attempt loop: each call after the limiter waits, retried by the policy.
 
-        Returns the wire response, or the error the wire request ends with: the last
+        The credential stop is checked before the limiters and again before each call:
+        set before the first call, it returns :class:`_Unsent`, so the wire request is never
+        sent; set before a retry, it ends the wire request with its own last error.
+        Otherwise it returns the wire response, or the error it ends with: the last
         ``ProviderError`` when it is not retryable or the policy's attempts are spent;
         otherwise ``DeadlineExceeded``, before any call or after failed attempts, when a
         limiter refused, the deadline passed, or the next retry's delay would end past it.
         The failed attempts stay listed with their own errors.
         """
         while True:
+            if stop.error is not None:
+                return failed[-1].error if failed else _Unsent(stop.error)
             try:
                 await self._acquire(deadline)
             except DeadlineExceeded as exceeded:
@@ -402,6 +439,9 @@ class Dispatcher:
             if deadline.passed():
                 self._release()
                 return _no_time_to_retry() if failed else DeadlineExceeded()
+            if stop.error is not None:
+                self._release()
+                return failed[-1].error if failed else _Unsent(stop.error)
             attempt_started_at = time.time()
             attempt_start = time.monotonic()
             try:
@@ -418,6 +458,8 @@ class Dispatcher:
                         usage=None,
                     )
                 )
+                if stop.error is None and _is_credential_error(error):
+                    stop.error = error
                 last = error
             finally:
                 self._release()

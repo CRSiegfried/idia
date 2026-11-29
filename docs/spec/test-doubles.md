@@ -71,7 +71,7 @@ It records the calls of the leaf it wraps to the file `log` and replays them, ne
   A missing snapshot's reason is always `not-pinned`.
   It raises `ValueError` and writes nothing when a response's leaf has no rules and no `reasons` are given, `reasons` are given for a leaf with rules, give `not-sent` or give a missing snapshot another reason, a response records an empty request id, a `gliner` response records no runtime version, a missing snapshot has neither a `no-snapshot` warning nor a reason, `elicitation` or `calibrated` holds no value or has a reason, or a detail would be left with neither a value nor a reason.
   A wire response holds no header, so nothing of a request's or response's headers reaches a log.
-- **A replay runs through the loop** like any call: the attempts, the outcomes and `RequestFailed` are the dispatcher's, made again, with the replay's own latency.
+- **A replay runs through the loop** like any call: the attempts, the outcomes and `RequestFailed` are the dispatcher's, made again, with the replay's own latency. A replay answers at once, so where wire requests were in a call together when the recording met a credential error, the replay may leave some of them unsent that the recording sent.
   Give the dispatcher `RetryPolicy.without_delay()` so a recorded retry does not wait again.
   Nothing on a replayed response tells it from a live one.
 

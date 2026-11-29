@@ -2,6 +2,14 @@
 
 All notable changes to idia are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0, a minor release may break the API; each break is listed under **Changed** or **Removed**. A new question kind, a new elicitation or a new validation rule is a minor release and is listed here.
 
+## [Unreleased]
+
+### Changed
+
+- A `Dispatcher` sends the wire requests of a split plan concurrently, where it sent them one after another; outcomes stay in plan order, and the re-asks go out together once the plan's have ended. `ConcurrencyLimit(n)` bounds how many are in a call at once, and `ConcurrencyLimit(1)` restores one at a time. After a credential error, only wire requests not yet called are left unsent; one already in a call runs to its end, so a bad key may cost one refused call per wire request in flight.
+- A GLiNER call cut by its deadline while queued behind another pass says the pass waited for the worker and will not run.
+- Conformance checks P20 and P21 accept any number of sent wire requests before the stop, each with one failed attempt, and fail a member that makes a call its outcomes do not list.
+
 ## [0.3.0] - 2026-11-28
 
 ### Added

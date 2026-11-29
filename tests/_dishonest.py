@@ -113,8 +113,8 @@ class OwnRulesHarness(ScriptedHarness):
 
 
 class AsksAgain:
-    """A provider that, when no wire request answered, asks once more before raising: past a
-    credential error it sends again, as if the stop did not hold."""
+    """A provider that, when no wire request answered, asks its first question once more
+    before raising: past a credential error it sends again, as if the stop did not hold."""
 
     def __init__(self, inner: Provider) -> None:
         self._inner = inner
@@ -127,13 +127,13 @@ class AsksAgain:
         try:
             return await self._inner.answer(request)
         except RequestFailed:
-            return await self._inner.answer(request)
+            return await self._inner.answer(replace(request, questions=request.questions[:1]))
 
 
 class InventsAnUnsentOutcome:
     """A provider that, when no wire request answered, rewrites its last outcome as left
     unsent by a credential error: no attempts, no request id, and a 401 of its own that no
-    earlier outcome holds."""
+    other outcome holds."""
 
     def __init__(self, inner: Provider) -> None:
         self._inner = inner

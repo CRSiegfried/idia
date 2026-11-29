@@ -9,6 +9,7 @@ import asyncio
 import dataclasses
 import importlib.metadata
 import threading
+import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, cast
@@ -562,6 +563,29 @@ def test_a_deadline_cut_is_retryable() -> None:
     with pytest.raises(ProviderError, match="deadline passed during the pass") as raised:
         _call(Gliner(revision=REVISION, runtime=model), _wire(SENDER), seconds=0.05)
     assert raised.value.is_retryable
+
+
+def test_a_pass_queued_behind_a_stalled_one_is_withdrawn_at_its_cut() -> None:
+    model = Playback([Stall(), Success("extraction")])
+    leaf = Gliner(revision=REVISION, runtime=model)
+
+    async def both() -> tuple[object, object]:
+        stalled = _wire(SENDER)
+        return await asyncio.gather(
+            leaf.call(stalled, Deadline.after(0.05)),
+            leaf.call(stalled, Deadline.after(0.05)),
+            return_exceptions=True,
+        )
+
+    first, second = asyncio.run(both())
+    assert isinstance(first, ProviderError)
+    assert first.is_retryable
+    assert "during the pass" in str(first)
+    assert isinstance(second, ProviderError)
+    assert second.is_retryable
+    assert "waited for the worker" in str(second)
+    time.sleep(1.1)  # The stalled pass ends; the queued one never ran.
+    assert model.calls == 1
 
 
 def test_a_cut_through_a_dispatcher_is_one_failed_attempt_then_the_deadline() -> None:

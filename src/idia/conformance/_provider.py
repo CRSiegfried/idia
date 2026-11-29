@@ -423,15 +423,18 @@ async def _p11(harness: ProviderHarness) -> str | None:
         expect(
             isinstance(outcome.error, DeadlineExceeded)
             or bool(outcome.failed_attempts)
-            or _unsent_after_credential_error(outcome, response.outcomes[:index]),
+            or _unsent_after_credential_error(
+                outcome, response.outcomes[:index] + response.outcomes[index + 1 :]
+            ),
             f"the outcome for {outcome.keys} lists no failed attempts",
         )
     return None
 
 
-def _unsent_after_credential_error(outcome: Outcome, earlier: Sequence[Outcome]) -> bool:
-    """An outcome left unsent by an earlier credential error: no attempts, no request id,
-    and the very error object of an earlier outcome, not retryable, status 401 or 403."""
+def _unsent_after_credential_error(outcome: Outcome, others: Sequence[Outcome]) -> bool:
+    """An outcome left unsent by another wire request's credential error: no attempts, no
+    request id, and the very error object of another outcome, not retryable, status 401 or
+    403. Wire requests are sent concurrently, so the one that failed may sit anywhere."""
     error = outcome.error
     return (
         outcome.attempts == 0
@@ -439,7 +442,7 @@ def _unsent_after_credential_error(outcome: Outcome, earlier: Sequence[Outcome])
         and error is not None
         and not error.is_retryable
         and error.status_code in (401, 403)
-        and any(other.error is error for other in earlier)
+        and any(other.error is error for other in others)
     )
 
 
@@ -718,8 +721,11 @@ async def _p19(harness: ProviderHarness) -> str | None:
 
 
 async def _credential_stop(harness: ProviderHarness, status: int) -> str | None:
-    """Every member fails with a non-retryable ``status``. The stop ends at the member:
-    each member makes its first call and leaves the rest of its plan unsent."""
+    """Every member fails with a non-retryable ``status``. The stop ends at the member: each
+    member calls at least once, every outcome it sent carries one failed attempt with that
+    status, each other outcome is left unsent with one of those very errors, and it makes no
+    call its outcomes do not list. Wire requests are sent concurrently, so how many are sent
+    before the stop is seen is not fixed; Dispatch's own tests pin it."""
     request = harness.request()
     plenty = len(request.questions) + 2
     refused: list[list[Exchange]] = [
@@ -729,41 +735,46 @@ async def _credential_stop(harness: ProviderHarness, status: int) -> str | None:
     raised = await _outcome(provider.answer(request))
     expect(isinstance(raised, RequestFailed), f"a {status} on every call ended in {raised!r}")
     assert isinstance(raised, RequestFailed)
-    called = [len(log) for log in harness.member_calls()]
-    expect(
-        all(n == 1 for n in called),
-        f"after a {status}, the members made {called} calls; each makes exactly its first",
-    )
     names = harness.member_names()
     if len(set(names)) != len(names):
         raise CheckNotApplicable("two members share a name and model, so their outcomes mix")
+    called = [len(log) for log in harness.member_calls()]
     outcomes = raised.response.outcomes
     unsent = 0
     for member, name in enumerate(names):
-        own = [(i, o) for i, o in enumerate(outcomes) if (o.provider, o.model_requested) == name]
+        own = [o for o in outcomes if (o.provider, o.model_requested) == name]
         expect(bool(own), f"member {member} has no outcome")
-        (first_index, first), rest = own[0], own[1:]
-        tried = [a for a in first.failed_attempts if (a.provider, a.model_requested) == name]
-        error = first.error
-        expect(
-            error is None or not error.is_retryable,
-            f"member {member}'s leaf mapped a {status} as retryable: {error!r}",
-        )
-        expect(
-            len(tried) == 1 and error is not None and error.status_code == status,
-            f"member {member}'s first outcome carries {error!r} after {len(tried)} "
-            f"attempts, not one non-retryable {status}",
-        )
-        for index, outcome in rest:
+        sent = [o for o in own if o.attempts > 0]
+        expect(bool(sent), f"after a {status}, member {member} sent nothing")
+        listed = 0
+        for outcome in sent:
+            tried = [a for a in outcome.failed_attempts if (a.provider, a.model_requested) == name]
+            listed += len(tried)
+            error = outcome.error
             expect(
-                outcome.error is first.error
-                and _unsent_after_credential_error(outcome, outcomes[first_index:index]),
-                f"member {member}'s outcome for {outcome.keys} was sent, or lost its {status}",
+                error is None or not error.is_retryable,
+                f"member {member}'s leaf mapped a {status} as retryable: {error!r}",
             )
-        unsent += len(rest)
+            expect(
+                len(tried) == 1 and error is not None and error.status_code == status,
+                f"member {member}'s outcome for {outcome.keys} carries {error!r} after "
+                f"{len(tried)} attempts, not one non-retryable {status}",
+            )
+        expect(
+            called[member] == listed,
+            f"after a {status}, member {member} made {called[member]} calls but its outcomes "
+            f"list {listed}; it sent past the stop",
+        )
+        for outcome in own:
+            if outcome.attempts == 0:
+                expect(
+                    _unsent_after_credential_error(outcome, sent),
+                    f"member {member}'s outcome for {outcome.keys} was not sent, "
+                    f"yet holds no {status} of its own sent outcomes",
+                )
+                unsent += 1
     if not unsent:
-        expect(harness.shape == "router", "the plan left nothing unsent; one question per call")
-        return "no member's share held a second wire request, so nothing was left unsent"
+        return "every wire request was in a call before the stop was seen, so none was left unsent"
     return None
 
 

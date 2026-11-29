@@ -280,7 +280,7 @@ A text is never split into windows: one longer than the record's window does not
 The leaf reads no request option: any given draws one `unknown-option` warning naming them all.
 
 - **The deadline.** A deadline already passed raises a retryable `ProviderError` before the pass.
-  The leaf waits for the worker until the deadline and then raises a retryable `ProviderError`; the pass cannot be stopped and runs to its end, and a later call waits behind it within its own deadline.
+  The leaf waits for the worker until the deadline and then raises a retryable `ProviderError`; a pass already running cannot be stopped and runs to its end, and a call waiting behind it waits within its own deadline; at that call's cut its pass is withdrawn from the queue and never runs, its error saying the pass waited for the worker.
 - **A failure of the model** in the pass raises a non-retryable `ProviderError` naming the error's class; so does an output with no `entities` map.
 
 **Reading.** The spans under each label are read as `(text, start, end, confidence)`, `start` and `end` character offsets into the text.
