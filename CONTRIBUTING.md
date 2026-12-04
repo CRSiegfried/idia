@@ -24,6 +24,8 @@ All six must pass, the coverage floor included: the spec check for the links, he
 
 A script run outside pytest that imports `tests`, such as a one-off live recording, needs the repository root on the path: `PYTHONPATH=. uv run python …`.
 
+System One's token estimator is fitted to the counts the wire reports. When a model changes, or a request is refused as too large though it was estimated under the limit, measure again: `IDIA_LIVE=1 uv run python scripts/calibrate_system_one.py --model <model>`, with `TYPESAFE_API_KEY` set. It makes about a hundred calls, one at a time, on synthetic text, writes each body's parameters and count to `tests/cassettes/system-one/<model>/calibration.json`, from which the tests rebuild every body and check that the estimate covers its count, and prints the fitted figures. It never edits the code: copy the figures into `SystemOneEstimator` by hand, after reading how far each family's counts fall under the estimate, and say what changed in the changelog.
+
 ## Ground rules for changes
 
 - **The core has no provider and no engine dependency.** Each leaf with a dependency, a wire SDK or a local runtime such as torch, is an optional extra behind an import guard; the scripted and recorded leaves ship in the core with none. `core.py` imports nothing from `providers/`.

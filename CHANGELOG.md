@@ -4,6 +4,10 @@ All notable changes to idia are recorded here. The format follows [Keep a Change
 
 ## [Unreleased]
 
+### Changed
+
+- The System One estimate now counts what the leaf sends by the kinds of character it holds, fitted to `jev-1.14.0`'s counts: an ASCII letter or space at 5.5 to a token, every other ASCII character at 1.05 tokens and text outside ASCII at 2.75 UTF-8 bytes to a token, over the state's JSON and each question's key, instruction and criteria, with 8 tokens a question, 7 a criterion sent and 6 more for a described `choice` label, beside the 260 of overhead. It counted English at 6 characters a token and nested JSON at 6 where the wire counts about 4 and under 2, and it under-counted described labels, so a large packed request could estimate under the limit and be refused with `max_tokens_exceeded`. Estimates rise for most text, by about half for English and threefold for JSON with many numbers, and fall for text outside ASCII; packing therefore splits sooner, and a request near the limit may now go as two wire requests, or a state be refused before any call.
+
 ## [0.4.0] - 2026-12-04
 
 ### Added

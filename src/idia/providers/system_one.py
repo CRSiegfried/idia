@@ -91,12 +91,20 @@ _MODELS: Final[Mapping[str, _Model]] = {
     "jev-preview": _Model(box=True),
 }
 
-# The estimator: Pydantic AI's fit for Jev, characters of JSON per token. On the recorded
-# text requests usage ran 3% under to 8% over it, within the margin. A 320 by 320 PNG cost
-# 302 tokens against the same request without it; how the cost grows with size is unknown.
-_STATE_CHARS_PER_TOKEN: Final = 6
-_QUESTION_CHARS_PER_TOKEN: Final = 4
+# The estimator, fitted to jev-1.14.0's counts of input tokens over bodies of 1 to 30,000
+# tokens: English, accented Latin and CJK text with emoji, nested JSON records, and every
+# question shape. Every count came out at or under the estimate before its margin, and at
+# least 0.84 of it. Text is counted by the characters sent: an ASCII letter or space is
+# cheap, any other ASCII character, a digit or a mark, costs about a token, and text outside
+# ASCII costs by its UTF-8 bytes. A 320 by 320 PNG cost 302 tokens against the same
+# request without it; how the cost grows with size is unknown.
 _OVERHEAD_TOKENS: Final = 260
+_LETTERS_PER_TOKEN: Final = 5.5
+_SYMBOL_TOKENS: Final = 1.05
+_BYTES_PER_TOKEN: Final = 2.75
+_QUESTION_TOKENS: Final = 8
+_CRITERION_TOKENS: Final = 7
+_DESCRIBED_LABEL_TOKENS: Final = 6
 _IMAGE_TOKENS: Final = 320
 _MARGIN: Final = 0.1
 
@@ -160,13 +168,18 @@ def _record(model: str, *, long_context: bool, images: bool) -> Capabilities:
 
 
 class SystemOneEstimator:
-    """Pydantic AI's heuristic for Jev: the state's JSON at 6 characters a token, the
-    questions' at 4, 260 tokens of overhead, and a fixed figure per image, with a margin.
+    """System One's token count, estimated from what the leaf sends, with a margin.
+
+    260 tokens of overhead; the state's JSON as sent and each question's key, instruction
+    and criteria counted as text: an ASCII letter or space at 5.5 to a token, any other
+    ASCII character at 1.05 tokens, and text outside ASCII at 2.75 UTF-8 bytes to a token;
+    8 tokens a question, 7 for each criterion sent, a ``choice`` label, a ``score`` level or
+    a described side of a ``noul``, and 6 more for a ``choice`` label sent with its
+    description; and a fixed figure per image.
 
     ``image_tokens`` is the figure per image; ``margin`` the fraction preflight adds.
-    The JSON is measured as ``json.dumps`` writes it, escaping non-ASCII, while the body
-    sends it raw, so text outside ASCII is over-counted, on the safe side. The image figure
-    was measured at one size, 320 by 320 pixels.
+    Measured on jev-1.14.0, the estimate before its margin covered every count, and was at
+    most a fifth over it. The image figure was measured at one size, 320 by 320 pixels.
     """
 
     def __init__(self, *, image_tokens: int = _IMAGE_TOKENS, margin: float = _MARGIN) -> None:
@@ -174,16 +187,88 @@ class SystemOneEstimator:
         self.margin = margin
 
     def estimate(self, state: State, questions: Sequence[Question]) -> TokenEstimate:
-        wire_state, assets = _state(state)
-        tokens = _OVERHEAD_TOKENS + math.ceil(
-            len(json.dumps(wire_state, default=_plain)) / _STATE_CHARS_PER_TOKEN
+        counts = _counts(state, questions)
+        weights = (
+            1 / _LETTERS_PER_TOKEN,
+            _SYMBOL_TOKENS,
+            1 / _BYTES_PER_TOKEN,
+            _QUESTION_TOKENS,
+            _CRITERION_TOKENS,
+            _DESCRIBED_LABEL_TOKENS,
         )
-        if questions:
-            tokens += math.ceil(
-                len(json.dumps(_questions(questions), default=_plain)) / _QUESTION_CHARS_PER_TOKEN
-            )
-        tokens += len(assets) * self.image_tokens
+        text = math.ceil(sum(w * n for w, n in zip(weights, counts.figures(), strict=True)))
+        tokens = _OVERHEAD_TOKENS + text + counts.images * self.image_tokens
         return TokenEstimate(tokens=tokens, margin=self.margin)
+
+
+@dataclass(slots=True)
+class _Counts:
+    """What the estimate counts in a body: the text's ASCII letters and spaces, its other
+    ASCII characters and its UTF-8 bytes outside ASCII; the questions, the criteria sent
+    and the ``choice`` labels sent with a description; and the images."""
+
+    letters: int = 0
+    symbols: int = 0
+    other_bytes: int = 0
+    questions: int = 0
+    criteria: int = 0
+    described: int = 0
+    images: int = 0
+
+    def figures(self) -> tuple[int, int, int, int, int, int]:
+        """Each count the estimate weighs, the images aside, in the weights' order."""
+        return (
+            self.letters,
+            self.symbols,
+            self.other_bytes,
+            self.questions,
+            self.criteria,
+            self.described,
+        )
+
+    def add_text(self, text: str) -> None:
+        ascii_count = len(text.encode("ascii", "ignore"))
+        letters = len(_LETTERS.findall(text))
+        self.letters += letters
+        self.symbols += ascii_count - letters
+        self.other_bytes += len(text.encode("utf-8", "surrogatepass")) - ascii_count
+
+
+_LETTERS: Final = re.compile(r"[A-Za-z ]")
+
+
+def _sent(value: JsonValue) -> str:
+    """A JSON value as the body carries it: compact, text outside ASCII as it is."""
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=_plain)
+
+
+def _counts(state: State, questions: Sequence[Question]) -> _Counts:
+    """What the estimate counts: the state's JSON as sent, an image by its placeholder,
+    and each question's key, its instruction, a structured one as its JSON, and each
+    criterion the wire is sent: a ``choice`` label's name and description, a ``score``
+    level's description or else its name, and a ``noul`` side's description."""
+    wire_state, assets = _state(state)
+    counts = _Counts(images=len(assets))
+    counts.add_text(_sent(wire_state))
+    for question in questions:
+        instruction = question.instruction
+        counts.questions += 1
+        counts.add_text(question.key)
+        counts.add_text(instruction if isinstance(instruction, str) else _sent(instruction))
+        for label in question.labels:
+            if question.kind == "choice":
+                counts.criteria += 1
+                counts.add_text(label.name)
+                if label.description is not None:
+                    counts.described += 1
+                    counts.add_text(label.description)
+            elif question.kind == "score":
+                counts.criteria += 1
+                counts.add_text(label.description if label.description is not None else label.name)
+            elif label.description is not None:
+                counts.criteria += 1
+                counts.add_text(label.description)
+    return counts
 
 
 class SystemOne(HttpLeaf):

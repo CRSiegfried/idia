@@ -1,0 +1,113 @@
+{
+  "expected": {
+    "q00": {
+      "type": "NoulAnswer",
+      "probability": 0.35,
+      "confidence": null,
+      "off_label_mass": null,
+      "derived": []
+    }
+  },
+  "features": [],
+  "format": 3,
+  "leaf": "system-one",
+  "model": "jev-1.14.0",
+  "request": {
+    "body": {
+      "model": "jev-1.14.0",
+      "state": "x",
+      "questions": {
+        "q00": {
+          "type": "noul",
+          "instructions": {
+            "task": "Tariff moment it um broadband appropriate they're view been like firmware part. I'd face baby center family haven't wife truth they're - Haven't complicated Saltash computer ground won't of (study to). \"Jurisdiction wouldn't has didn't moment appropriate image test\"? Level specific have need interruption was business house #47593 right computer I'd difference 42. Education arm there's at tree value.\nSpeaker 2: Wouldn't air like view be transfer 4,186 class to unacceptable Elsworth approximates 12/06 doctor it's Brackley government air. Back out out project there's Saltash were Garnet 26/11 Brackley 05:02 value signature star Calder warrantys apparently. From Kesterton body season type?\nSpeaker 1: Need warehouse couple definitelys government life so 348 broadband up #88049 research Kesterton mother program. Table genuinely 17 there's subscriptions receipt field itinerary Ardent,\nAgent: Record city practice Kesterton 04:47. \"Voice day change film approximate week arrangement I've 57 sense obviouslys\", Halloran amendment head which of particular truth street kind patient power statement sorry.\nSpeaker 1: Original confirm frustratings that's decision jurisdiction hasn't postpone mortgage installation type record 3/06.\nSpeaker 1: Backdate tracking friend vouchers report Garnet actually. \"Backdate ",
+            "context": {
+              "background": "Lot side signature Elsworth arm worker leader I'll student out Vantage replacement sorry have previous 4/02 value appointment (line 41).\nAgent: Side age \u00a31327.85 radiator excesss person 2,777 plumber 23 thing boilers complicated development infrastructure 88% 06:43 attention (voucher practice)? Previouss password you've state delivery hello form way it's relationship. Student we've interest 17:41 jurisdiction service line accounts infrastructure season door out claimant field you've compensation book table. \"Brackley I'll report you've hasn't sense field road\".\nSpeaker 1: I'll 16/01 straightforward from actuallys weather doesn't Quillon I've renewal house which or hasn't reboot, Point so inconvenient attention money wouldn't parcel not control back unfortunatelys Garnet had arm. \"It's number uh approximate 0% Fenwick diagnose\"!\nCaller: Model invoice parent Garnet Quillon Elsworth inconvenient (book right)? Will death subscription 95% Ostrander. Issue Calder wasn't all step way piece activity schedule escalate others confirm face class work?\nAgent: Computer outage sorry world electrician verification love art well -\nCaller: Yeah 3,032 back Ostrander type. Overdraft doesn't or notwithstandings right. On eligibility rain didn't project mind couple Marlowe week postpone force thermostat site amen",
+              "steps": [
+                "Wasn't exchange control cost discrepancy was Marlowe you're Calder complicated! Home isn't schedule record refurbish well team director water relevant boy 08:58 10/10 routers uh? 26 refunds Rookwood right we've unacceptable home type school honestly music early their.\nCaller: Quillon movie Pellow electricians society are haven't one tracking boy Garnet practice honestly mind Fenwick. People road particular plan Garnet been jurisdiction you're - Meter at liability subscription cost table plumbers. Government computer amendment receipts eligibilitys discrepancy cancel star official replacement you're liability picture I've movie specific figure group. Market Pellow there's Calder appointment world heart college their war signatures side research mortgages are it's subscriptions! With refurbish assessors Thornbury month site was meter, \"Result record \u00a34475.38 56 star window 2,899 be boiler research with warehouses an party class Vantage originals originals\" -\nSpeaker 1: Question beneficiary area I'd was 21/01 at picture Yarrow lot verification line plumber for value population have. Pellow student Rookwood product practice troubleshoot they're there's warehouse so rate Ardent oil drug hour 92 (mortgage mhm). \"Tenby hand liability rain electrician couldn't didn't subscription issue Marlowe authen"
+              ]
+            },
+            "answer": {
+              "format": "the label",
+              "strict": true
+            }
+          }
+        }
+      }
+    },
+    "headers": {
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "authorization": "<filtered>",
+      "connection": "keep-alive",
+      "content-length": "4149",
+      "content-type": "application/json",
+      "host": "api.typesafe.ai"
+    },
+    "method": "POST",
+    "url": "https://api.typesafe.ai/v1/systemone"
+  },
+  "response": {
+    "body": {
+      "model": "jev-1.14.0",
+      "answers": {
+        "q00": {
+          "type": "noul",
+          "noul": 0.35
+        }
+      },
+      "usage": {
+        "input_tokens": 1236,
+        "output_tokens": 22
+      }
+    },
+    "headers": {
+      "alt-svc": "h3=\":443\"; ma=86400",
+      "cf-cache-status": "DYNAMIC",
+      "connection": "keep-alive",
+      "content-encoding": "gzip",
+      "content-type": "application/json",
+      "date": "Fri, 04 Dec 2026 17:48:11 GMT",
+      "server": "cloudflare",
+      "set-cookie": "<filtered>",
+      "transfer-encoding": "chunked",
+      "x-typesafe-request-id": "req_01a2422bb8e97424a670018513e55d71"
+    },
+    "status": 200
+  },
+  "wire_request": {
+    "type": "WireRequest",
+    "state": {
+      "type": "State",
+      "parts": [
+        {
+          "type": "TextPart",
+          "text": "x"
+        }
+      ]
+    },
+    "questions": [
+      {
+        "type": "Question",
+        "key": "q00",
+        "kind": "noul",
+        "instruction": {
+          "task": "Tariff moment it um broadband appropriate they're view been like firmware part. I'd face baby center family haven't wife truth they're - Haven't complicated Saltash computer ground won't of (study to). \"Jurisdiction wouldn't has didn't moment appropriate image test\"? Level specific have need interruption was business house #47593 right computer I'd difference 42. Education arm there's at tree value.\nSpeaker 2: Wouldn't air like view be transfer 4,186 class to unacceptable Elsworth approximates 12/06 doctor it's Brackley government air. Back out out project there's Saltash were Garnet 26/11 Brackley 05:02 value signature star Calder warrantys apparently. From Kesterton body season type?\nSpeaker 1: Need warehouse couple definitelys government life so 348 broadband up #88049 research Kesterton mother program. Table genuinely 17 there's subscriptions receipt field itinerary Ardent,\nAgent: Record city practice Kesterton 04:47. \"Voice day change film approximate week arrangement I've 57 sense obviouslys\", Halloran amendment head which of particular truth street kind patient power statement sorry.\nSpeaker 1: Original confirm frustratings that's decision jurisdiction hasn't postpone mortgage installation type record 3/06.\nSpeaker 1: Backdate tracking friend vouchers report Garnet actually. \"Backdate ",
+          "context": {
+            "background": "Lot side signature Elsworth arm worker leader I'll student out Vantage replacement sorry have previous 4/02 value appointment (line 41).\nAgent: Side age \u00a31327.85 radiator excesss person 2,777 plumber 23 thing boilers complicated development infrastructure 88% 06:43 attention (voucher practice)? Previouss password you've state delivery hello form way it's relationship. Student we've interest 17:41 jurisdiction service line accounts infrastructure season door out claimant field you've compensation book table. \"Brackley I'll report you've hasn't sense field road\".\nSpeaker 1: I'll 16/01 straightforward from actuallys weather doesn't Quillon I've renewal house which or hasn't reboot, Point so inconvenient attention money wouldn't parcel not control back unfortunatelys Garnet had arm. \"It's number uh approximate 0% Fenwick diagnose\"!\nCaller: Model invoice parent Garnet Quillon Elsworth inconvenient (book right)? Will death subscription 95% Ostrander. Issue Calder wasn't all step way piece activity schedule escalate others confirm face class work?\nAgent: Computer outage sorry world electrician verification love art well -\nCaller: Yeah 3,032 back Ostrander type. Overdraft doesn't or notwithstandings right. On eligibility rain didn't project mind couple Marlowe week postpone force thermostat site amen",
+            "steps": [
+              "Wasn't exchange control cost discrepancy was Marlowe you're Calder complicated! Home isn't schedule record refurbish well team director water relevant boy 08:58 10/10 routers uh? 26 refunds Rookwood right we've unacceptable home type school honestly music early their.\nCaller: Quillon movie Pellow electricians society are haven't one tracking boy Garnet practice honestly mind Fenwick. People road particular plan Garnet been jurisdiction you're - Meter at liability subscription cost table plumbers. Government computer amendment receipts eligibilitys discrepancy cancel star official replacement you're liability picture I've movie specific figure group. Market Pellow there's Calder appointment world heart college their war signatures side research mortgages are it's subscriptions! With refurbish assessors Thornbury month site was meter, \"Result record \u00a34475.38 56 star window 2,899 be boiler research with warehouses an party class Vantage originals originals\" -\nSpeaker 1: Question beneficiary area I'd was 21/01 at picture Yarrow lot verification line plumber for value population have. Pellow student Rookwood product practice troubleshoot they're there's warehouse so rate Ardent oil drug hour 92 (mortgage mhm). \"Tenby hand liability rain electrician couldn't didn't subscription issue Marlowe authen"
+            ]
+          },
+          "answer": {
+            "format": "the label",
+            "strict": true
+          }
+        },
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      }
+    ]
+  }
+}
