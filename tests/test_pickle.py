@@ -12,6 +12,7 @@ import importlib
 import importlib.util
 import inspect
 import pickle
+import sys
 from collections.abc import Callable, Mapping
 from types import MappingProxyType
 from typing import Any, Final, cast
@@ -50,6 +51,7 @@ from idia import (
     TextPart,
     Usage,
     WireResponse,
+    core,
 )
 from idia.conformance import CheckNotApplicable
 from idia.fit import _preflight
@@ -448,3 +450,74 @@ def test_a_request_still_cannot_be_pickled() -> None:
 
 def test_limits_pickle_by_name() -> None:
     assert pickle.loads(pickle.dumps(UNBOUNDED)) is UNBOUNDED
+
+
+def test_nested_read_only_mappings_in_what_a_leaf_records_come_back_read_only() -> None:
+    """``prompt_sent`` and ``raw_usage`` hold their top level read-only and keep what is
+    inside as the leaf gave it; a copy holds the same types at every depth."""
+    inner = MappingProxyType({"b": 1, "a": 2})
+    prompt: dict[str, Any] = {"state": inner, "parts": [inner, {"plain": True}], "t": (inner,)}
+    usage = Usage(input_tokens=1, output_tokens=None, raw_usage={"detail": inner})
+    shapes: list[object] = [
+        usage,
+        dataclasses.replace(_outcome(failed=False), prompt_sent=prompt, usage=usage),
+        dataclasses.replace(_wire_response(), prompt_sent=prompt, usage=usage),
+    ]
+    for shape in shapes:
+        for held in _round_trips(shape):
+            assert _mappings(held) == _mappings(shape)
+            assert _comparable(held) == _comparable(shape)
+    outcome = pickle.loads(pickle.dumps(shapes[1]))
+    assert isinstance(outcome, Outcome)
+    sent = cast(Mapping[str, Any], outcome.prompt_sent)
+    state: object = sent["state"]
+    parts: list[object] = sent["parts"]
+    assert isinstance(state, MappingProxyType)
+    assert list(cast(Mapping[str, object], state)) == ["b", "a"]
+    assert isinstance(parts[0], MappingProxyType)
+    assert type(parts[1]) is dict
+
+
+def test_extras_holding_a_long_int_cannot_be_unpickled_under_a_lower_digit_limit() -> None:
+    answer = NoulAnswer(probability=0.5, extras={"n": 10**1000})
+    data = pickle.dumps(answer)
+    before = sys.get_int_max_str_digits()
+    sys.set_int_max_str_digits(640)
+    try:
+        with pytest.raises(ValueError, match=r"NoulAnswer\.extras\['n'\] holds an int past"):
+            pickle.loads(data)
+    finally:
+        sys.set_int_max_str_digits(before)
+    assert pickle.loads(data) == answer
+
+
+def test_does_not_fit_pickles_every_argument_it_is_built_with() -> None:
+    parameters = list(inspect.signature(DoesNotFit.__init__).parameters)
+    assert parameters[0] == "self"
+    assert list(core._DOES_NOT_FIT_ARGUMENTS) == parameters[1:]
+
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class _Counted:
+    """A shape with a field it is not built with, as ``_reduce_shape`` may meet."""
+
+    extras: Mapping[str, Any]
+    count: int = dataclasses.field(init=False, default=0)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "extras", MappingProxyType(dict(self.extras)))
+        object.__setattr__(self, "count", len(self.extras))
+
+    __reduce__ = core._reduce_shape
+
+
+def test_a_shape_is_pickled_with_the_fields_it_is_built_with_only() -> None:
+    shape = _Counted(extras={"a": 1})
+    rebuilt = core._reduce_shape(shape)[1]
+    assert rebuilt == (_Counted, {"extras": {"a": 1}})
+    held = pickle.loads(pickle.dumps(shape))
+    assert held == shape
+    assert held.count == 1
+    for cls in (Response, Outcome, WireResponse, Usage, LabelAnswer, ExtractionAnswer):
+        built = {item.name for item in dataclasses.fields(cls) if item.init}
+        assert built == {item.name for item in dataclasses.fields(cls)}

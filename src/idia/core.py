@@ -758,58 +758,124 @@ def _frozen_json(value: object, field: str, *, sent: bool = True) -> JsonValue:
     when the value is ``sent`` on the wire, a string or key holding a lone surrogate, which
     UTF-8 cannot carry. A value that nests too deep (deeper than the interpreter's recursion
     limit allows from the stack where the value is built) is refused naming ``field``.
+
+    An object or array held twice in the value is walked once and held as one read-only
+    value, so a value sharing its parts costs what its distinct parts do.
     """
     try:
-        return _frozen_within(value, field, set(), sent)
+        return _frozen_within(value, field, None, _Walk(sent))
     except RecursionError:
         raise ValueError(f"{field} nests too deep") from None
 
 
-def _frozen_within(value: object, where: str, on_path: set[int], sent: bool) -> JsonValue:
+class _Walk:
+    """What one walk of a JSON value keeps: whether it is sent, the objects and arrays on
+    the path to the value being walked, and each finished one's frozen form, by identity.
+    The original is kept beside its frozen form so that its identity is not reused."""
+
+    __slots__ = ("done", "on_path", "sent")
+
+    def __init__(self, sent: bool) -> None:
+        self.sent = sent
+        self.on_path: set[int] = set()
+        self.done: dict[int, tuple[object, JsonValue]] = {}
+
+
+@dataclass(frozen=True, slots=True)
+class _Place:
+    """A place inside a value: its parent's place and the key or index that reaches it,
+    written out only for a message."""
+
+    parent: _Place | str
+    step: str | int
+
+    def __str__(self) -> str:
+        steps: list[str | int] = []
+        place: _Place | str = self
+        while isinstance(place, _Place):
+            steps.append(place.step)
+            place = place.parent
+        return place + "".join(
+            f"[{_shown(step)}]" if isinstance(step, str) else f"[{step}]"
+            for step in reversed(steps)
+        )
+
+
+def _at(parent: _Place | str, step: str | int | None) -> _Place | str:
+    return parent if step is None else _Place(parent, step)
+
+
+_SHOWN_LIMIT: Final = 80
+"""The most characters a key or value is shown in within a message; a longer one is cut."""
+
+
+def _shown(value: object) -> str:
+    """``repr(value)`` for a message, cut to ``_SHOWN_LIMIT`` characters, or the type's name
+    in angle brackets when the repr fails, so building the message never raises."""
+    try:
+        text = repr(value)
+    except Exception:  # any repr may fail; the message must not
+        return f"<{type(value).__name__}>"
+    if len(text) > _SHOWN_LIMIT:
+        return text[: _SHOWN_LIMIT - 3] + "..."
+    return text
+
+
+def _frozen_within(
+    value: object, parent: _Place | str, step: str | int | None, walk: _Walk
+) -> JsonValue:
     ident = id(value)
     if value is None or isinstance(value, bool):
         return value
     if isinstance(value, int):
         if value.bit_length() > _SMALL_INT_BITS:
-            _check_digits(value, where)
+            _check_digits(value, _at(parent, step))
         return value
     if isinstance(value, float):
         if not math.isfinite(value):
+            where = _at(parent, step)
             raise ValueError(f"{where} holds {value!r}, which JSON cannot carry")
         return value
     if isinstance(value, str):
-        if sent:
+        if walk.sent:
             index = _lone_surrogate(value)
             if index is not None:
                 raise ValueError(
-                    f"{where} holds a string with a lone surrogate at index {index}, "
-                    "which UTF-8 cannot carry"
+                    f"{_at(parent, step)} holds a string with a lone surrogate at index "
+                    f"{index}, which UTF-8 cannot carry"
                 )
         return value
     if not isinstance(value, Mapping | list | tuple):
-        raise ValueError(f"{where} holds a {type(value).__name__}, which is not a JSON value")
-    if ident in on_path:
-        raise ValueError(f"{where} contains itself")
-    on_path.add(ident)
+        raise ValueError(
+            f"{_at(parent, step)} holds a {type(value).__name__}, which is not a JSON value"
+        )
+    if ident in walk.on_path:
+        raise ValueError(f"{_at(parent, step)} contains itself")
+    done = walk.done.get(ident)
+    if done is not None:
+        return done[1]
+    place = _at(parent, step)
+    walk.on_path.add(ident)
     if isinstance(value, Mapping):
         held_items: dict[str, JsonValue] = {}
         for key, item in cast(Mapping[object, object], value).items():
             if not isinstance(key, str):
-                raise ValueError(f"{where} has the key {key!r}, which is not a string")
-            if sent:
-                _check_key(where, key)
-            held_items[key] = _frozen_within(item, f"{where}[{key!r}]", on_path, sent)
+                raise ValueError(f"{place} has the key {_shown(key)}, which is not a string")
+            if walk.sent:
+                _check_key(place, key)
+            held_items[key] = _frozen_within(item, place, key, walk)
         held: JsonValue = MappingProxyType(held_items)
     else:
         held = tuple(
-            _frozen_within(item, f"{where}[{index}]", on_path, sent)
+            _frozen_within(item, place, index, walk)
             for index, item in enumerate(cast(Sequence[object], value))
         )
-    on_path.discard(ident)
+    walk.on_path.discard(ident)
+    walk.done[ident] = (value, held)
     return held
 
 
-def _check_digits(value: int, where: str) -> None:
+def _check_digits(value: int, where: _Place | str) -> None:
     """Refuse an int the interpreter will not convert to a string, as JSON writes it."""
     try:
         str(value)
@@ -821,7 +887,7 @@ def _check_digits(value: int, where: str) -> None:
         ) from None
 
 
-def _check_key(where: str, key: str) -> None:
+def _check_key(where: _Place | str, key: str) -> None:
     """Refuse an object key holding a lone surrogate."""
     index = _lone_surrogate(key)
     if index is not None:
@@ -920,9 +986,9 @@ def _frozen_options(owner: str, options: Mapping[str, JsonValue]) -> Mapping[str
     held: dict[str, JsonValue] = {}
     for key, value in cast(Mapping[object, object], options).items():
         if not isinstance(key, str):
-            raise ValueError(f"{owner}.options has the key {key!r}, which is not a string")
+            raise ValueError(f"{owner}.options has the key {_shown(key)}, which is not a string")
         _check_key(f"{owner}.options", key)
-        held[key] = _frozen_json(value, f"{owner}.options[{key!r}]")
+        held[key] = _frozen_json(value, f"{owner}.options[{_shown(key)}]")
     return MappingProxyType(held)
 
 
@@ -972,7 +1038,8 @@ class Rounding:
     """The decimals a provider rounds its probabilities and its expected level to.
 
     ``None`` means unrounded. The sum tolerance in answer validation follows from it.
-    Each is an int from 0 to 324, past which a float has no more decimals, or ``None``;
+    Each is an int from 0 to 324, the last decimal place at which a float written in its
+    shortest form has a digit, or ``None``;
     anything else, a bool included, raises ``TypeError``, and an int outside that range
     ``ValueError``.
     """
@@ -997,8 +1064,9 @@ class Rounding:
 
 
 _MAX_DECIMALS: Final = 324
-"""The most decimals a rounding may name: the smallest float above zero, ``5e-324``, has
-its last digit there, so no float has more."""
+"""The most decimals a rounding may name: the smallest float above zero is written
+``5e-324``, its last digit at the 324th decimal place, so no float written in its shortest
+form has more."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -1251,27 +1319,51 @@ def _frozen_extras(owner: str, extras: object) -> Mapping[str, JsonValue]:
 
 def _reduce_shape(self: object) -> tuple[object, ...]:
     """Pickle an answer or response shape that holds a read-only mapping, which cannot be
-    pickled itself: as its class and its fields, each mapping as a dict in the order held,
-    built again through the constructor, which freezes them again."""
+    pickled itself: as its class and the fields it is built with, each read-only mapping in
+    them marked to be made read-only again, built again through the constructor."""
     arguments = {
         item.name: _thawed(getattr(self, item.name))
         for item in fields(cast(Any, self))  # a dataclass instance
+        if item.init
     }
     return (_rebuilt, (type(self), arguments))
 
 
 def _rebuilt(cls: Callable[..., _R], arguments: Mapping[str, object]) -> _R:
-    """An object built again from its pickled constructor arguments."""
-    return cls(**arguments)
+    """An object built again from its pickled constructor arguments, each mapping that was
+    read-only made read-only again first, so the copy holds the types the original held."""
+    return cls(**{name: _refrozen(value) for name, value in arguments.items()})
+
+
+class _ReadOnly(dict[object, object]):
+    """A read-only mapping as pickled: a dict, made read-only again when it is rebuilt."""
 
 
 def _thawed(value: object) -> object:
-    """``value`` with every read-only mapping in it, at any depth inside mappings and tuples,
-    made a dict in the order held; anything else is kept as it is."""
-    if isinstance(value, Mapping):
-        return {key: _thawed(item) for key, item in cast(Mapping[object, object], value).items()}
+    """``value`` with every read-only mapping in it, at any depth inside dicts, lists and
+    tuples, made a :class:`_ReadOnly` in the order held; anything else is kept as it is."""
+    if isinstance(value, MappingProxyType):
+        items = cast(Mapping[object, object], value).items()
+        return _ReadOnly((key, _thawed(item)) for key, item in items)
+    if type(value) is dict:
+        return {key: _thawed(item) for key, item in cast(dict[object, object], value).items()}
+    if type(value) is list:
+        return [_thawed(item) for item in cast(list[object], value)]
     if type(value) is tuple:
         return tuple(_thawed(item) for item in cast(tuple[object, ...], value))
+    return value
+
+
+def _refrozen(value: object) -> object:
+    """``value`` with every :class:`_ReadOnly` in it, at any depth, read-only again."""
+    if isinstance(value, _ReadOnly):
+        return MappingProxyType({key: _refrozen(item) for key, item in value.items()})
+    if type(value) is dict:
+        return {key: _refrozen(item) for key, item in cast(dict[object, object], value).items()}
+    if type(value) is list:
+        return [_refrozen(item) for item in cast(list[object], value)]
+    if type(value) is tuple:
+        return tuple(_refrozen(item) for item in cast(tuple[object, ...], value))
     return value
 
 

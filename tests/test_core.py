@@ -1647,3 +1647,39 @@ def test_a_credential_shorter_than_the_floor_is_left_in_the_text(credential: str
 
 def test_a_credential_at_the_floor_is_filtered() -> None:
     assert _without_keys("key 12345678", "12345678") == "key <filtered>"
+
+
+class _NoRepr:
+    """A key whose repr fails."""
+
+    def __repr__(self) -> str:
+        raise RuntimeError("no repr")
+
+
+def test_a_key_whose_repr_fails_or_runs_long_is_still_refused_with_value_error() -> None:
+    with pytest.raises(ValueError, match="not a string") as failing:
+        core.JsonPart(value=cast(Any, {"a": {_NoRepr(): 1}}))
+    assert str(failing.value) == "JsonPart.value['a'] has the key <_NoRepr>, which is not a string"
+    with pytest.raises(ValueError, match="not a string") as long:
+        Request(**_REQUEST, deadline=Deadline.after(1), options={10**100: 1})  # type: ignore[arg-type, dict-item]
+    shown = repr(10**100)[:77] + "..."
+    assert str(long.value) == f"Request.options has the key {shown}, which is not a string"
+    key = "k" * 200
+    with pytest.raises(ValueError, match="JSON cannot carry") as path:
+        core.JsonPart(value=cast(Any, {key: [math.nan]}))
+    assert (
+        str(path.value)
+        == f"JsonPart.value[{repr(key)[:77]}...][0] holds nan, which JSON cannot carry"
+    )
+
+
+def test_a_value_sharing_its_parts_is_walked_once_per_part() -> None:
+    shared: list[Any] = [1]
+    for _ in range(64):  # 2**64 paths, 65 distinct lists
+        shared = [shared, {"again": shared}]
+    held = cast(tuple[Any, ...], core.JsonPart(value=cast(Any, shared)).value)
+    assert held[0] is held[1]["again"]
+    looped: list[Any] = [shared]
+    looped.append(looped)
+    with pytest.raises(ValueError, match=r"^JsonPart\.value\[1\] contains itself$"):
+        core.JsonPart(value=cast(Any, looped))
