@@ -13,7 +13,7 @@ Install idia with its `cloudflare` extra, and export the two credentials it read
 no `.env` file:
 
 ```sh
-pip install "idia[cloudflare] @ git+https://github.com/CRSiegfried/idia@v0.3.0"
+pip install "idia[cloudflare] @ git+https://github.com/CRSiegfried/idia@v0.4.0"
 export CLOUDFLARE_ACCOUNT_ID=...
 export CLOUDFLARE_API_TOKEN=...
 ```

@@ -94,7 +94,7 @@ WARNING_OVERFLOW_POLICY: Final = "overflow-policy"
 """Warning code: the state overflowed and a named overflow policy, named in the message,
 changed it before any call."""
 
-VERSION: Final = "0.3.0"
+VERSION: Final = "0.4.0"
 """idia's own version, which ``idia.__version__`` re-exports and every outcome's
 ``client_versions`` records."""
 

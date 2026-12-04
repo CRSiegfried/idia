@@ -4,6 +4,8 @@ All notable changes to idia are recorded here. The format follows [Keep a Change
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-04
+
 ### Added
 
 - `ExtractionItem(value, span=None, confidence=None, p_null=None, extras={})`, one item of a list extraction answer, in `idia.__all__`: its value, where the provider placed it, and the provider's own `confidence` and `p_null` for that item, each `None` where it gives none.
@@ -105,7 +107,8 @@ The first release.
 
 - The binding to ommat ships with ommat, as `ommat[idia]`; idia has no dependency on ommat.
 
-[Unreleased]: https://github.com/CRSiegfried/idia/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/CRSiegfried/idia/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/CRSiegfried/idia/releases/tag/v0.4.0
 [0.3.0]: https://github.com/CRSiegfried/idia/releases/tag/v0.3.0
 [0.2.0]: https://github.com/CRSiegfried/idia/releases/tag/v0.2.0
 [0.1.0]: https://github.com/CRSiegfried/idia/releases/tag/v0.1.0
