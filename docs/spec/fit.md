@@ -89,7 +89,8 @@ A `noul`'s `yes` and `no` labels are not held to `max_labels`, which bears on a 
 **Body size.** Fit measures the body itself.
 The state's text and JSON parts count as compact UTF-8 and its images as the length of their base64 encoding.
 Each question adds its key, instruction, label names and descriptions in UTF-8, a structured instruction as its compact JSON.
-The wire envelope a leaf adds is not counted, so `max_body_bytes` holds only approximately: a leaf's serialized body can be somewhat larger than Fit's measure.
+The JSON a leaf wraps around the payload is not counted, so each leaf declares `max_body_bytes` as the wire's body limit less the most its serialisation can add to this measure, bounded through its token limit under its own estimator: a body Fit admits with that estimator is within the wire's limit.
+A leaf whose wire documents no body limit declares it unknown.
 
 ## Packing
 

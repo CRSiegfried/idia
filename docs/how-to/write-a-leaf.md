@@ -194,8 +194,11 @@ What Fit does with each field:
   with each one question.
 - `max_body_bytes`: Fit's own measure of the body: the state's text and JSON as compact
   UTF-8, each image as its base64 length, and each question's key, instruction, label names
-  and descriptions. The envelope your leaf adds is not counted, so the cap holds only
-  approximately. A model with no body to cap has `UNBOUNDED`.
+  and descriptions. The JSON your leaf adds around them is not counted, so declare the
+  wire's documented cap less the most your serialisation can add to this measure, bounded
+  through `max_input_tokens` under your leaf's own estimator; a body Fit admits is then
+  within the wire's cap. Where no cap is documented, declare `None`; a model with no body
+  to cap has `UNBOUNDED`.
 - `truncates_silently`: whether the model cuts an over-long input without saying so. `True`
   needs a known `max_input_tokens`, since only that lets Fit stop the state first, and the
   constructor refuses it with `None`. `None` means undocumented.
