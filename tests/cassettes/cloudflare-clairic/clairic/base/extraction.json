@@ -42,25 +42,35 @@
     },
     "referees": {
       "type": "ExtractionAnswer",
-      "value": [
-        "Ana Ruiz",
-        "Tom Bell"
-      ],
+      "value": null,
       "guess": null,
       "confidence": 0.9985779499309528,
       "p_null": 8.481047026056575e-05,
-      "span": [
+      "span": null,
+      "items": [
         {
-          "type": "Span",
-          "part": 0,
-          "start": 232,
-          "end": 240
+          "type": "ExtractionItem",
+          "value": "Ana Ruiz",
+          "span": {
+            "type": "Span",
+            "part": 0,
+            "start": 232,
+            "end": 240
+          },
+          "confidence": null,
+          "p_null": null
         },
         {
-          "type": "Span",
-          "part": 0,
-          "start": 245,
-          "end": 253
+          "type": "ExtractionItem",
+          "value": "Tom Bell",
+          "span": {
+            "type": "Span",
+            "part": 0,
+            "start": 245,
+            "end": 253
+          },
+          "confidence": null,
+          "p_null": null
         }
       ]
     },
@@ -88,7 +98,7 @@
     }
   },
   "features": [],
-  "format": 2,
+  "format": 3,
   "leaf": "cloudflare-clairic",
   "model": "clairic",
   "request": {

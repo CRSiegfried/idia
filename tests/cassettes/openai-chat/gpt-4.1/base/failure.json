@@ -1,7 +1,7 @@
 {
   "expected": null,
   "features": [],
-  "format": 2,
+  "format": 3,
   "leaf": "openai-chat",
   "model": "gpt-4.1",
   "request": {

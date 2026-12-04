@@ -5,13 +5,14 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 import re
 import tempfile
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Final, cast
 
 import pytest
 
@@ -19,6 +20,9 @@ import idia
 from idia import (
     Deadline,
     Dispatcher,
+    ExtractionAnswer,
+    ExtractionItem,
+    Fault,
     JsonPart,
     Leaf,
     NoulAnswer,
@@ -27,6 +31,7 @@ from idia import (
     Question,
     RequestFailed,
     RetryPolicy,
+    Span,
     State,
     Usage,
     WireRequest,
@@ -88,7 +93,7 @@ def test_once_records_then_none_replays_without_calling_the_leaf(tmp_path: Path)
     document = _read(log)
     assert list(document) == ["format", "name", "model", "enabled_features", "calls"]
     assert (document["format"], document["name"], document["model"]) == (
-        4,
+        5,
         "scripted",
         "scripted-1",
     )
@@ -594,12 +599,12 @@ def test_the_log_bytes_are_the_same_whatever_order_its_keys_were_recorded_in(
     assert keys == sorted(keys)
 
 
-@pytest.mark.parametrize("format", [1, 2, 3, 5, None, 4.0, "4", True])
+@pytest.mark.parametrize("format", [1, 2, 3, 4, 6, None, 5.0, "5", True])
 def test_a_log_of_another_format_is_refused_at_construction(tmp_path: Path, format: object) -> None:
     log = tmp_path / "log.json"
     _call(Recorded(_scripted(_answer(0.25)), log, "once"), _wire("a"))
     log.write_text(json.dumps({**_read(log), "format": format}))
-    shown = re.escape(f"format {format!r}; this reads 4: ")
+    shown = re.escape(f"format {format!r}; this reads 5: ")
     with pytest.raises(ValueError, match=rf"{shown}.* upgrade_log"):
         Recorded(_scripted(), log, "none")
     with pytest.raises(ValueError, match="upgrade_log"):
@@ -631,3 +636,207 @@ def test_a_structured_instruction_in_another_order_is_a_replay_miss(tmp_path: Pa
     _call(Recorded(_scripted(_answer(0.25)), log, "once"), asked({"q": "?", "e": "x"}))
     with pytest.raises(ReplayMiss):
         _call(Recorded(_scripted(), log, "none"), asked({"e": "x", "q": "?"}))
+
+
+# ----------------------------------------------------------------------------------------
+# List extraction answers as item records, and the upgrade of a log written before them
+# ----------------------------------------------------------------------------------------
+
+
+def _lists_wire() -> WireRequest:
+    def listed(key: str) -> Question:
+        return Question(
+            key=key, kind="extraction", instruction=f"{key}?", value_type="text", is_list=True
+        )
+
+    single = Question(key="who", kind="extraction", instruction="Who?", value_type="text")
+    return WireRequest(
+        state=text_state("Ana met Tom"),
+        questions=(listed("people"), listed("tags"), listed("none"), listed("broken"), single),
+    )
+
+
+_LISTS: Final[Mapping[str, ExtractionAnswer]] = {
+    "people": ExtractionAnswer(
+        items=(
+            ExtractionItem(value="Ana", span=Span(part=0, start=0, end=3)),
+            ExtractionItem(value="Tom"),
+        ),
+        confidence=0.75,
+        p_null=0.01,
+    ),
+    "tags": ExtractionAnswer(items=(ExtractionItem(value="x"), ExtractionItem(value="y"))),
+    "none": ExtractionAnswer(items=(), p_null=0.5),
+    "broken": ExtractionAnswer(items=(ExtractionItem(value="z"),), confidence=1.5),
+    "who": ExtractionAnswer(value="Ana", span=Span(part=0, start=0, end=3), p_null=0.2),
+}
+"""A list with a span on one item, a list with none, an empty list, a list that becomes a
+fault holding it as mapped, and a single value: every item's figures none, as a log written
+before items could hold."""
+
+
+def _recorded_lists(tmp_path: Path) -> Path:
+    log = tmp_path / "lists.json"
+    leaf = Scripted(
+        capabilities=capabilities(kinds=frozenset({"extraction"})),
+        script=[dict(_LISTS)],
+    )
+    response = _call(Recorded(leaf, log, "once"), _lists_wire())
+    assert isinstance(response.answers["broken"], Fault)
+    return log
+
+
+def _as_tuples(answer: dict[str, Any]) -> dict[str, Any]:
+    """A list answer as format 4 wrote it: a tuple of values beside a tuple of spans, or
+    ``None`` where no item had one."""
+    if answer["type"] == "Fault":
+        return {**answer, "mapped": _as_tuples(answer["mapped"])}
+    if "items" not in answer:
+        return answer
+    items = answer["items"]
+    spans = [item["span"] for item in items]
+    held = {k: v for k, v in answer.items() if k != "items"}
+    return {
+        **held,
+        "value": [item["value"] for item in items],
+        "span": spans if any(spans) else None,
+    }
+
+
+def _as_format(log: Path, format: int, **changed: Any) -> str:
+    """Rewrite a format-5 log as format ``format`` wrote its list answers, each answer
+    named in ``changed`` replaced; return the format-5 text it was."""
+    text = log.read_text(encoding="utf-8")
+    document = json.loads(text)
+    (call,) = document["calls"].values()
+    (entry,) = call["entries"]
+    answers = entry["response"]["answers"]
+    for key, answer in answers.items():
+        answers[key] = _as_tuples(answer)
+    answers.update(changed)
+    document["format"] = format
+    log.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+    return text
+
+
+def test_a_list_answer_is_logged_as_item_records_and_replayed_unchanged(tmp_path: Path) -> None:
+    log = _recorded_lists(tmp_path)
+    (entry,) = _entries(log)
+    people = entry["response"]["answers"]["people"]
+    assert [item["value"] for item in people["items"]] == ["Ana", "Tom"]
+    assert (people["value"], people["span"]) == (None, None)
+    assert "extras" not in people
+    assert all("extras" not in item for item in people["items"])
+    replayer = Recorded(
+        None, log, "none", capabilities=capabilities(kinds=frozenset({"extraction"}))
+    )
+    replayed = _call(replayer, _lists_wire())
+    assert {k: replayed.answers[k] for k in ("people", "tags", "none", "who")} == {
+        k: _LISTS[k] for k in ("people", "tags", "none", "who")
+    }
+
+
+@pytest.mark.parametrize("format", [4, 3])
+def test_upgrading_a_format_4_or_3_log_writes_each_list_answer_as_items(
+    tmp_path: Path, format: int
+) -> None:
+    from idia.providers.recorded import upgrade_log
+
+    log = _recorded_lists(tmp_path)
+    recorded = _as_format(log, format)
+    people = _entries(log)[0]["response"]["answers"]["people"]
+    assert people["value"] == ["Ana", "Tom"]
+    with pytest.raises(ValueError, match=f"format {format}; this reads 5: .*upgrade_log"):
+        Recorded(None, log, "none", capabilities=capabilities(kinds=frozenset({"extraction"})))
+    assert upgrade_log(log) == 0
+    assert log.read_text(encoding="utf-8") == recorded
+
+
+def test_upgrading_a_format_2_log_writes_its_list_answers_as_items(tmp_path: Path) -> None:
+    from idia.providers.recorded import upgrade_log
+
+    log = _recorded_lists(tmp_path)
+    recorded = _as_format(log, 2)
+    document = json.loads(log.read_text(encoding="utf-8"))
+    ((key, call),) = document["calls"].items()
+    sorted_request = json.dumps(call["request"], sort_keys=True, separators=(",", ":"))
+    old_key = hashlib.sha256(sorted_request.encode()).hexdigest()
+    document["calls"] = {old_key: call["entries"]}
+    log.write_text(json.dumps(document), encoding="utf-8")
+    assert upgrade_log(log, requests=[_lists_wire()]) == 0
+    assert list(json.loads(log.read_text(encoding="utf-8"))["calls"]) == [key]
+    assert log.read_text(encoding="utf-8") == recorded
+
+
+@pytest.mark.parametrize(
+    ("answer", "message"),
+    [
+        pytest.param(
+            {"value": ["a", "b"], "span": [None]},
+            "spans of the answer to 'tags' do not pair with its values",
+            id="spans-short",
+        ),
+        pytest.param(
+            {"value": ["a"], "span": {"type": "Span", "part": 0, "start": 0, "end": 1}},
+            "spans of the answer to 'tags' do not pair with its values",
+            id="one-span-for-a-list",
+        ),
+        pytest.param(
+            {"value": None, "span": [None]},
+            "the answer to 'tags' holds spans but no list of values",
+            id="spans-without-values",
+        ),
+        pytest.param(
+            {"value": ["a"], "guess": ["b"], "span": None},
+            "the list answer to 'tags' holds a guess",
+            id="guess",
+        ),
+    ],
+)
+def test_an_upgrade_refuses_a_list_it_cannot_pair_and_writes_nothing(
+    tmp_path: Path, answer: dict[str, Any], message: str
+) -> None:
+    from idia.providers.recorded import upgrade_log
+
+    log = _recorded_lists(tmp_path)
+    base = {
+        "type": "ExtractionAnswer",
+        "value": None,
+        "guess": None,
+        "confidence": None,
+        "p_null": None,
+        "span": None,
+    }
+    _as_format(log, 4, tags={**base, **answer})
+    before = log.read_text(encoding="utf-8")
+    with pytest.raises(ValueError, match=re.escape(message)):
+        upgrade_log(log)
+    assert log.read_text(encoding="utf-8") == before
+
+
+def test_an_upgrade_refuses_a_format_5_log(tmp_path: Path) -> None:
+    from idia.providers.recorded import upgrade_log
+
+    log = _recorded_lists(tmp_path)
+    with pytest.raises(ValueError, match="format 5; upgrade_log reads only formats 2, 3 and 4"):
+        upgrade_log(log)
+
+
+@pytest.mark.parametrize(
+    "answers",
+    [
+        pytest.param([], id="answers-not-an-object"),
+        pytest.param({"q": 1}, id="answer-not-an-object"),
+    ],
+)
+def test_an_upgrade_refuses_answers_that_are_not_a_logs(tmp_path: Path, answers: object) -> None:
+    from idia.providers.recorded import upgrade_log
+
+    log = _recorded_lists(tmp_path)
+    _as_format(log, 4)
+    document = json.loads(log.read_text(encoding="utf-8"))
+    (call,) = document["calls"].values()
+    call["entries"][0]["response"]["answers"] = answers
+    log.write_text(json.dumps(document), encoding="utf-8")
+    with pytest.raises(ValueError, match="is not a recorded leaf's log"):
+        upgrade_log(log)

@@ -19,7 +19,7 @@
     }
   },
   "features": [],
-  "format": 2,
+  "format": 3,
   "leaf": "openai-decisions",
   "model": "gpt-6-luna",
   "request": {

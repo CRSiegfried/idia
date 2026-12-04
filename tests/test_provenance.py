@@ -418,7 +418,7 @@ _ENTRY = (
 )
 """A response recorded before the provenance fields existed: none of them is in it."""
 _LOG = (
-    '{"format":4,"name":"scripted","model":"scripted-1","enabled_features":[],"calls":{"'
+    '{"format":5,"name":"scripted","model":"scripted-1","enabled_features":[],"calls":{"'
     + _KEY
     + '":{"request":'
     + _REQUEST
@@ -426,7 +426,7 @@ _LOG = (
     + _ENTRY
     + "]}}}"
 )
-"""A format-4 log holding that response."""
+"""A format-5 log holding that response."""
 _OLD_LOG = (
     '{"calls":{"' + _OLD_KEY + '":[' + _ENTRY + ']},"enabled_features":[],"format":2,'
     '"model":"scripted-1","name":"scripted"}'
@@ -471,7 +471,7 @@ def _format_3(tmp_path: Path, **response: object) -> Path:
 
 def test_a_format_3_log_is_refused_until_upgraded(tmp_path: Path) -> None:
     log = _format_3(tmp_path)
-    with pytest.raises(ValueError, match=r"format 3; this reads 4: .*upgrade_log"):
+    with pytest.raises(ValueError, match=r"format 3; this reads 5: .*upgrade_log"):
         _replay(log)
 
 
@@ -483,7 +483,7 @@ def test_upgrading_a_format_3_log_moves_its_pass_count_into_extras(tmp_path: Pat
     before = json.loads(log.read_text(encoding="utf-8"))
     assert upgrade_log(log) == 0
     after = json.loads(log.read_text(encoding="utf-8"))
-    assert after["format"] == 4
+    assert after["format"] == 5
     assert list(after["calls"]) == [_KEY]
     assert after["calls"][_KEY]["request"] == before["calls"][_KEY]["request"]
     (entry,) = after["calls"][_KEY]["entries"]
@@ -536,8 +536,8 @@ def test_upgrading_refuses_a_log_in_a_format_it_does_not_read(tmp_path: Path) ->
     from idia.providers.recorded import upgrade_log
 
     log = tmp_path / "log.json"
-    log.write_text(_LOG.replace('"format":4', '"format":1'), encoding="utf-8")
-    with pytest.raises(ValueError, match="format 1; upgrade_log reads only formats 2 and 3"):
+    log.write_text(_LOG.replace('"format":5', '"format":1'), encoding="utf-8")
+    with pytest.raises(ValueError, match="format 1; upgrade_log reads only formats 2, 3 and 4"):
         upgrade_log(log)
     log.write_text("not json", encoding="utf-8")
     with pytest.raises(ValueError, match="is not a recorded leaf's log"):
@@ -558,7 +558,7 @@ def test_a_log_that_fills_the_provenance_fields_replays_them_unchanged(tmp_path:
     stored = json.loads(log.read_text(encoding="utf-8"))
     ((entry,),) = (call["entries"] for call in stored["calls"].values())
     assert {"versions", "client_versions", "unreported", "claimed"} <= set(entry["response"])
-    assert stored["format"] == 4
+    assert stored["format"] == 5
     replayed = _replay(log)
     for name in ("versions", "client_versions", "unreported", "claimed"):
         assert getattr(replayed, name) == getattr(recorded, name), name
@@ -632,7 +632,7 @@ def _old_log(
 
 
 def _as_format_2(log: Path) -> None:
-    """Rewrite a format-4 log as the format-2 writer wrote it: each key's calls under the
+    """Rewrite a format-5 log as the format-2 writer wrote it: each key's calls under the
     hash of its request with sorted keys, no request stored, and every key sorted."""
     document = json.loads(log.read_text(encoding="utf-8"))
     calls: dict[str, Any] = {}
@@ -644,9 +644,9 @@ def _as_format_2(log: Path) -> None:
 
 
 def _calls(log: Path) -> dict[str, list[dict[str, Any]]]:
-    """A format-4 log's entries by key."""
+    """A format-5 log's entries by key."""
     document = json.loads(log.read_text(encoding="utf-8"))
-    assert document["format"] == 4
+    assert document["format"] == 5
     return {key: call["entries"] for key, call in document["calls"].items()}
 
 
@@ -685,7 +685,7 @@ def test_upgrading_a_wire_leafs_log_gives_the_reasons_the_leaf_gives_today(
     assert profile_problems(response) == []
     assert response.answers == {"q": NoulAnswer(probability=0.25)}
     after = log.read_text(encoding="utf-8")
-    with pytest.raises(ValueError, match="format 4; upgrade_log reads only formats 2 and 3"):
+    with pytest.raises(ValueError, match="format 5; upgrade_log reads only formats 2, 3 and 4"):
         upgrade_log(log, requests=[_wire()])
     assert log.read_text(encoding="utf-8") == after
 
@@ -709,7 +709,7 @@ def test_upgrading_keeps_every_recorded_value_and_leaves_errors_alone(tmp_path: 
     assert old_key != key
     assert {k: v for k, v in new.items() if k != "calls"} == {
         **{k: v for k, v in old.items() if k != "calls"},
-        "format": 4,
+        "format": 5,
     }
 
 
@@ -1081,7 +1081,7 @@ def test_an_old_log_is_re_keyed_for_a_request_with_one_order_only(tmp_path: Path
     assert upgrade_log(log, requests=[_wire(), _wire()]) == 0
     document = json.loads(log.read_text(encoding="utf-8"))
     assert list(document) == ["format", "name", "model", "enabled_features", "calls"]
-    assert document["format"] == 4
+    assert document["format"] == 5
     assert list(document["calls"]) == [_KEY]
     assert document["calls"][_KEY]["request"] == json.loads(_REQUEST)
     replayed = _replay(log)

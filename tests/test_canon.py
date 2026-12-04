@@ -215,6 +215,69 @@ def test_the_rendering_is_pinned() -> None:
     assert decode(json.loads(GOLDEN_RESPONSE), WireResponse) == response
 
 
+GOLDEN_ANSWERS_BEFORE_ITEMS = (
+    '{"single":{"type":"ExtractionAnswer","value":"Ada","guess":null,"confidence":null,'
+    '"p_null":0.1,"span":{"type":"Span","part":0,"start":1,"end":4}},"label":{"type":'
+    '"LabelAnswer","probabilities":[["a",0.5]],"confidence":null,"chosen":"a",'
+    '"expected_level":null,"echo":null,"echo_of":null,"off_label_mass":null,"derived":[]},'
+    '"box":{"type":"BoxAnswer","region":{"type":"Box","top":0,"left":0,"bottom":1,'
+    '"right":1},"confidence":null}}'
+)
+"""Answers that hold neither ``items`` nor ``extras``, in the bytes written before either
+existed: an empty ``extras`` and a ``None`` ``items`` are left out."""
+GOLDEN_LIST = (
+    '{"type":"ExtractionAnswer","value":null,"guess":null,"confidence":0.75,"p_null":null,'
+    '"span":null,"items":[{"type":"ExtractionItem","value":"Ada","span":{"type":"Span",'
+    '"part":0,"start":1,"end":4},"confidence":null,"p_null":0.1,"extras":{"z":{"y":1,"b":'
+    '[2,{"d":3,"c":4}]},"a":0.5}},{"type":"ExtractionItem","value":"Bo","span":null,'
+    '"confidence":null,"p_null":null}],"extras":{"method":"span"}}'
+)
+GOLDEN_EMPTY_LIST = (
+    '{"type":"ExtractionAnswer","value":null,"guess":null,"confidence":null,"p_null":null,'
+    '"span":null,"items":[]}'
+)
+
+
+def test_an_answer_without_items_or_extras_renders_the_bytes_it_did_before() -> None:
+    answers: Mapping[str, Answer] = {
+        "single": ExtractionAnswer(value="Ada", p_null=0.1, span=Span(part=0, start=1, end=4)),
+        "label": LabelAnswer(probabilities=(("a", 0.5),), chosen="a"),
+        "box": BoxAnswer(region=Box(top=0, left=0, bottom=1, right=1)),
+    }
+    assert json_bytes(encode(answers)).decode() == GOLDEN_ANSWERS_BEFORE_ITEMS
+    assert decode(json.loads(GOLDEN_ANSWERS_BEFORE_ITEMS), Mapping[str, Answer]) == answers
+
+
+def test_a_list_answer_renders_its_items_and_round_trips_in_the_order_held() -> None:
+    nested = {"z": {"y": 1, "b": (2, {"d": 3, "c": 4})}, "a": 0.5}
+    answer = ExtractionAnswer(
+        items=(
+            ExtractionItem(
+                value="Ada", span=Span(part=0, start=1, end=4), p_null=0.1, extras=nested
+            ),
+            ExtractionItem(value="Bo"),
+        ),
+        confidence=0.75,
+        extras={"method": "span"},
+    )
+    assert json_bytes(encode(answer)).decode() == GOLDEN_LIST
+    back = decode(json.loads(GOLDEN_LIST), ExtractionAnswer)
+    assert back == answer
+    assert json_bytes(encode(back)).decode() == GOLDEN_LIST
+    assert back.items is not None
+    extras = back.items[0].extras
+    assert list(extras) == ["z", "a"]
+    assert list(cast(Mapping[str, Any], extras["z"])) == ["y", "b"]
+
+
+def test_an_empty_list_answer_round_trips_as_an_empty_list() -> None:
+    answer = ExtractionAnswer(items=())
+    assert json_bytes(encode(answer)).decode() == GOLDEN_EMPTY_LIST
+    back = _through_json(answer, ExtractionAnswer)
+    assert back == answer
+    assert back.items == ()
+
+
 def test_a_wire_response_round_trips() -> None:
     response = WireResponse(
         answers=dict(ANSWERS),

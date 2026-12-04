@@ -60,7 +60,7 @@
   "features": [
     "images"
   ],
-  "format": 2,
+  "format": 3,
   "leaf": "system-one",
   "model": "jev-1.14.0",
   "request": {

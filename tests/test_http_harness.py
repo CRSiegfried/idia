@@ -551,9 +551,9 @@ def test_a_cassette_is_kept_under_its_leaf_model_and_features() -> None:
 
 def test_a_cassette_in_another_format_is_refused(tmp_path: Path) -> None:
     path = tmp_path / "c.json"
-    for format in (1, 3):
+    for format in (1, 2, 4):
         path.write_text(json.dumps({"format": format}))
-        with pytest.raises(ValueError, match=f"format {format}; this reads 2"):
+        with pytest.raises(ValueError, match=f"format {format}; this reads 3"):
             load_cassette(path)
 
 
@@ -796,7 +796,7 @@ def test_a_written_cassette_names_the_versions_that_shaped_it(
     assert document["recorded_with"] == {"idia": "0.0.1", "httpx2": "2.16.0"}
     assert list(document["recorded_with"]) == ["httpx2", "idia"]
     assert list(document) == sorted(document)
-    assert document["format"] == 2
+    assert document["format"] == 3
     stored = load_cassette(path)
     assert stored.wire_request == wire_request
     assert stored.expected == answers

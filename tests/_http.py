@@ -5,7 +5,7 @@ exchange the suite names into a response from an ``httpx2.MockTransport``, read 
 leaf's cassettes. A cassette is one JSON file per case, at
 ``tests/cassettes/<leaf>/<model>/<features>/<name>.json``::
 
-    {"format": 2, "leaf": ..., "model": ..., "features": [...],
+    {"format": 3, "leaf": ..., "model": ..., "features": [...],
      "request": {"method", "url", "headers", "body"},
      "wire_request": <the WireRequest, encoded>,
      "response": {"status", "headers", "body"},
@@ -101,10 +101,12 @@ from idia.core import (
 )
 from idia.providers._canon import decode, encode, plain
 
-FORMAT: Final = 2
+FORMAT: Final = 3
 """The cassette format this module reads and writes. A change to ``_canon``'s rendering,
-which a cassette's wire request and answers are written in, bumps it: format 2 writes them
-in the order held, where format 1 sorted their keys."""
+which a cassette's wire request and answers are written in, bumps it: format 3 writes a
+list extraction answer as item records, where format 2 wrote a tuple of values beside a
+tuple of spans, and from format 2 they are in the order held, where format 1 sorted their
+keys."""
 
 SECRET_HEADERS: Final = frozenset(
     {
@@ -206,33 +208,8 @@ def load_cassette(path: Path) -> Cassette:
         request=document["request"],
         response=document["response"],
         wire_request=decode(document["wire_request"], WireRequest),
-        expected=None
-        if expected is None
-        else decode(
-            {key: _as_items(answer) for key, answer in expected.items()},
-            Mapping[str, Answer],
-        ),
+        expected=None if expected is None else decode(expected, Mapping[str, Answer]),
     )
-
-
-def _as_items(answer: Any) -> Any:
-    """A stored list extraction answer written with a tuple ``value`` and one ``span`` per
-    item, read as item records, each holding its value and its span; any other answer as
-    stored. Stands in until the cassettes are written again with item records."""
-    if not isinstance(answer, dict):
-        return answer
-    held = cast(dict[str, Any], answer)
-    if held.get("type") == "Fault":
-        return {**held, "mapped": _as_items(held.get("mapped"))}
-    values = held.get("value")
-    if held.get("type") != "ExtractionAnswer" or not isinstance(values, list):
-        return held
-    spans = held.get("span") or [None] * len(cast(list[Any], values))
-    items = [
-        {"type": "ExtractionItem", "value": value, "span": span}
-        for value, span in zip(cast(list[Any], values), cast(list[Any], spans), strict=True)
-    ]
-    return {**held, "value": None, "guess": None, "span": None, "items": items}
 
 
 def parse_body(content: bytes) -> object:
