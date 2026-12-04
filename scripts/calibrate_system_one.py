@@ -41,6 +41,13 @@ with the images feature on, for the image cost, and ``image-max-side`` the card 
 past that side, wide and tall, keeping the wire's two refusals whole under
 ``<model>/images/calibration/``. Its text rows are fitted once, not once for each size.
 
+``body-size`` sends the smallest body padded outside the leaf, with spaces after its opening
+brace, to exactly 33,554,432 bytes and to one byte more, with the long-context feature on:
+whitespace the wire parses past, so the count is the small body's. Should the first be
+refused it sends 32,000,000 and 32,000,001 bytes too. Each refusal for size, a 413, is
+kept whole under ``<model>/long_context/calibration/``, and the four calls cost a few
+hundred input tokens.
+
 Last it prints the figures fitted to every measurement stored, by least squares and raised
 to cover every count, how far each family's counts fall under the estimate, and where the
 wire began refusing, for a person to weigh and copy into ``SystemOneEstimator``; it never
@@ -145,6 +152,26 @@ def side_refusal(status: object, body: object) -> bool:
     return cast(dict[str, object], body).get("detail") == _SIDE_REFUSAL
 
 
+_BODY_TOO_LARGE: Final = 413
+"""The status of the wire's refusal of a body for its size in bytes."""
+
+
+def body_refusal(status: object, body: object) -> bool:
+    """Whether a response is the wire's refusal of a body for its size in bytes: a 413,
+    whatever its body. It is stored only from ``body-size``."""
+    del body
+    return status == _BODY_TOO_LARGE
+
+
+def refused_for_body(measurement: Measurement) -> bool:
+    """Whether a stored measurement is a refusal of its body for its size in bytes."""
+    refused = measurement.get("refused")
+    if measurement["input_tokens"] is not None or not isinstance(refused, dict):
+        return False
+    stored = cast(dict[str, Any], refused)
+    return body_refusal(stored.get("status"), stored.get("body"))
+
+
 def refused_for_side(measurement: Measurement) -> bool:
     """Whether a stored measurement is a refusal of its image's size."""
     refused = measurement.get("refused")
@@ -161,6 +188,33 @@ def refused_for_size(measurement: Measurement) -> bool:
         return False
     stored = cast(dict[str, Any], refused)
     return size_refusal(stored.get("status"), stored.get("body"))
+
+
+class Padding(httpx2.AsyncBaseTransport):
+    """Pads each request's body, outside the leaf, to ``size`` bytes with spaces after its
+    opening brace, whitespace the wire parses past, and passes it to ``inner``."""
+
+    def __init__(self, inner: httpx2.AsyncBaseTransport, size: int) -> None:
+        self._inner = inner
+        self._size = size
+
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        content = request.content
+        padded = b"{" + b" " * (self._size - len(content)) + content[1:]
+        if not content.startswith(b"{") or len(padded) != self._size:
+            raise Stop(f"a body of {len(content)} bytes cannot be padded to {self._size}")
+        headers = [(k, v) for k, v in request.headers.raw if k.lower() != b"content-length"]
+        sent = httpx2.Request(
+            request.method,
+            request.url,
+            headers=headers,
+            content=padded,
+            extensions=request.extensions,
+        )
+        return await self._inner.handle_async_request(sent)
+
+    async def aclose(self) -> None:
+        await self._inner.aclose()
 
 
 @dataclass
@@ -241,8 +295,10 @@ class Run:
         A body sent with a feature on is held to the sizes the wire is known to give: a
         429 is waited out, and any failure but the wire's refusal as too large stops the
         run as a finding, never mapped; a body with none keeps the first run's retries.
-        With ``sides`` the wire's refusal of an image's size is kept as a refusal too."""
+        With ``sides`` the wire's refusal of an image's size is kept as a refusal too, and
+        a body padded to a size, its refusal for that size."""
         features = bodies.features(parameters)
+        pad = parameters.get("pad")
         seconds = _LONG_SECONDS if features else _SECONDS
         request = bodies.wire_request(parameters)
         estimate = SystemOneEstimator().estimate(request.state, request.questions).tokens
@@ -253,7 +309,8 @@ class Run:
             )
         for attempt in range(4):
             recorder = RecordingTransport()
-            async with httpx2.AsyncClient(transport=recorder, timeout=None) as client:
+            transport = recorder if pad is None else Padding(recorder, int(pad))
+            async with httpx2.AsyncClient(transport=transport, timeout=None) as client:
                 leaf = SystemOne(
                     model=self.model,
                     api_key=self.key,
@@ -273,7 +330,11 @@ class Run:
                     if len(recorder.exchanges) == 1:
                         [(_, received, content)] = recorder.exchanges
                         status, parsed = received.status_code, parse_body(content)
-                        if size_refusal(status, parsed) or (sides and side_refusal(status, parsed)):
+                        if (
+                            size_refusal(status, parsed)
+                            or (sides and side_refusal(status, parsed))
+                            or (pad is not None and body_refusal(status, parsed))
+                        ):
                             refusal = {
                                 "status": received.status_code,
                                 "body": parse_body(content),
@@ -311,7 +372,9 @@ class Run:
     ) -> Measurement:
         """The measurement of one body, from the store or from one call."""
         found = self.find(parameters, run)
-        kept = found is not None and (refused_for_size(found) or refused_for_side(found))
+        kept = found is not None and (
+            refused_for_size(found) or refused_for_side(found) or refused_for_body(found)
+        )
         if found is not None and (found["input_tokens"] is not None or kept):
             return found
         if found is not None:
@@ -680,6 +743,28 @@ async def image_max_side(run: Run) -> None:
         )
 
 
+_WIRE_BODY_CANDIDATES: Final = ((33_554_432, 33_554_433), (32_000_000, 32_000_001))
+"""The body caps the wire's "32 MiB" may mean, each with the size one byte past it."""
+
+
+async def body_size(run: Run) -> None:
+    """The smallest body padded to each candidate cap and one byte past it, each refusal
+    kept whole; the smaller candidate only if the larger is refused."""
+    for size, past in _WIRE_BODY_CANDIDATES:
+        at = await run.measure(
+            "body-size",
+            {"features": list(_LONG), "pad": size},
+            keep_refused=f"body-refused-{size}",
+        )
+        await run.measure(
+            "body-size",
+            {"features": list(_LONG), "pad": past},
+            keep_refused=f"body-refused-{past}",
+        )
+        if at["input_tokens"] is not None:
+            return
+
+
 FAMILIES: Final = {
     "overhead": overhead,
     "state": state,
@@ -695,6 +780,7 @@ FAMILIES: Final = {
     "long-state": long_state,
     "image-sizes": image_sizes,
     "image-max-side": image_max_side,
+    "body-size": body_size,
 }
 BASE_FAMILIES: Final = tuple(FAMILIES)[:8]
 """The families a run without ``--family`` sends: none with a feature on."""

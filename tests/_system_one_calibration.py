@@ -5,7 +5,7 @@ rebuilds it from them the same on every run: its text is drawn from fixed word l
 linear congruential generator written here, never by a random module whose sequence could
 change between Python versions. The parameters are::
 
-    {"features": ["long_context", "images"],
+    {"features": ["long_context", "images"], "pad": n,
      "state": {"kind": "x" | "prose" | "records" | "latin" | "cjk" | "picture",
                "chars": n, "plant": bool, "width": n, "height": n},
      "questions": {"count": n, "kind": "noul" | "choice" | "score", "labels": n,
@@ -23,6 +23,9 @@ the ``x`` state and one undescribed ``noul`` asking ``"?"``, and no feature.
 
 ``features`` names the opt-in features the leaf was built with; they add headers and
 change nothing in the body, but a body sent with other features is another measurement.
+``pad`` is the size in bytes the body was padded to outside the leaf, with spaces after its
+opening brace, to find the wire's cap on a body's size; the body rebuilt, and its digest,
+are the leaf's, unpadded.
 The other members build the bodies that compare the leaf with a feature on and off:
 ``plant`` puts the words of :data:`PRESENT` into a ``prose`` state, each a fixed number of
 times; ``asks`` makes each question a real one of its kind, varying by its place, a

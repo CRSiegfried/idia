@@ -2519,6 +2519,39 @@
      }
     }
    }
+  },
+  {
+   "family": "body-size",
+   "parameters": {
+    "features": [
+     "long_context"
+    ],
+    "pad": 33554432
+   },
+   "run": 1,
+   "sha256": "b55bb2eccc44dd9c30ee6661f77576b96669df1ce02bd11f2b4c92993234dbf6",
+   "input_tokens": 268
+  },
+  {
+   "family": "body-size",
+   "parameters": {
+    "features": [
+     "long_context"
+    ],
+    "pad": 33554433
+   },
+   "run": 1,
+   "sha256": "b55bb2eccc44dd9c30ee6661f77576b96669df1ce02bd11f2b4c92993234dbf6",
+   "input_tokens": null,
+   "refused": {
+    "status": 413,
+    "body": {
+     "detail": {
+      "error_type": "api_usage_error",
+      "message": "Request body of at least 33554433 bytes exceeds the hard maximum of 33554432 bytes."
+     }
+    }
+   }
   }
  ]
 }

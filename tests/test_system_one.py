@@ -1211,6 +1211,28 @@ def test_an_image_with_a_side_past_1568_is_refused_by_the_wire_not_as_too_large(
         _preflight(answered, leaf.capabilities, leaf.estimator, Fail())
 
 
+def test_a_body_past_33554432_bytes_is_refused_by_the_wire_as_too_large() -> None:
+    """The smallest body padded to 33,554,432 bytes was answered and to one byte more
+    refused with a 413, which the leaf marks too large."""
+    answered = [
+        m["input_tokens"]
+        for m in _MEASURED
+        if m["family"] == "body-size" and m["parameters"]["pad"] == 33_554_432
+    ]
+    assert answered
+    assert all(tokens is not None for tokens in answered)
+    cassette = load_cassette(
+        calibration.cassette_path(_CALIBRATED, "body-refused-33554433", frozenset({"long_context"}))
+    )
+    assert cassette.request["headers"]["content-length"] == "33554433"
+    response = cassette.response
+    wire = Wire(response["body"], status=response["status"], headers=response["headers"])
+    error = _raised(wire.leaf(model=_CALIBRATED), cassette.wire_request)
+    assert (error.status_code, error.is_retryable, error.too_large) == (413, False, True)
+    assert "hard maximum of 33554432 bytes" in error.message
+    assert body_key(wire.body_sent) == body_key(cassette.request["body"])
+
+
 @pytest.mark.parametrize(("width", "height"), [(1569, 280), (280, 1569)])
 def test_an_image_with_a_side_past_1568_does_not_fit_and_makes_no_call(
     width: int, height: int

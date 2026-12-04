@@ -1,0 +1,76 @@
+{
+  "expected": null,
+  "features": [
+    "long_context"
+  ],
+  "format": 3,
+  "leaf": "system-one",
+  "model": "jev-1.14.0",
+  "request": {
+    "body": {
+      "model": "jev-1.14.0",
+      "state": "x",
+      "questions": {
+        "q00": {
+          "type": "noul",
+          "instructions": "?"
+        }
+      }
+    },
+    "headers": {
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "authorization": "<filtered>",
+      "connection": "keep-alive",
+      "content-length": "33554433",
+      "content-type": "application/json",
+      "host": "api.typesafe.ai",
+      "typesafe-danger-zone-long-context": "true"
+    },
+    "method": "POST",
+    "url": "https://api.typesafe.ai/v1/systemone"
+  },
+  "response": {
+    "body": {
+      "detail": {
+        "error_type": "api_usage_error",
+        "message": "Request body of at least 33554433 bytes exceeds the hard maximum of 33554432 bytes."
+      }
+    },
+    "headers": {
+      "alt-svc": "h3=\":443\"; ma=86400",
+      "cf-cache-status": "DYNAMIC",
+      "connection": "keep-alive",
+      "content-length": "139",
+      "content-type": "application/json",
+      "date": "Fri, 04 Dec 2026 22:53:34 GMT",
+      "server": "cloudflare",
+      "set-cookie": "<filtered>",
+      "x-typesafe-request-id": "req_01a2434350717c6ca1fced86d59d4e56"
+    },
+    "status": 413
+  },
+  "wire_request": {
+    "type": "WireRequest",
+    "state": {
+      "type": "State",
+      "parts": [
+        {
+          "type": "TextPart",
+          "text": "x"
+        }
+      ]
+    },
+    "questions": [
+      {
+        "type": "Question",
+        "key": "q00",
+        "kind": "noul",
+        "instruction": "?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      }
+    ]
+  }
+}
