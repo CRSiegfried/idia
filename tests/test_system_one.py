@@ -1156,6 +1156,30 @@ def test_a_body_over_a_limit_is_refused_by_the_wire_as_too_large(
     assert sent_header == ("true" if "long_context" in features else None)
 
 
+@pytest.mark.parametrize("size", ["1569x280", "280x1569"])
+def test_an_image_with_a_side_past_1568_is_refused_by_the_wire_not_as_too_large(
+    size: str,
+) -> None:
+    """The wire takes a side of 1,568, answered in the image-size run, and refuses one of
+    1,569 either way round with a 400 that no split can mend, so it is not too large."""
+    cassette = load_cassette(
+        calibration.cassette_path(_CALIBRATED, f"side-refused-{size}", frozenset({"images"}))
+    )
+    request = cassette.wire_request
+    response = cassette.response
+    wire = Wire(response["body"], status=response["status"], headers=response["headers"])
+    error = _raised(wire.leaf(model=_CALIBRATED, long_context=False, images=True), request)
+    assert (error.status_code, error.is_retryable, error.too_large) == (400, False, False)
+    assert "Invalid image dimensions" in error.message
+    assert body_key(wire.body_sent) == body_key(cassette.request["body"])
+    sides = {
+        (m["parameters"]["state"]["width"], m["parameters"]["state"]["height"])
+        for m in _MEASURED
+        if m["family"] == "image-sizes"
+    }
+    assert {(1568, 280), (280, 1568), (1568, 1568)} <= sides
+
+
 _COMPARED: Final = json.loads(calibration.comparison_path(_CALIBRATED).read_text(encoding="utf-8"))
 
 

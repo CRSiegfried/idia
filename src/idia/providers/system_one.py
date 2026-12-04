@@ -121,8 +121,9 @@ _MIN_IMAGE_SIDE: Final = 280
 # An image's cost, measured on jev-1.14.0 with PNGs at 25 sizes, squares from 280 to 1,568 a
 # side and wide, tall and thin shapes: 2 tokens for each 28 by 28 pixel tile, a part tile
 # counted whole, every count exactly so. The wire refuses a side past 1,568 ("Invalid image
-# dimensions"), measured at 1,569 by 280 and 280 by 1,569 either way. An image whose size
-# cannot be read costs as one at that largest size. JPEG was not measured.
+# dimensions"), recorded at 1,569 by 280 and 280 by 1,569. An image whose size cannot be
+# read costs as one at that largest size, since no image the wire answers costs more.
+# JPEG was not measured.
 _TILE_SIDE: Final = 28
 _TILE_TOKENS: Final = 2
 _MAX_IMAGE_SIDE: Final = 1_568

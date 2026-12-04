@@ -69,7 +69,7 @@ Its `name` is `system-one` and its `model` the one it was built for.
   An image whose size cannot be read is sent with an `unchecked-limit` warning, and the wire judges it.
   The minimum was measured on `jev-1.14.0` with PNGs: 280 by 280 and 280 by 320 either way were answered, 279 by 279 and 279 by 320 either way refused with 400 and "Invalid image dimensions.", so the rule is per side, not by area.
   JPEG was not measured; the same minimum is applied to it.
-  The 16 MiB per image and 32 MiB for all images are declared and checked on the raw bytes; the documented maximum side, 1,568, is checked by no one, and the wire refuses an image with a longer side with a 400 (`Invalid image dimensions`), measured at 1,569 either way.
+  The 16 MiB per image and 32 MiB for all images are declared and checked on the raw bytes; the documented maximum side, 1,568, is checked by no one, and the wire refuses an image with a longer side with a 400 (`Invalid image dimensions`), refused at 1,569 by 280 and 280 by 1,569.
 - **The questions**, keyed as asked and in request order: a `noul` and a `box` send `{type, instructions}`, a described `noul` adding `criteria`, `true` for its `yes` description and `false` for its `no`, an undescribed side left out; a `choice` adds `criteria`, each label's name to its description or `null`, in label order; a `score` adds `criteria`, the list of each level's description or, lacking one, its name.
   `instructions` is the question's instruction as it is, a string or a JSON object or array; the recorded `wording` cassette on each model holds a described `noul` and an object instruction.
   A structured instruction is sent with its keys in the value's own order, at every depth.
@@ -113,10 +113,9 @@ The state is counted once, whatever the number of questions, as the wire counts 
 The figures were fitted on `jev-1.14.0` to 77 answered counts of input tokens, from 268 to 65,744: 64 bodies of 268 to 35,930 tokens, varying the state, the questions and the instructions, and the probes of the two limits below.
 The bodies held English speech, accented Latin text, Chinese and Japanese with emoji, and nested JSON records, from 1,000 characters to about 30,000 tokens; `noul`, `choice` and `score` questions, with 2 to 128 labels, undescribed or described in 10 to 400 characters, one at a time and 20 at once; and string and structured instructions.
 Every count fell at or under the estimate before its margin, and at least 0.85 of it.
-`box` questions were not measured, nor any image larger than 320 by 320.
+`box` questions were not measured, nor any JPEG.
 `scripts/calibrate_system_one.py` repeats the measurement for a model and prints the figures it fits.
-The image figure was measured at one size: a 320 by 320 PNG cost about 300 tokens; the probes of the minimum side, at 280 by 280 and 280 by 320, used 498 and 538 input tokens in all, within the estimate and its margin.
-The fixed figure under-counts a larger image: a 640 by 480 PNG cost about 840 tokens, and a request holding it, counted at 1,137, was estimated at 635, under the count even with its margin.
+The image cost was measured with the images feature on PNGs at 25 sizes from 280 to 1,568 a side, square, wide, tall and thin: each counted at the same text plus 2 tokens for each 28-pixel tile, a part tile whole, and the minimum-side probes, at 280 by 280 and 280 by 320, fall within that rule. Images of 1,569 by 280 and 280 by 1,569 were refused, and the refusals are kept.
 With the long-context header, 12 states of 100,000 to 254,609 tokens of English, CJK and records, and 400 questions over a short state, each counted between 0.949 and 0.980 of the estimate before its margin.
 
 **What the wire does past a limit.** Eleven score levels are refused with 422 and a `detail` list naming the field; a request over the token limit with 400 and `{"detail": {"error_type": "max_tokens_exceeded"}}`.

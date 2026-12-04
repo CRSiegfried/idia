@@ -2469,6 +2469,56 @@
    "run": 1,
    "sha256": "ae4f332864107939937582d284432684c8faf049d5c88b57b4342d0f204c19e8",
    "input_tokens": 1411
+  },
+  {
+   "family": "image-max-side",
+   "parameters": {
+    "features": [
+     "images"
+    ],
+    "state": {
+     "kind": "picture",
+     "width": 1569,
+     "height": 280
+    }
+   },
+   "run": 1,
+   "sha256": "c6a4fe05fb4a97f3f8e2e9aa8a1c268b0ececa6ab3e3a87d30c7343c540e5311",
+   "input_tokens": null,
+   "refused": {
+    "status": 400,
+    "body": {
+     "detail": {
+      "error_type": "api_usage_error",
+      "message": "Invalid image dimensions."
+     }
+    }
+   }
+  },
+  {
+   "family": "image-max-side",
+   "parameters": {
+    "features": [
+     "images"
+    ],
+    "state": {
+     "kind": "picture",
+     "width": 280,
+     "height": 1569
+    }
+   },
+   "run": 1,
+   "sha256": "06c6c31fee19b1305835f9c8a958aaad7a91df8bb16a28cfa84c979a4542dd96",
+   "input_tokens": null,
+   "refused": {
+    "status": 400,
+    "body": {
+     "detail": {
+      "error_type": "api_usage_error",
+      "message": "Invalid image dimensions."
+     }
+    }
+   }
   }
  ]
 }

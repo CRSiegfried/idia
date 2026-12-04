@@ -37,7 +37,9 @@ tokens, an answered call counted at its count and any other at its estimate, and
 ``--ledger`` keeps the running total in a file across runs.
 
 ``image-sizes`` sends the test card at 25 sizes, none past the 1,568 a side the wire takes,
-with the images feature on, for the image cost.
+with the images feature on, for the image cost, and ``image-max-side`` the card one pixel
+past that side, wide and tall, keeping the wire's two refusals whole under
+``<model>/images/calibration/``. Its text rows are fitted once, not once for each size.
 
 Last it prints the figures fitted to every measurement stored, by least squares and raised
 to cover every count, how far each family's counts fall under the estimate, and where the
@@ -131,6 +133,27 @@ def size_refusal(status: object, body: object) -> bool:
     )
 
 
+_SIDE_REFUSAL: Final = {"error_type": "api_usage_error", "message": "Invalid image dimensions."}
+"""The wire's refusal of an image with a side past the longest it takes."""
+
+
+def side_refusal(status: object, body: object) -> bool:
+    """Whether a response is the wire's refusal of an image's size: a 400 whose ``detail``
+    is :data:`_SIDE_REFUSAL`. It is stored only from ``image-max-side``."""
+    if status != 400 or not isinstance(body, dict):
+        return False
+    return cast(dict[str, object], body).get("detail") == _SIDE_REFUSAL
+
+
+def refused_for_side(measurement: Measurement) -> bool:
+    """Whether a stored measurement is a refusal of its image's size."""
+    refused = measurement.get("refused")
+    if measurement["input_tokens"] is not None or not isinstance(refused, dict):
+        return False
+    stored = cast(dict[str, Any], refused)
+    return side_refusal(stored.get("status"), stored.get("body"))
+
+
 def refused_for_size(measurement: Measurement) -> bool:
     """Whether a stored measurement is a refusal of its body as too large."""
     refused = measurement.get("refused")
@@ -212,12 +235,13 @@ class Run:
 
     # -- one call --------------------------------------------------------------------------
 
-    async def exchange(self, parameters: Parameters) -> Exchange:
+    async def exchange(self, parameters: Parameters, *, sides: bool = False) -> Exchange:
         """Send one body through a leaf built with the body's features, every one set.
 
         A body sent with a feature on is held to the sizes the wire is known to give: a
         429 is waited out, and any failure but the wire's refusal as too large stops the
-        run as a finding, never mapped; a body with none keeps the first run's retries."""
+        run as a finding, never mapped; a body with none keeps the first run's retries.
+        With ``sides`` the wire's refusal of an image's size is kept as a refusal too."""
         features = bodies.features(parameters)
         seconds = _LONG_SECONDS if features else _SECONDS
         request = bodies.wire_request(parameters)
@@ -248,7 +272,8 @@ class Run:
                     refusal = None
                     if len(recorder.exchanges) == 1:
                         [(_, received, content)] = recorder.exchanges
-                        if size_refusal(received.status_code, parse_body(content)):
+                        status, parsed = received.status_code, parse_body(content)
+                        if size_refusal(status, parsed) or (sides and side_refusal(status, parsed)):
                             refusal = {
                                 "status": received.status_code,
                                 "body": parse_body(content),
@@ -282,14 +307,16 @@ class Run:
         run: int = 1,
         keep: str | None = None,
         keep_refused: str | None = None,
+        sides: bool = False,
     ) -> Measurement:
         """The measurement of one body, from the store or from one call."""
         found = self.find(parameters, run)
-        if found is not None and (found["input_tokens"] is not None or refused_for_size(found)):
+        kept = found is not None and (refused_for_size(found) or refused_for_side(found))
+        if found is not None and (found["input_tokens"] is not None or kept):
             return found
         if found is not None:
             self.measurements.remove(found)
-        sent = await self.exchange(parameters)
+        sent = await self.exchange(parameters, sides=sides)
         measurement: Measurement = {
             "family": family,
             "parameters": parameters,
@@ -640,6 +667,19 @@ async def image_sizes(run: Run) -> None:
         await run.measure("image-sizes", {"features": ["images"], **body})
 
 
+async def image_max_side(run: Run) -> None:
+    """The test card one pixel past the longest side the wire takes, wide and tall, each
+    refusal kept whole; the same at the longest side is answered in ``image-sizes``."""
+    for width, height in ((1_569, 280), (280, 1_569)):
+        body = {"state": {"kind": "picture", "width": width, "height": height}}
+        await run.measure(
+            "image-max-side",
+            {"features": ["images"], **body},
+            keep_refused=f"side-refused-{width}x{height}",
+            sides=True,
+        )
+
+
 FAMILIES: Final = {
     "overhead": overhead,
     "state": state,
@@ -654,6 +694,7 @@ FAMILIES: Final = {
     "long-context-question-limit": long_context_question_limit,
     "long-state": long_state,
     "image-sizes": image_sizes,
+    "image-max-side": image_max_side,
 }
 BASE_FAMILIES: Final = tuple(FAMILIES)[:8]
 """The families a run without ``--family`` sends: none with a feature on."""
@@ -983,6 +1024,8 @@ def fit(model: str, measurements: list[Measurement]) -> None:
             refused += 1
             continue
         request = bodies.wire_request(measured["parameters"])
+        if measured["family"] == "image-sizes" and any(r[0] == "image-sizes" for r in rows):
+            continue
         counts = _counts(request.state, request.questions)
         figures = [float(n) for n in counts.figures()]
         text_tokens = measured["input_tokens"] - counts.image_tokens
