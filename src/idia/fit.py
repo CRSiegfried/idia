@@ -19,9 +19,13 @@ limit lowered to the caller's wherever it is tighter, so every check, the plan, 
 halves and the warnings see the lowered limit. A failure against it names the dispatcher's
 limit and no off feature, since no feature lifts it.
 
-Fit's own body measure covers the state and the questions, not the JSON a leaf wraps them
-in; each leaf declares its body limit less the most that JSON can add, bounded through its
-token limit under its own estimator, so a body Fit admits is within the wire's limit.
+Fit's own body measure covers the state and the questions, not the bytes a leaf's
+serialisation adds to them: its keys, punctuation and escapes. Each leaf declares its body
+limit as the wire's less the most its serialisation can add, bounded through its token
+limit under its own estimator. A body Fit admits is therefore within the wire's limit when
+Fit plans with the leaf's own estimator against a token limit no higher than the leaf's.
+With any other estimator, a too-large refusal from the wire is the fallback, and nothing is
+truncated.
 
 When the wire refuses a planned wire request of more than one question as too large, the
 dispatcher asks Fit for its two halves, planned no further. The merge turns the plan's
