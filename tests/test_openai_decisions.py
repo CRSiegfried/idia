@@ -49,6 +49,7 @@ from idia import (
 )
 from idia.fit import _preflight
 from idia.providers.openai_decisions import OpenAIDecisions
+from tests import _openai_calibration as calibration
 from tests._http import body_key, replay_headers
 from tests._openai_cases import (
     DECISIONS_DIR,
@@ -747,10 +748,13 @@ def test_the_state_is_counted_once_per_request() -> None:
     def used(name: str) -> int:
         return load(DECISIONS_DIR, name)["response"]["body"]["usage"]["input_tokens"]
 
-    # Two questions together cost their two singles less about the state's own tokens.
+    # Two questions together cost their two singles less about the state's own tokens,
+    # its English at the 5 characters a token the calibration run measured.
     together = used("choice")
     apart = used("single-choice_weather") + used("single-choice_outcome")
-    state = Wire({}).leaf().estimator.estimate(TEXT, ()).tokens - 100
+    [part] = TEXT.parts
+    assert isinstance(part, TextPart)
+    state = len(part.text) // 5
     assert apart - together >= state
     assert not Wire({}).leaf().capabilities.recounts_state_per_question
 
@@ -774,6 +778,63 @@ def test_the_estimate_covers_the_recorded_usage() -> None:
         estimate = estimator.estimate(wire_request.state, wire_request.questions)
         used = cassette["response"]["body"]["usage"]["input_tokens"]
         assert used <= estimate.tokens * (1 + estimate.margin), name
+
+
+_MEASURED: Final = calibration.load("decisions")
+_KEPT: Final = [m["cassette"] for m in _MEASURED if m["cassette"] is not None]
+
+
+def test_the_estimate_covers_every_count_of_the_calibration_run() -> None:
+    assert {m["family"] for m in _MEASURED} == {"text", "images", "questions", "labels"}
+    estimator = Wire({}).leaf().estimator
+    for measured in _MEASURED:
+        request = calibration.wire_request(measured["parameters"])
+        assert calibration.digest("decisions", request) == measured["sha256"], measured["name"]
+        estimate = estimator.estimate(request.state, request.questions)
+        used = measured["input_tokens"]
+        assert used <= estimate.tokens * (1 + estimate.margin), measured["name"]
+
+
+@pytest.mark.parametrize("name", _KEPT)
+def test_each_calibration_cassette_is_the_body_sent_and_its_count_covered(name: str) -> None:
+    wire, leaf, wire_request = _replay(f"calibration/{name}")
+    [measured] = [m for m in _MEASURED if m["cassette"] == name]
+    assert wire_request == calibration.wire_request(measured["parameters"])
+    response = _call(leaf, wire_request)
+    assert body_key(wire.body_sent) == body_key(
+        load(DECISIONS_DIR, f"calibration/{name}")["request"]["body"]
+    )
+    assert response.usage is not None
+    assert response.usage.input_tokens == measured["input_tokens"]
+    estimate = leaf.estimator.estimate(wire_request.state, wire_request.questions)
+    assert measured["input_tokens"] <= estimate.tokens * (1 + estimate.margin)
+
+
+def test_an_image_costs_a_token_a_32_pixel_tile_and_50_more() -> None:
+    """The wire counted the test card a token a 32 by 32 tile beyond a fixed part, PNG and
+    JPEG alike; the estimate charges the same tiles and 50 tokens an image."""
+    counts = {m["name"]: m["input_tokens"] for m in _MEASURED if m["family"] == "images"}
+    for format in ("png", "jpeg"):
+        assert counts[f"{format}-1024"] - counts[f"{format}-256"] == 32 * 32 - 8 * 8
+        assert counts[f"{format}-2048"] - counts[f"{format}-1024"] == 64 * 64 - 32 * 32
+    estimator = Wire({}).leaf().estimator
+    alone = estimator.estimate(State(parts=()), ()).tokens
+    for side in (256, 1024, 2048):
+        for format in ("png", "jpeg"):
+            pictured = State(parts=(calibration.card(side, format),))
+            tiles = (side // 32) ** 2
+            assert estimator.estimate(pictured, ()).tokens == alone + 50 + tiles
+    unread = State(parts=(ImagePart(data=b"\x89PNG", media_type="image/png"),))
+    assert estimator.estimate(unread, ()).tokens == alone + 50 + 64 * 64
+
+
+def test_each_half_of_a_calibration_request_estimates_no_more_than_the_whole() -> None:
+    estimator = Wire({}).leaf().estimator
+    [many] = [m for m in _MEASURED if m["name"] == "nouls-50"]
+    request = calibration.wire_request(many["parameters"])
+    whole = estimator.estimate(request.state, request.questions).tokens
+    for half in (request.questions[:25], request.questions[25:]):
+        assert estimator.estimate(request.state, half).tokens <= whole
 
 
 @pytest.mark.parametrize(("name", "asked"), _CASES, ids=[name for name, _ in _CASES])

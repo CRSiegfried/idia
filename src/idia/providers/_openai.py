@@ -35,6 +35,7 @@ from idia.core import (
     TextPart,
     TokenEstimate,
     Usage,
+    _image_size,  # pyright: ignore[reportPrivateUsage]
     _without_keys,  # pyright: ignore[reportPrivateUsage]
 )
 from idia.providers import http
@@ -268,6 +269,10 @@ class OpenAIEstimator:
     JSON at ``question_chars``, and ``image_tokens`` per image, with ``margin`` the
     fraction preflight adds.
 
+    With ``image_tile`` an image also costs a token for each ``image_tile`` by
+    ``image_tile`` tile of its size, a part tile whole; an image whose size cannot be read,
+    or reads a side of 0, is costed as a square of ``image_side``.
+
     A text part is measured as its text, a JSON part as its JSON, and each question as its
     kind, instruction and labels written as JSON, so text outside ASCII is over-counted, on
     the safe side.
@@ -278,10 +283,12 @@ class OpenAIEstimator:
         *,
         overhead: int,
         per_question: int,
-        state_chars: int,
-        question_chars: int,
+        state_chars: float,
+        question_chars: float,
         image_tokens: int,
         margin: float,
+        image_tile: int = 0,
+        image_side: int = 0,
     ) -> None:
         self.overhead = overhead
         self.per_question = per_question
@@ -289,6 +296,18 @@ class OpenAIEstimator:
         self.question_chars = question_chars
         self.image_tokens = image_tokens
         self.margin = margin
+        self.image_tile = image_tile
+        self.image_side = image_side
+
+    def _image(self, data: bytes) -> int:
+        if not self.image_tile:
+            return self.image_tokens
+        size = _image_size(data)
+        if size is None or 0 in size:
+            size = (self.image_side, self.image_side)
+        width, height = size
+        tiles = -(-width // self.image_tile) * -(-height // self.image_tile)
+        return self.image_tokens + tiles
 
     def estimate(self, state: State, questions: Sequence[Question]) -> TokenEstimate:
         state_chars = 0
@@ -299,10 +318,8 @@ class OpenAIEstimator:
             elif isinstance(part, JsonPart):
                 state_chars += _measured(part.value)
             else:
-                images += 1
-        tokens = (
-            self.overhead + math.ceil(state_chars / self.state_chars) + images * self.image_tokens
-        )
+                images += self._image(part.data)
+        tokens = self.overhead + math.ceil(state_chars / self.state_chars) + images
         if questions:
             asked = [
                 [q.kind, q.instruction, [[label.name, label.description] for label in q.labels]]

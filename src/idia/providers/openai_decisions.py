@@ -70,15 +70,19 @@ DEFAULT_MODEL: Final = "gpt-6-luna"
 
 _WIRE_TYPE: Final[Mapping[Kind, str]] = {"noul": "predicate", "choice": "choice", "score": "score"}
 
-# The estimator, set from the recorded usage: a request costs about 80 tokens, the state
-# is counted once, and each question about 60 to 110 tokens beyond its text, a predicate
-# the most. The figures cover every recorded request within the margin and overestimate a
-# long request of predicates, many refused, about twofold. The image figure is unmeasured.
+# The estimator, set from the measured usage: on gpt-6-luna a state counted about 5
+# characters of English a token, 3.6 of JSON as the estimator measures it and 6 of CJK as
+# it measures it, escaped; a question 50 to 150 tokens beyond its text, a predicate the
+# most; and an image a token for each 32 by 32 tile of its size and about 20 tokens more,
+# measured from 256 to 2,048 pixels a side. The figures cover every count measured
+# within the margin; an image whose size cannot be read is costed as the largest measured.
 _OVERHEAD_TOKENS: Final = 100
-_PER_QUESTION_TOKENS: Final = 90
-_STATE_CHARS_PER_TOKEN: Final = 6
+_PER_QUESTION_TOKENS: Final = 125
+_STATE_CHARS_PER_TOKEN: Final = 3.5
 _QUESTION_CHARS_PER_TOKEN: Final = 4
-_IMAGE_TOKENS: Final = 1_000
+_IMAGE_TOKENS: Final = 50
+_IMAGE_TILE: Final = 32
+_IMAGE_SIDE: Final = 2_048
 _MARGIN: Final = 0.1
 
 
@@ -163,6 +167,8 @@ class OpenAIDecisions(OpenAILeafBase):
             question_chars=_QUESTION_CHARS_PER_TOKEN,
             image_tokens=_IMAGE_TOKENS,
             margin=_MARGIN,
+            image_tile=_IMAGE_TILE,
+            image_side=_IMAGE_SIDE,
         )
 
     @property

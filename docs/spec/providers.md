@@ -167,8 +167,11 @@ Any model name is sent; the record is `gpt-6-luna`'s.
 - **The body's size**: OpenAI documents no body limit, so `max_body_bytes` is unknown.
   A record passed with one is read as the payload's limit in Fit's measure.
   The body adds 66 bytes and the model name, 31 a text or JSON part, 50 and the media type an image, 44 to 48 and its `q<i>` name a question, less its key, 12 a label, 17 a description, a comma between items, and a byte for each quote or backslash in a string.
-- **The estimator**: 100 tokens of overhead, the state's text at 6 characters a token, 90 tokens per question plus its JSON at 4, 1,000 tokens per image, margin 0.1.
-  On the recorded requests the wire counted the state once, and each question 60 to 110 tokens beyond its text; the image figure is unmeasured.
+- **The estimator**: 100 tokens of overhead, the state's text at 3.5 characters a token, 125 tokens per question plus its JSON at 4, and 50 tokens per image plus one for each 32 by 32 tile of its size, a part tile counted whole, an image whose size cannot be read costed as a 2,048-pixel square; margin 0.1.
+  On `gpt-6-luna` the wire counted the state once: about 5 characters of English a token, and 3.6 of JSON and 6 of CJK as the estimator measures them, JSON with spaces and CJK escaped, so JSON sets the state's figure and English and CJK are over-counted.
+  A question cost 50 to 150 tokens beyond its text, fifty predicates over one state about 150 each, which sets the question figure, so a request of many short questions can be over-counted about 2.5 times.
+  The test card, PNG and JPEG alike, cost a token for each 32-pixel tile and about 20 tokens more at 256, 1,024 and 2,048 pixels a side, with no scaling down seen; a larger image is costed by its tiles, unmeasured.
+  Over fifteen measured bodies of 232 to 102,565 input tokens, each count was 0.57 to 1.07 of the estimate, and over the recorded requests 0.39 to 0.82.
 - **What the wire did.** It echoed every name and every level `label` as sent, and refused some questions while answering their siblings.
   It answered 201 questions with 200; the record still declares 200, the documented SDK cap, which a caller may raise.
   On `gpt-6-luna` an identical body answered identically, and four unsaturated questions sent in three orders, each alone, and reversed under their first names moved no answer at the wire's two decimals.
@@ -192,7 +195,8 @@ A `capabilities` record is refused with `ValueError` when it contradicts the pro
 - **The body's size**: OpenAI documents no body limit for Chat Completions, so `max_body_bytes` is unknown.
   A record passed with one is read as the payload's limit in Fit's measure.
   The body adds 205 bytes and the model name, less the question's key, 3 a letter line, 2 a description, and a byte for each line break, quote or backslash in the message text, escaped.
-- **The estimator**: 30 tokens of overhead, the state's text and the question's JSON at 4 characters a token, margin 0.1; `gpt-4.1` counted 58 to 79 prompt tokens on the recorded requests, under it.
+- **The estimator**: 30 tokens of overhead, the state's text at 3.5 characters a token and the question's JSON at 4, margin 0.1; `gpt-4.1` counted 58 to 79 prompt tokens on the recorded requests, under it.
+  On six measured bodies of 821 to 104,010 prompt tokens `gpt-4.1` counted about 5 characters of English a token and 3.6 of JSON as the estimator measures it, with spaces, which sets the state's figure; each count was 0.57 to 0.97 of the estimate.
 - **What the wire did.** `gpt-4.1` reported the dated `gpt-4.1-2025-04-14`, took `max_completion_tokens: 1` and returned 20 top logprobs; 21 were refused with 400.
   Its top-k held the letter, its leading-space and lower-case forms, and also look-alikes in other scripts and prefixed forms such as `(A`, which the protocol does not count.
   On a confident answer those filled the top 20, so a level's letter fell outside it and read as zero mass, with a warning.

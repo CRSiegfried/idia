@@ -48,6 +48,7 @@ from idia import (
 from idia.fit import _preflight
 from idia.providers.chat import OpenAIChat
 from idia.providers.chat import openai as chat_module
+from tests import _openai_calibration as calibration
 from tests._http import body_key, replay_headers
 from tests._openai_cases import (
     CHAT_DIR,
@@ -719,6 +720,40 @@ def test_the_estimate_covers_the_recorded_usage() -> None:
         estimate = estimator.estimate(wire_request.state, wire_request.questions)
         used = cassette["response"]["body"]["usage"]["prompt_tokens"]
         assert used <= estimate.tokens * (1 + estimate.margin), name
+
+
+_MEASURED: Final = calibration.load("chat")
+_KEPT: Final = [m["cassette"] for m in _MEASURED if m["cassette"] is not None]
+
+
+def test_the_estimate_covers_every_count_of_the_calibration_run() -> None:
+    assert {m["family"] for m in _MEASURED} == {"text", "labels"}
+    estimator = Wire({}).leaf().estimator
+    for measured in _MEASURED:
+        request = calibration.wire_request(measured["parameters"])
+        assert calibration.digest("chat", request) == measured["sha256"], measured["name"]
+        estimate = estimator.estimate(request.state, request.questions)
+        used = measured["input_tokens"]
+        assert used <= estimate.tokens * (1 + estimate.margin), measured["name"]
+
+
+@pytest.mark.parametrize("name", _KEPT)
+def test_each_calibration_cassette_is_the_body_sent_and_its_count_covered(name: str) -> None:
+    cassette = load(CHAT_DIR, f"calibration/{name}")
+    [measured] = [m for m in _MEASURED if m["cassette"] == name]
+    wire_request = decode(cassette["wire_request"])
+    assert wire_request == calibration.wire_request(measured["parameters"])
+    response = cassette["response"]
+    wire = Wire(
+        response["body"], status=response["status"], headers=replay_headers(response["headers"])
+    )
+    leaf = wire.leaf()
+    answered = asyncio.run(leaf.call(wire_request, Deadline.after(5)))
+    assert body_key(wire.body_sent) == body_key(cassette["request"]["body"])
+    assert answered.usage is not None
+    assert answered.usage.input_tokens == measured["input_tokens"]
+    estimate = leaf.estimator.estimate(wire_request.state, wire_request.questions)
+    assert measured["input_tokens"] <= estimate.tokens * (1 + estimate.margin)
 
 
 def test_a_request_of_two_questions_plans_two_wire_requests() -> None:

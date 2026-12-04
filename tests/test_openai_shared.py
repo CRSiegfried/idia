@@ -30,6 +30,7 @@ from idia.providers._openai import OpenAIEstimator, send
 from idia.providers.chat.openai import OpenAIChat
 from idia.providers.openai_decisions import OpenAIDecisions
 from tests._openai_cases import decisions_request
+from tests._support import png_header
 
 _REQUEST = decisions_request("noul")
 
@@ -381,6 +382,27 @@ def test_the_estimate_counts_overhead_state_questions_and_images() -> None:
     asked = json.dumps([["choice", "Which?", [["a", None], ["b", None]]]])
     with_question = estimator.estimate(state, (question,))
     assert with_question.tokens == alone.tokens + 7 + -(-len(asked) // 4)
+
+
+def test_the_estimate_costs_an_image_by_its_tiles_when_given_a_tile() -> None:
+    estimator = OpenAIEstimator(
+        overhead=10,
+        per_question=0,
+        state_chars=3.5,
+        question_chars=4,
+        image_tokens=50,
+        margin=0.1,
+        image_tile=32,
+        image_side=2048,
+    )
+    alone = estimator.estimate(State(parts=()), ()).tokens
+    # 7 characters of quoted text at 3.5 a token: 2.
+    assert estimator.estimate(State(parts=(TextPart(text="x" * 5),)), ()).tokens == alone + 2
+    wide = ImagePart(data=png_header(65, 32), media_type="image/png")
+    assert estimator.estimate(State(parts=(wide,)), ()).tokens == alone + 50 + 3 * 1
+    for unread in (b"\x89PNG", png_header(0, 32)):
+        state = State(parts=(ImagePart(data=unread, media_type="image/png"),))
+        assert estimator.estimate(state, ()).tokens == alone + 50 + 64 * 64
 
 
 # ----------------------------------------------------------------------------------------

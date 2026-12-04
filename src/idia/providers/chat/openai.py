@@ -78,10 +78,12 @@ SYSTEM_PROMPT: Final = "Answer with the letter of one option only."
 _LETTERS: Final = string.ascii_uppercase[:TOP_LOGPROBS]
 _SNAPSHOT: Final = re.compile(r"-[0-9]{4}-[0-9]{2}-[0-9]{2}\Z")
 
-# The estimator: a chat tokenizer reads about 4 characters of English a token; the
-# overhead covers the system prompt, the message framing and the letter lines' letters.
-# On the recorded requests gpt-4.1 counted 58 to 79 prompt tokens, under the estimate.
+# The estimator: on gpt-4.1 a state counted about 5 characters of English a token and
+# 3.6 of JSON as the estimator measures it; the overhead covers the system prompt, the
+# message framing and the letter lines' letters. The figures cover every count measured
+# within the margin; on the recorded requests gpt-4.1 counted 58 to 79 prompt tokens.
 _OVERHEAD_TOKENS: Final = 30
+_STATE_CHARS_PER_TOKEN: Final = 3.5
 _CHARS_PER_TOKEN: Final = 4
 _MARGIN: Final = 0.1
 
@@ -205,7 +207,7 @@ class OpenAIChat(OpenAILeafBase):
         self._estimator = OpenAIEstimator(
             overhead=_OVERHEAD_TOKENS,
             per_question=0,
-            state_chars=_CHARS_PER_TOKEN,
+            state_chars=_STATE_CHARS_PER_TOKEN,
             question_chars=_CHARS_PER_TOKEN,
             image_tokens=0,
             margin=_MARGIN,
