@@ -29,6 +29,31 @@ def test_provider_wraps_the_registry_leaf_in_a_dispatcher(monkeypatch: pytest.Mo
     assert wrapped.reask is False
 
 
+def test_provider_passes_max_input_tokens_to_the_dispatcher(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setitem(providers._REGISTRY, "fake", _Entry(target="tests._fake_leaf:FakeLeaf"))
+    wrapped = provider("fake", model="fake-3", max_input_tokens=1000)
+    assert wrapped.max_input_tokens == 1000
+    assert wrapped.capabilities.max_input_tokens == 1000
+    assert wrapped._leaf.capabilities.max_input_tokens == 65_536
+    assert provider("fake").max_input_tokens is None
+    with pytest.raises(ValueError, match="max_input_tokens"):
+        provider("fake", max_input_tokens=0)
+
+
+def test_no_leaf_takes_a_max_input_tokens_keyword() -> None:
+    for name in sorted(providers._REGISTRY):
+        entry = providers._REGISTRY[name]
+        module_name, _, class_name = entry.target.partition(":")
+        try:
+            module = importlib.import_module(module_name)
+        except ModuleNotFoundError:
+            continue  # an extra not installed in this run is checked by its own
+        leaf_class = getattr(module, class_name)
+        assert "max_input_tokens" not in inspect.signature(leaf_class).parameters, name
+
+
 def test_provider_cannot_set_reask(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(providers._REGISTRY, "fake", _Entry(target="tests._fake_leaf:FakeLeaf"))
     assert "reask" not in inspect.signature(provider).parameters
@@ -91,7 +116,7 @@ def test_a_type_error_the_leaf_raises_about_a_value_passes_through_unchanged(
 # The overloads, read from the source: they exist for the type checker alone
 
 
-_LIMITS = {"retry", "concurrency", "rate"}
+_LIMITS = {"retry", "concurrency", "rate", "max_input_tokens"}
 
 
 def _overloads(function_name: str = "provider") -> list[ast.FunctionDef]:

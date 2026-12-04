@@ -858,3 +858,22 @@ def test_a_members_aclose_raising_cancelled_error_stops_the_loop_at_once() -> No
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(Fallback(members).aclose())
     assert log == ["a"]
+
+
+def test_a_router_derives_its_members_lowered_limit() -> None:
+    noul_leaf = Scripted(
+        name="a", model="a-1", capabilities=capabilities(max_input_tokens=None), script=[]
+    )
+    lowered = Dispatcher(noul_leaf, max_input_tokens=500)
+    _, plain = _member("b")
+    router = Router({"noul": lowered, "choice": plain})
+    assert lowered.capabilities.max_input_tokens == 500
+    assert router.capabilities.max_input_tokens == 500
+    fallback = Fallback([plain, lowered])
+    assert fallback.capabilities.max_input_tokens == 500
+    # A member's share is checked against its own lowered record.
+    with pytest.raises(DoesNotFit) as raised:
+        router._plan(request(noul(), state=text_state("x" * 2000)))
+    assert (raised.value.check, raised.value.limit) == ("max_input_tokens", 500)
+    assert raised.value.off_features == frozenset()
+    assert noul_leaf.calls == []

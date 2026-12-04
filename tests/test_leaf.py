@@ -95,6 +95,11 @@ def test_each_dispatcher_keyword_given_to_leaf_points_to_the_dispatcher(
     assert str(raised.value).endswith(
         "; retry, rate, reask are the Dispatcher's: wrap the leaf in Dispatcher(leaf, ...)"
     )
+    with pytest.raises(TypeError) as limit:
+        leaf("fake", max_input_tokens=1000)
+    assert str(limit.value).endswith(
+        "; max_input_tokens is the Dispatcher's: wrap the leaf in Dispatcher(leaf, ...)"
+    )
 
 
 def test_provider_names_are_what_provider_not_found_lists() -> None:

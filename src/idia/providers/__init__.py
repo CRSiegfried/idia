@@ -123,7 +123,13 @@ def _binds(leaf_class: Callable[..., object], options: dict[str, object]) -> boo
 _DISPATCHER_ONLY: Final = ("estimator", "overflow", "reask")
 """The ``Dispatcher`` keywords ``idia.provider`` does not pass on: a leaf gets them."""
 
-_DISPATCHER_KEYWORDS: Final = ("retry", "concurrency", "rate", *_DISPATCHER_ONLY)
+_DISPATCHER_KEYWORDS: Final = (
+    "retry",
+    "concurrency",
+    "rate",
+    "max_input_tokens",
+    *_DISPATCHER_ONLY,
+)
 """Every ``Dispatcher`` keyword: ``idia.leaf`` passes none of them on."""
 
 

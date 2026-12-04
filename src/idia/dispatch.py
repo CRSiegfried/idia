@@ -154,6 +154,8 @@ class Dispatcher:
     ``estimator=None`` means the leaf's own. ``reask`` turns on the re-ask after a fault: a
     second wire request for the faulted keys of each plan wire request, at most once each,
     under the same deadline, its outcome appended after the plan's and its answers standing.
+    ``max_input_tokens`` is a caller's input-token limit: it lowers the leaf's wherever it is
+    tighter and never raises it, giving the record :attr:`capabilities` reports.
     """
 
     def __init__(
@@ -166,6 +168,7 @@ class Dispatcher:
         estimator: TokenEstimator | None = None,
         overflow: OverflowPolicy = _FAIL,
         reask: bool = False,
+        max_input_tokens: int | None = None,
     ) -> None:
         if isinstance(leaf, Dispatcher | Router | Fallback):
             raise TypeError(
@@ -177,7 +180,10 @@ class Dispatcher:
                 f"a Dispatcher wraps a leaf; {type(leaf).__name__} is not a Leaf "
                 "(name, model, capabilities, estimator and call)"
             )
+        _check_token_limit(max_input_tokens)
         self._leaf = leaf
+        self._max_input_tokens = max_input_tokens
+        self._capabilities, self._lowered_from = _lowered(leaf.capabilities, max_input_tokens)
         self._retry = retry
         self._concurrency = concurrency
         self._rate = rate
@@ -187,7 +193,15 @@ class Dispatcher:
 
     @property
     def capabilities(self) -> Capabilities:
-        return self._leaf.capabilities
+        """The record this dispatcher checks against: its leaf's, fixed at build, with
+        ``max_input_tokens`` lowered to the one given here wherever that is tighter."""
+        return self._capabilities
+
+    @property
+    def max_input_tokens(self) -> int | None:
+        """The input-token limit given at build, or ``None``: as given, whether or not it
+        lowered the record."""
+        return self._max_input_tokens
 
     async def aclose(self) -> None:
         """Await the leaf's ``aclose`` when it has one; a leaf without one is left alone.
@@ -217,15 +231,16 @@ class Dispatcher:
         return self._overflow
 
     def plan(self, request: Request) -> FitPlan:
-        """Preflight and plan with no call to the leaf, using the leaf's record and
-        ``model``, the dispatcher's estimator and its overflow policy; returns the
+        """Preflight and plan with no call to the leaf, using :attr:`capabilities` and the
+        leaf's ``model``, the dispatcher's estimator and its overflow policy; returns the
         :class:`~idia.FitPlan` that :meth:`answer` runs, or raises ``DoesNotFit``."""
         return _preflight(
             request,
-            self._leaf.capabilities,
+            self._capabilities,
             self._estimator,
             self._overflow,
             model=self._leaf.model,
+            lowered_from=self._lowered_from,
         )
 
     def _plan(self, request: Request) -> FitPlan:
@@ -279,7 +294,7 @@ class Dispatcher:
             error = outcome.error
             if error is None or not error.too_large or len(wire_request.questions) < 2:
                 return outcome, received
-            pair = _halves(wire_request, self._leaf.capabilities)
+            pair = _halves(wire_request, self._capabilities)
             split[index] = [
                 (half, group.create_task(self._send(half, deadline, half_warnings, stop)))
                 for half, half_warnings in pair
@@ -350,7 +365,7 @@ class Dispatcher:
             retry_request = WireRequest(
                 state=wire_request.state, questions=faulted, options=wire_request.options
             )
-            warnings = _unchecked(self._leaf.capabilities, wire_request.state, faulted)
+            warnings = _unchecked(self._capabilities, wire_request.state, faulted)
             sends.append((retry_request, warnings))
         return await self._send_all(sends, deadline, stop)
 
@@ -407,7 +422,7 @@ class Dispatcher:
             request_id=request_id,
             failed_attempts=failed,
             warnings=warnings,
-            rounding=self._leaf.capabilities.rounding,
+            rounding=self._capabilities.rounding,
             client_versions={"idia": VERSION},
             unreported=sent,
         )
@@ -460,7 +475,7 @@ class Dispatcher:
             request_id=result.request_id,
             failed_attempts=tuple(failed),
             warnings=result.warnings + warnings,
-            rounding=leaf.capabilities.rounding,
+            rounding=self._capabilities.rounding,
             versions=result.versions,
             client_versions={**result.client_versions, "idia": VERSION},
             unreported=result.unreported,
@@ -548,6 +563,29 @@ class Dispatcher:
 # ----------------------------------------------------------------------------------------
 # The composites
 # ----------------------------------------------------------------------------------------
+
+
+def _check_token_limit(value: object) -> None:
+    """Refuse a ``max_input_tokens`` that is not a positive int or ``None``."""
+    if value is None:
+        return
+    if not isinstance(value, int):
+        raise TypeError(
+            "Dispatcher.max_input_tokens must be a positive int or None, "
+            f"got {type(value).__name__}"
+        )
+    if isinstance(value, bool) or value < 1:
+        raise ValueError(f"Dispatcher.max_input_tokens must be a positive int, got {value!r}")
+
+
+def _lowered(record: Capabilities, limit: int | None) -> tuple[Capabilities, Capabilities | None]:
+    """The leaf's record with ``max_input_tokens`` lowered to ``limit`` where it is
+    tighter, a known number beating ``None`` and ``UNBOUNDED``, never raised; and the
+    leaf's own record when it was lowered, else ``None``."""
+    declared = record.max_input_tokens
+    if limit is None or (isinstance(declared, int) and declared <= limit):
+        return record, None
+    return replace(record, max_input_tokens=limit), record
 
 
 def _label(member: _Member) -> str:

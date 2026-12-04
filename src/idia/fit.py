@@ -13,6 +13,11 @@ A limit of ``None`` is unknown: its check is skipped and each affected wire requ
 an ``unchecked-limit`` warning naming the field. :data:`~idia.core.UNBOUNDED` is
 neither checked nor warned.
 
+A dispatcher built with ``max_input_tokens`` hands preflight its leaf's record with that
+limit lowered to the caller's wherever it is tighter, so every check, the plan, a split's
+halves and the warnings see the lowered limit. A failure against it names the dispatcher's
+limit and no off feature, since no feature lifts it.
+
 Fit's own body measure covers the state and the questions, not the wire envelope a leaf
 wraps them in, so a body limit is checked approximately.
 
@@ -35,6 +40,7 @@ from types import MappingProxyType
 from typing import Final, Protocol, runtime_checkable
 
 from idia.core import (
+    UNBOUNDED,
     WARNING_OVERFLOW_POLICY,
     WARNING_UNCHECKED_LIMIT,
     Answer,
@@ -164,14 +170,18 @@ def _preflight(  # pyright: ignore[reportUnusedFunction]
     overflow: OverflowPolicy,
     *,
     model: str | None = None,
+    lowered_from: Capabilities | None = None,
 ) -> FitPlan:
     """Check ``request`` against a leaf's record and plan its wire requests.
 
     Raises :class:`~idia.core.DoesNotFit` naming the failing field when the request
     cannot be sent; the estimator is called only for a known token limit. ``model`` is the
     leaf's model name, used only in the message for a kind or modality no feature adds.
+    ``lowered_from`` is the leaf's own record, given only when the dispatcher lowered
+    ``max_input_tokens`` to the caller's: it is used only so that a failure against that
+    limit names it in the message and no off feature, since no feature lifts it.
     """
-    checker = _Checker(capabilities, model)
+    checker = _Checker(capabilities, model, lowered_from=lowered_from)
     questions = request.questions
     checker.kinds(questions)
     checker.state(request.state)
@@ -276,24 +286,44 @@ class _Checker:
     the message that says no feature of the model adds a missing value."""
 
     def __init__(
-        self, capabilities: Capabilities, model: str | None = None, *, routed_kinds: bool = False
+        self,
+        capabilities: Capabilities,
+        model: str | None = None,
+        *,
+        routed_kinds: bool = False,
+        lowered_from: Capabilities | None = None,
     ) -> None:
         self.capabilities = capabilities
         self.model = model
         self.routed_kinds = routed_kinds
+        self.lowered_from = lowered_from
         self.off_features = capabilities.opt_in_features - capabilities.enabled_features
         self._state_tokens: int | None = None
 
     def fail(
         self, message: str, check: str, observed: object, limit: object, state: bool = False
     ) -> DoesNotFit:
+        off_features = self.off_features
+        if check == "max_input_tokens" and self.lowered_from is not None:
+            # The caller's limit binds: no feature lifts it.
+            declared = self.lowered_from.max_input_tokens
+            if declared is None:
+                says = "declares none"
+            elif declared is UNBOUNDED:
+                says = "declares it unbounded"
+            else:
+                says = f"declares {declared}"
+            message = (
+                f"{message}; max_input_tokens {limit} is set on this Dispatcher; the model {says}"
+            )
+            off_features = frozenset[str]()
         return DoesNotFit(
             message,
             check=check,
             observed=observed,
             limit=limit,
             state_overflow=state,
-            off_features=self.off_features,
+            off_features=off_features,
         )
 
     def limit(self, name: str, observed: int, what: str, state: bool = False) -> None:

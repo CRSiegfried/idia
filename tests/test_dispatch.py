@@ -7,7 +7,8 @@ from __future__ import annotations
 import ast
 import asyncio
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -15,6 +16,7 @@ import pytest
 import idia.core
 import idia.providers
 from idia import (
+    UNBOUNDED,
     WARNING_NO_SNAPSHOT,
     WARNING_OVERFLOW_POLICY,
     WARNING_SPLIT_TOO_LARGE,
@@ -30,11 +32,13 @@ from idia import (
     JsonPart,
     LabelAnswer,
     Leaf,
+    Limit,
     MappedAnswer,
     NoulAnswer,
     Outcome,
     Provider,
     ProviderError,
+    Question,
     RateLimiter,
     Refusal,
     Request,
@@ -45,6 +49,7 @@ from idia import (
     Rule,
     State,
     TextPart,
+    TokenEstimate,
     WireRequest,
 )
 from idia.providers.scripted import Item, Reply, Script, Scripted, ScriptFunction
@@ -1270,3 +1275,175 @@ def test_a_leaf_bug_in_a_reask_propagates_unwrapped() -> None:
     leaf = _leaf(script)
     with pytest.raises(RuntimeError, match="a bug in the leaf"):
         _answer(Dispatcher(leaf, reask=True), request(choice()))
+
+
+# ----------------------------------------------------------------------------------------
+# A caller's input-token limit, which only lowers the record
+# ----------------------------------------------------------------------------------------
+
+
+class _TenPerQuestion:
+    """One token per character of the state's text and ten per question, with no margin."""
+
+    def estimate(self, state: State, questions: Sequence[Question]) -> TokenEstimate:
+        text = sum(len(part.text) for part in state.parts if isinstance(part, TextPart))
+        return TokenEstimate(tokens=text + 10 * len(questions), margin=0.0)
+
+
+def _counted(script: Script, declared: Limit = 1000, **overrides: object) -> Scripted:
+    return Scripted(
+        capabilities=capabilities(max_input_tokens=declared, **overrides),
+        script=script,
+        estimator=_TenPerQuestion(),
+    )
+
+
+def _input_warnings(warnings: Sequence[object]) -> list[object]:
+    return [
+        w
+        for w in warnings
+        if getattr(w, "code", None) == WARNING_UNCHECKED_LIMIT
+        and getattr(w, "field", None) == "max_input_tokens"
+    ]
+
+
+def test_a_preferred_token_limit_lowers_the_record_and_packing_splits_on_it() -> None:
+    leaf = _counted(
+        lambda wire_request, deadline: {
+            q.key: NoulAnswer(probability=0.7) for q in wire_request.questions
+        }
+    )
+    request_ = request(noul("a"), noul("b"), noul("c"), state=text_state("x" * 20))
+    assert len(Dispatcher(leaf).plan(request_).wire_requests) == 1
+    dispatcher = Dispatcher(leaf, max_input_tokens=45)
+    assert dispatcher.max_input_tokens == 45
+    assert dispatcher.capabilities.max_input_tokens == 45
+    assert leaf.capabilities.max_input_tokens == 1000
+    assert dispatcher.capabilities == replace(leaf.capabilities, max_input_tokens=45)
+    plan = dispatcher.plan(request_)
+    assert [[q.key for q in w.questions] for w in plan.wire_requests] == [["a", "b"], ["c"]]
+    response = _answer(dispatcher, request_)
+    assert [call.wire_request for call in leaf.calls] == list(plan.wire_requests)
+    assert set(response.answers) == {"a", "b", "c"}
+
+
+def test_a_preferred_token_limit_above_the_declared_one_is_ignored() -> None:
+    leaf = _counted([_yes()], declared=40)
+    dispatcher = Dispatcher(leaf, max_input_tokens=100_000)
+    assert dispatcher.max_input_tokens == 100_000
+    assert dispatcher.capabilities is leaf.capabilities
+    same = Dispatcher(leaf, max_input_tokens=40)
+    assert same.capabilities is leaf.capabilities
+    with pytest.raises(DoesNotFit) as raised:
+        dispatcher.plan(request(state=text_state("x" * 100)))
+    assert raised.value.limit == 40
+    assert raised.value.off_features == frozenset({"long-context"})
+    assert "set on this Dispatcher" not in raised.value.message
+
+
+@pytest.mark.parametrize("value", ["100", 1.5, UNBOUNDED])
+def test_a_preferred_token_limit_not_an_int_is_a_type_error(value: object) -> None:
+    with pytest.raises(TypeError) as raised:
+        Dispatcher(_leaf([]), max_input_tokens=value)  # pyright: ignore[reportArgumentType]
+    assert str(raised.value) == (
+        f"Dispatcher.max_input_tokens must be a positive int or None, got {type(value).__name__}"
+    )
+
+
+@pytest.mark.parametrize("value", [True, False, 0, -1])
+def test_a_preferred_token_limit_below_one_or_a_bool_is_a_value_error(value: int) -> None:
+    with pytest.raises(ValueError, match=r"Dispatcher\.max_input_tokens must be a positive int"):
+        Dispatcher(_leaf([]), max_input_tokens=value)
+
+
+def test_no_preferred_token_limit_leaves_the_leafs_record() -> None:
+    leaf = _leaf([])
+    dispatcher = Dispatcher(leaf)
+    assert dispatcher.max_input_tokens is None
+    assert dispatcher.capabilities is leaf.capabilities
+    with pytest.raises(AttributeError):
+        dispatcher.max_input_tokens = 10  # pyright: ignore[reportAttributeAccessIssue]
+
+
+@pytest.mark.parametrize("declared", [None, UNBOUNDED])
+def test_a_preferred_token_limit_makes_an_unknown_or_unbounded_limit_known(
+    declared: Limit,
+) -> None:
+    leaf = _counted([_yes("a")], declared=declared)
+    request_ = request(noul("a"), state=text_state("x" * 20))
+    before = Dispatcher(leaf).plan(request_)
+    assert len(_input_warnings(before.outcome_warnings[0])) == (1 if declared is None else 0)
+    dispatcher = Dispatcher(leaf, max_input_tokens=35)
+    assert dispatcher.capabilities.max_input_tokens == 35
+    plan = dispatcher.plan(request_)
+    assert _input_warnings(plan.outcome_warnings[0]) == []
+    # The per-question limit is left as declared, unknown here, and still warned.
+    assert [w.field for w in plan.outcome_warnings[0]] == ["max_question_tokens"]
+    with pytest.raises(DoesNotFit) as raised:
+        dispatcher.plan(request(noul("a"), state=text_state("x" * 40)))
+    assert (raised.value.check, raised.value.limit) == ("max_input_tokens", 35)
+
+
+def test_halves_are_planned_against_the_lowered_record() -> None:
+    def refusing(wire_request: WireRequest, deadline: Deadline) -> Item:
+        if len(wire_request.questions) > 1:
+            return _too_large()
+        return {q.key: NoulAnswer(probability=0.7) for q in wire_request.questions}
+
+    request_ = request(noul("a"), noul("b"), state=text_state("x" * 20))
+    unknown = _counted(refusing, declared=None)
+    plain = _answer(Dispatcher(unknown), request_)
+    assert all(len(_input_warnings(o.warnings)) == 1 for o in plain.outcomes)
+    lowered = _counted(refusing, declared=None)
+    response = _answer(Dispatcher(lowered, max_input_tokens=1000), request_)
+    assert [o.keys for o in response.outcomes] == [("a", "b"), ("a",), ("b",)]
+    assert all(_input_warnings(o.warnings) == [] for o in response.outcomes)
+
+
+@pytest.mark.parametrize(
+    ("declared", "says"),
+    [
+        (262_000, "the model declares 262000"),
+        (None, "the model declares none"),
+        (UNBOUNDED, "the model declares it unbounded"),
+    ],
+)
+def test_a_state_over_the_preferred_limit_names_it_and_no_off_feature(
+    declared: Limit, says: str
+) -> None:
+    leaf = _counted([_yes()], declared=declared)
+    dispatcher = Dispatcher(leaf, max_input_tokens=40)
+    with pytest.raises(DoesNotFit) as raised:
+        dispatcher.plan(request(state=text_state("x" * 100)))
+    error = raised.value
+    assert (error.check, error.limit, error.observed) == ("max_input_tokens", 40, 100)
+    assert error.state_overflow
+    assert error.off_features == frozenset()
+    assert error.message.endswith(f"; max_input_tokens 40 is set on this Dispatcher; {says}")
+    assert leaf.calls == []
+
+
+def test_a_question_over_the_preferred_limit_names_it_and_no_off_feature() -> None:
+    leaf = _counted([_yes()], declared=262_000)
+    with pytest.raises(DoesNotFit) as raised:
+        Dispatcher(leaf, max_input_tokens=25).plan(request(state=text_state("x" * 20)))
+    error = raised.value
+    assert (error.check, error.limit, error.observed) == ("max_input_tokens", 25, 30)
+    assert not error.state_overflow
+    assert error.off_features == frozenset()
+    assert error.message.endswith(
+        "; max_input_tokens 25 is set on this Dispatcher; the model declares 262000"
+    )
+
+
+def test_a_state_over_the_preferred_limit_goes_to_the_overflow_policy() -> None:
+    leaf = Scripted(
+        capabilities=capabilities(max_input_tokens=1000, max_question_tokens=1000),
+        script=[_yes()],
+        estimator=TextChars(),
+    )
+    dispatcher = Dispatcher(leaf, overflow=Shorten(keep=20), max_input_tokens=50)
+    response = _answer(dispatcher, request(state=text_state("x" * 100)))
+    (warning,) = response.warnings
+    assert (warning.code, warning.field) == (WARNING_OVERFLOW_POLICY, "max_input_tokens")
+    assert leaf.calls[0].wire_request.state == text_state("x" * 20)

@@ -1,12 +1,16 @@
 # Dispatch: the deadline, retries, limits and outcomes
 
 A leaf answers one wire request in one call and is not a provider until wrapped.
-`Dispatcher(leaf, *, retry=RetryPolicy(), concurrency=None, rate=None, estimator=None, overflow=Fail(), reask=False)` wraps it into a `Provider`; its `capabilities` are the leaf's.
-`reask` and `overflow` are read-only properties, what the dispatcher was built with.
+`Dispatcher(leaf, *, retry=RetryPolicy(), concurrency=None, rate=None, estimator=None, overflow=Fail(), reask=False, max_input_tokens=None)` wraps it into a `Provider`.
+Its `capabilities` are the record it checks against, fixed at build: the leaf's, with `max_input_tokens` lowered to the dispatcher's `max_input_tokens` wherever that is tighter, a known number beating `None` and `UNBOUNDED`.
+The dispatcher's limit only ever lowers the leaf's: one above the declared limit has no effect and raises no warning, so one value holds whatever features the leaf was built with, and `max_question_tokens` stays as the leaf declares it.
+Where the leaf declares `max_input_tokens` unknown, the dispatcher's limit makes it known, so its `unchecked-limit` warning goes, though the wire's own limit stays unknown and the check rests on the leaf's estimator.
+A `max_input_tokens` that is not an `int`, `UNBOUNDED` among them, raises `TypeError` (`Dispatcher.max_input_tokens must be a positive int or None, got str`), and a `bool` or a number below 1 raises `ValueError`.
+`reask`, `overflow` and `max_input_tokens` are read-only properties, what the dispatcher was built with; `max_input_tokens` is the value as given, whether or not it lowered the record.
 Given a `Dispatcher`, `Router` or `Fallback`, or anything that is not a `Leaf`, it raises `TypeError` at build, naming the type.
-`idia.provider(name, *, retry, concurrency, rate, **options)` builds the leaf registered as `name` and returns it wrapped the same way, typed as the `Dispatcher` it is: `retry`, `concurrency` and `rate` go to the dispatcher and every other keyword to the leaf.
+`idia.provider(name, *, retry, concurrency, rate, max_input_tokens, **options)` builds the leaf registered as `name` and returns it wrapped the same way, typed as the `Dispatcher` it is: `retry`, `concurrency`, `rate` and `max_input_tokens` go to the dispatcher and every other keyword to the leaf.
 Each registered name has its own overload, typed with its leaf's keywords, and a last overload takes any `str` with any keywords; a registered name given a keyword its leaf does not take, a value of the wrong type, or without a keyword its leaf requires, matches a deprecated overload instead, which a type checker reports as deprecated, an error under pyright strict; a keyword the leaf does not take raises `TypeError` naming the call and the name, as `provider('openai-decisions'): ` followed by the leaf's message, with the leaf's error as its cause; for `estimator`, `overflow` or `reask` the message adds that they are the `Dispatcher`'s and the leaf is to be wrapped by hand.
-`idia.leaf(name, **options)` builds the leaf `idia.provider(name, **options)` would wrap, through the same guard, and returns it unwrapped; its overloads are `provider`'s less `retry`, `concurrency` and `rate`, each typed to return `Leaf`, and a keyword the leaf does not take raises `TypeError` named `leaf('<name>'): `, which for `retry`, `concurrency`, `rate`, `estimator`, `overflow` or `reask` adds that they are the `Dispatcher`'s.
+`idia.leaf(name, **options)` builds the leaf `idia.provider(name, **options)` would wrap, through the same guard, and returns it unwrapped; its overloads are `provider`'s less `retry`, `concurrency`, `rate` and `max_input_tokens`, each typed to return `Leaf`, and a keyword the leaf does not take raises `TypeError` named `leaf('<name>'): `, which for `retry`, `concurrency`, `rate`, `max_input_tokens`, `estimator`, `overflow` or `reask` adds that they are the `Dispatcher`'s.
 To set `estimator`, `overflow` or `reask`, build the leaf, by name with `idia.leaf` or from its class, and wrap it in a `Dispatcher` by hand:
 
 ```python
@@ -17,7 +21,7 @@ decisions = Dispatcher(idia.leaf("openai-decisions"), reask=True)
 ```
 
 A caller may wrap a leaf of its own around the one it built, such as one counting every call for a budget: each attempt, retries included, is one `call` on it, since the loop alone retries.
-Such a wrapper forwards `name`, `model`, `capabilities` and `estimator`, which the `Dispatcher` reads when it is built, and an `aclose` to the inner leaf's, which `Leaf` does not require but without which closing the `Dispatcher` leaves the inner leaf open.
+Such a wrapper forwards `name`, `model`, `capabilities` and `estimator`, which the `Dispatcher` reads when it is built, the leaf's `capabilities` becoming the record above, and an `aclose` to the inner leaf's, which `Leaf` does not require but without which closing the `Dispatcher` leaves the inner leaf open.
 
 An unknown name raises `ProviderNotFound`, whose `name` is the name asked for and whose `registered` holds the registered names, sorted, which its message lists.
 `idia.provider_names()` returns the same tuple, listing a name whether or not its extra is installed.
@@ -28,8 +32,8 @@ Closing again calls the leaf's `aclose` again; Dispatch keeps no closed flag, so
 
 ## One deadline scope
 
-On `answer`, the dispatcher first runs Fit's preflight and plan against the leaf's record, with the leaf's estimator unless another was given; `DoesNotFit` is raised before any call.
-`plan(request)` runs that preflight and plan alone and makes no call: it uses the leaf's record and `model`, the leaf's estimator unless another was given, and the dispatcher's overflow policy, and returns the [`FitPlan`](fit.md#the-plan) that `answer` runs, or raises `DoesNotFit`.
+On `answer`, the dispatcher first runs Fit's preflight and plan against its `capabilities`, with the leaf's estimator unless another was given; `DoesNotFit` is raised before any call.
+`plan(request)` runs that preflight and plan alone and makes no call: it uses its `capabilities` and the leaf's `model`, the leaf's estimator unless another was given, and the dispatcher's overflow policy, and returns the [`FitPlan`](fit.md#the-plan) that `answer` runs, or raises `DoesNotFit`.
 Then it sends the plan's wire requests concurrently, each on its own, so the leaf may take them in any order; a `ConcurrencyLimit` bounds how many are in a call at once, and `ConcurrencyLimit(1)` sends them one at a time. For each wire request:
 
 - If the deadline has already passed, as `Deadline.passed()` reads it, the wire request is never sent: its outcome fails with `DeadlineExceeded` and lists no attempts.
@@ -57,7 +61,7 @@ Either way: before the first attempt, the wire request is never sent; before a r
 ## A wire request refused as too large
 
 A leaf marks the wire's refusal of a wire request for its size with a `ProviderError` whose `too_large` is true, which is never retryable.
-When a plan's wire request of more than one question ends with such an error, its questions are sent once more as two halves: the first ceil(n/2) of its n questions, then the rest, in plan order, each with the state and options as planned and its own `unchecked-limit` warnings from Fit, with no preflight, estimate or packing again.
+When a plan's wire request of more than one question ends with such an error, its questions are sent once more as two halves: the first ceil(n/2) of its n questions, then the rest, in plan order, each with the state and options as planned and its own `unchecked-limit` warnings from Fit against the dispatcher's `capabilities`, with no preflight, estimate or packing again.
 The halves start as soon as the refused wire request ends, concurrently with each other and with the rest of the plan, under the same deadline; the refused wire request has given back its concurrency slot by then, so `ConcurrencyLimit(1)` sends them in turn and never deadlocks.
 Each half is a wire request of its own through the same loop: its own retries under the `RetryPolicy`, a fresh count of attempts, its own limiter waits, and the credential stop, which leaves a half not yet called unsent as it does any other wire request.
 A half is never split again, whatever its size, and neither is a one-question wire request or a re-ask: each refused as too large simply fails.
@@ -140,7 +144,7 @@ When every member fails, `RequestFailed` carries every member's outcomes in memb
 **Before any call**, a composite checks the request against its derived record for kinds and modalities, then each member runs its own full preflight and plan on its share.
 The `unchecked-limit` warnings come from the member checks.
 
-**The derived record** is built once, when the composite is.
+**The derived record** is built once, when the composite is, from each member's `capabilities`, so a member dispatcher's lowered `max_input_tokens` is what the composite derives; a composite takes no token limit of its own.
 A router's kinds are the mapping's keys and its modalities the union; a fallback's are the intersections.
 Every other field takes the most restrictive value: a limit is the smallest known number, else `None` when any member's is unknown, else `UNBOUNDED`; `min_levels` the largest known; `calibrated` and `snapshot_pinnable` hold only when every member's does; `returns_refusal` and `recounts_state_per_question` when any does; `truncates_silently` is true if any member's is, else `None` if any is undocumented, else false; `rounding` takes the fewest decimals, a known number beating `None`; `key_patterns` are concatenated.
 `carries_noul_descriptions` holds only when every member that answers a `noul` declares it, a router's from the members that route `noul`, and is false when none does; `carries_structured_instructions` holds only when every member's does.

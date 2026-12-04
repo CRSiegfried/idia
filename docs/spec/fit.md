@@ -6,7 +6,14 @@ A request that cannot be sent raises `DoesNotFit` before any call.
 `observed` is what the request had and `limit` what the field allows.
 `state_overflow` is true when the state alone does not fit.
 `off_features` lists opt-in features the provider offers that this instance has not turned on.
-For a missing kind or modality it lists only those the record's `feature_kinds` or `feature_modalities` says add a missing value; for any other check it lists every one, since no record says what a feature does to a limit.
+For a missing kind or modality it lists only those the record's `feature_kinds` or `feature_modalities` says add a missing value; for any other check it lists every one, since no record says what a feature does to a limit, except a failure against a token limit the dispatcher set, which lists none.
+
+## A token limit the dispatcher set
+
+A `Dispatcher` built with `max_input_tokens` hands preflight its leaf's record with `max_input_tokens` lowered to that value wherever it is tighter, and never raised ([Dispatch](dispatch.md#dispatch-the-deadline-retries-limits-and-outcomes)).
+Every check below, the packing, the state's overflow, the `unchecked-limit` warnings and a split's halves all see the lowered limit; `max_question_tokens` is left as declared.
+A state over the lowered limit raises under `Fail`, with `check` `max_input_tokens` and `limit` the dispatcher's value, or goes to a named overflow policy with that limit, like any token overflow.
+When the dispatcher did lower the limit, a failure against `max_input_tokens` names it and lists no off feature, since no feature lifts a limit the caller set: the message ends `; max_input_tokens 40000 is set on this Dispatcher; the model declares 262000`, or `declares none` when the leaf's limit is unknown and `declares it unbounded` when it is `UNBOUNDED`.
 
 ## The message for a missing kind or modality
 
@@ -38,7 +45,7 @@ Images are counted from 0 among the state's images, in state order.
 
 ## The checks
 
-Each check runs against the leaf's record:
+Each check runs against the dispatcher's record, the leaf's with any lowered `max_input_tokens`:
 
 - Every question's kind is in `kinds`, and every state part's modality (text, JSON or image) is in `modalities`.
   `observed` is the missing kinds, or the missing modalities, not every one asked, and `limit` the record's `kinds` or `modalities`.

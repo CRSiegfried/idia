@@ -46,6 +46,7 @@ if TYPE_CHECKING:
         retry: RetryPolicy = ...,
         concurrency: ConcurrencyLimit | None = ...,
         rate: RateLimiter | None = ...,
+        max_input_tokens: int | None = ...,
     ) -> Dispatcher: ...
 
     @overload
@@ -60,6 +61,7 @@ if TYPE_CHECKING:
         retry: RetryPolicy = ...,
         concurrency: ConcurrencyLimit | None = ...,
         rate: RateLimiter | None = ...,
+        max_input_tokens: int | None = ...,
     ) -> Dispatcher: ...
 
     @overload
@@ -75,6 +77,7 @@ if TYPE_CHECKING:
         retry: RetryPolicy = ...,
         concurrency: ConcurrencyLimit | None = ...,
         rate: RateLimiter | None = ...,
+        max_input_tokens: int | None = ...,
     ) -> Dispatcher: ...
 
     @overload
@@ -89,6 +92,7 @@ if TYPE_CHECKING:
         retry: RetryPolicy = ...,
         concurrency: ConcurrencyLimit | None = ...,
         rate: RateLimiter | None = ...,
+        max_input_tokens: int | None = ...,
     ) -> Dispatcher: ...
 
     @overload
@@ -103,6 +107,7 @@ if TYPE_CHECKING:
         retry: RetryPolicy = ...,
         concurrency: ConcurrencyLimit | None = ...,
         rate: RateLimiter | None = ...,
+        max_input_tokens: int | None = ...,
     ) -> Dispatcher: ...
 
     @overload
@@ -117,12 +122,14 @@ if TYPE_CHECKING:
         retry: RetryPolicy = ...,
         concurrency: ConcurrencyLimit | None = ...,
         rate: RateLimiter | None = ...,
+        max_input_tokens: int | None = ...,
     ) -> Dispatcher: ...
 
     @overload
     @deprecated(
         "a registered provider takes its leaf's keywords, each of its type and every required "
-        "one given, and retry, concurrency and rate; an unknown or missing keyword raises TypeError"
+        "one given, and retry, concurrency, rate and max_input_tokens; an unknown or missing "
+        "keyword raises TypeError"
     )
     def provider(
         name: Literal[
@@ -137,6 +144,7 @@ if TYPE_CHECKING:
         retry: RetryPolicy = ...,
         concurrency: ConcurrencyLimit | None = ...,
         rate: RateLimiter | None = ...,
+        max_input_tokens: int | None = ...,
         **options: object,
     ) -> Dispatcher: ...
 
@@ -147,6 +155,7 @@ if TYPE_CHECKING:
         retry: RetryPolicy = ...,
         concurrency: ConcurrencyLimit | None = ...,
         rate: RateLimiter | None = ...,
+        max_input_tokens: int | None = ...,
         **options: object,
     ) -> Dispatcher: ...
 
@@ -249,17 +258,21 @@ def provider(
     retry: RetryPolicy = _DEFAULT_RETRY,
     concurrency: ConcurrencyLimit | None = None,
     rate: RateLimiter | None = None,
+    max_input_tokens: int | None = None,
     **options: object,
 ) -> Dispatcher:
     """The provider registered as ``name``: a :class:`~idia.dispatch.Dispatcher` over
-    its leaf, built from ``options``, with the given policy and limits.
+    its leaf, built from ``options``, with the given policy and limits. ``max_input_tokens``
+    is the dispatcher's: it lowers the leaf's input-token limit wherever it is tighter.
 
     The re-ask after a fault stays off; build a ``Dispatcher`` by hand to turn it on. A
     keyword the leaf does not take raises ``TypeError`` naming this call and the registered
     name.
     """
     built = _load_leaf(name, "provider", **options)
-    return Dispatcher(built, retry=retry, concurrency=concurrency, rate=rate)
+    return Dispatcher(
+        built, retry=retry, concurrency=concurrency, rate=rate, max_input_tokens=max_input_tokens
+    )
 
 
 def leaf(name: str, **options: object) -> Leaf:
@@ -269,8 +282,8 @@ def leaf(name: str, **options: object) -> Leaf:
 
     An unknown name raises ``ProviderNotFound``, and a missing extra ``ModuleNotFoundError``
     naming it. A keyword the leaf does not take raises ``TypeError`` naming this call and the
-    name; for ``retry``, ``concurrency``, ``rate``, ``estimator``, ``overflow`` or ``reask``
-    it adds that they are the ``Dispatcher``'s.
+    name; for ``retry``, ``concurrency``, ``rate``, ``max_input_tokens``, ``estimator``,
+    ``overflow`` or ``reask`` it adds that they are the ``Dispatcher``'s.
     """
     return _load_leaf(name, "leaf", **options)
 

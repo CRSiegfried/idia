@@ -172,7 +172,7 @@ It does the checking, packing and retrying in one place and leaves the answers a
 
 1. You build a `Request` and await `provider.answer(request)`.
 2. idia checks the request against the provider's `Capabilities`. A kind the provider lacks, too many labels on one question or an input too long for one call raises `DoesNotFit`, and no call is made.
-3. A request that fits whole is one call. Otherwise the questions are packed in order into calls as full as the limits allow, and each call repeats the state.
+3. A request that fits whole is one call. Otherwise the questions are packed in order into calls as full as the limits allow, and each call repeats the state. To keep calls smaller than the model takes, pass `max_input_tokens=` to `idia.provider` or a `Dispatcher`: it lowers the model's input-token limit and never raises it.
 4. The calls run at the same time; `ConcurrencyLimit(n)` caps how many are in flight. A retryable error is retried with backoff, up to three attempts by default, and every wait counts against the request's deadline.
 5. Each answer is checked against the rules for its kind. One that fails is a `Fault` under its key, and the other answers in the call are unaffected.
 6. You get a `Response` with the answers under your keys and one outcome per call. If no call answered, `answer` raises `RequestFailed`, which carries the same response.
