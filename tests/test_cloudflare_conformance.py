@@ -10,6 +10,7 @@ import asyncio
 import math
 from collections.abc import Callable, Iterable
 from pathlib import Path
+from typing import Any, Final, cast
 
 import pytest
 
@@ -33,6 +34,7 @@ from idia.conformance import (
 )
 from idia.dispatch import Dispatcher
 from idia.providers.cloudflare import Clairic, Clef
+from tests import _cloudflare_calibration as calibration
 from tests._cloudflare_cases import (
     ACCOUNT,
     CLAIRIC_DIR,
@@ -191,6 +193,89 @@ def test_the_clairic_estimate_covers_a_long_digit_heavy_state() -> None:
     long = State(parts=(TextPart(text=" ".join([part.text] * copies)),))
     estimate = Clairic(account_id=ACCOUNT, api_token=TOKEN).estimator.estimate(long, ())
     assert math.ceil(estimate.tokens * (1 + estimate.margin)) >= copies * recorded
+
+
+_CALIBRATED: Final = ("clef", "clef-flash", calibration.CLAIRIC)
+_MEASURED: Final = {model: calibration.load(model) for model in _CALIBRATED}
+_CLEF_MOST: Final = 65_529
+"""The most input tokens Clef takes, as its refusal of a larger input names it."""
+
+
+def _leaf(model: str) -> Clef | Clairic:
+    if model == calibration.CLAIRIC:
+        return Clairic(account_id=ACCOUNT, api_token=TOKEN)
+    return Clef(model=model, account_id=ACCOUNT, api_token=TOKEN)  # type: ignore[arg-type]
+
+
+def _bodies(model: str) -> list[dict[str, Any]]:
+    return [m for m in _MEASURED[model] if m["family"] != "body-cap"]
+
+
+@pytest.mark.parametrize("model", _CALIBRATED)
+def test_each_calibration_body_is_rebuilt_as_it_was_sent(model: str) -> None:
+    measured = _bodies(model)
+    assert len(measured) >= 12
+    for body in measured:
+        request = calibration.wire_request(body["parameters"])
+        assert calibration.digest(model, request) == body["sha256"], body["parameters"]
+
+
+@pytest.mark.parametrize("model", _CALIBRATED)
+def test_the_estimate_covers_every_count_of_the_calibration_run(model: str) -> None:
+    """Every count the wire reported, Clairic's one prompt, and every count Clef named in
+    refusing a body past its context, is covered by the estimate with its margin: states of
+    prose, digit-heavy ledger lines, CJK, code and records up to past the context, question
+    shapes, instructions of prose and digits, and images."""
+    estimator = _leaf(model).estimator
+    counted = 0
+    for body in _bodies(model):
+        used = calibration.prompt_tokens(body)
+        if used is None:
+            continue
+        request = calibration.wire_request(body["parameters"])
+        estimate = estimator.estimate(request.state, request.questions)
+        assert used <= math.ceil(estimate.tokens * (1 + estimate.margin)), body["parameters"]
+        counted += 1
+    assert counted >= 12
+    kinds = {b["parameters"].get("state", {}).get("kind") for b in _bodies(model)}
+    assert {"prose", "digits", "cjk"} <= kinds
+
+
+def test_clef_refuses_an_input_past_its_context_and_the_estimate_sees_it() -> None:
+    """Clef does not truncate: each body past its context was refused with a 422 of code
+    3030 naming the tokens counted and the most it takes, 65,529, and was estimated past the
+    context, so Fit never sends one. Every body it answered counted no more than that."""
+    estimator = _leaf("clef").estimator
+    refused = [b for b in _bodies("clef") if "refused" in b]
+    assert len(refused) >= 5
+    for body in refused:
+        assert body["refused"]["status"] == 422
+        [error] = body["refused"]["errors"]
+        assert error["code"] == 3030
+        assert f"the maximum is {_CLEF_MOST}" in error["message"]
+        request = calibration.wire_request(body["parameters"])
+        assert estimator.estimate(request.state, request.questions).tokens > 65_536
+    answered = [calibration.prompt_tokens(b) for b in _bodies("clef") if "refused" not in b]
+    assert max(cast(int, used) for used in answered) <= _CLEF_MOST
+
+
+@pytest.mark.parametrize(
+    ("model", "cap"),
+    [("clef", 13 * 1024 * 1024), ("clef-flash", 13 * 1024 * 1024), ("clairic", 16 * 1024 * 1024)],
+)
+def test_the_wire_took_a_body_at_the_documented_cap_and_a_byte_past_it(
+    model: str, cap: int
+) -> None:
+    """Whitespace-padded bodies of one tiny question: each route answered one of its
+    documented size, in MiB, and one a byte larger, so the record's cap is never more than
+    the wire takes."""
+    probes = {
+        m["parameters"]["bytes"]: m["status"] for m in _MEASURED[model] if m["family"] == "body-cap"
+    }
+    assert probes == {cap: 200, cap + 1: 200}
+    declared = _leaf(model).capabilities.max_body_bytes
+    assert isinstance(declared, int)
+    assert declared <= cap + 1
 
 
 @pytest.mark.parametrize("model", ["clef", "clef-flash"])

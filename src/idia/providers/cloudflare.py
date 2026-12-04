@@ -138,43 +138,71 @@ _DISTRIBUTION_KEYS: Final = frozenset(
     {"mean", "median", "p10", "p90", "p_below", "p_above", "quantiles", "steps"}
 )
 
-# The estimators, fitted to the recorded usage. Clef counted a 5,941-character state at
-# about 4 characters a token and the state once however many questions; an image costs
-# (w/32)*(h/32)+3 tokens capped at 1,024, and an ImagePart carries no size, so every image
-# is costed at the cap.
-_CLEF_OVERHEAD: Final = 260
-_CLEF_STATE_CHARS: Final = 4
-_CLEF_QUESTION_CHARS: Final = 4
-_IMAGE_TOKENS: Final = 1_024
+# The estimators, fitted to the counts the wire reported in December 2026 for states of
+# prose, digit-heavy ledger lines, CJK, code and JSON records from a single character to
+# about 85,000 tokens, question shapes, instructions and images (the calibration files beside
+# the cassettes). Clef and Clairic count text alike: every character of the ledger lines, a
+# digit or the space or sign beside one, was a token; CJK cost about 1.04 tokens a character,
+# prose about 4.1 characters a token, code 3.4 and records 2.9. Text is costed by
+# ``_text_tokens``: a token for each ASCII digit and each other ASCII character, not a
+# letter, next to a digit; a token for every 2.5 UTF-8 bytes outside ASCII; one for every 2
+# other ASCII punctuation marks; and one for every 5 of the rest, letters and spaces. Over
+# every count recorded, the count is 0.38 to 1.02 of the estimate, the highest for
+# digit-heavy text and code, and the margin of 10% covers it.
+_TEXT_WORD_CHARS: Final = 5
+_TEXT_PUNCTUATION_CHARS: Final = 2
+_TEXT_OUTSIDE_BYTES: Final = 2.5
+_NEAR_DIGIT: Final = re.compile(r"(?<=[0-9])[\x00-/:-@\[-`{-\x7f]|[\x00-/:-@\[-`{-\x7f](?=[0-9])")
+"""An ASCII character that is neither a letter nor a digit, next to a digit."""
+_PUNCTUATION: Final = re.compile(r"[!-/:-@\[-`{-~]")
 _MARGIN: Final = 0.1
+
+# Clef counted 140 tokens for a one-character state asked one bare ``noul``; each further
+# ``noul`` about 75 tokens beside its instruction, each ``choice`` or ``score`` less, and
+# each label about 13 beside its name and description. It counts the state once however
+# many questions. An image costs 32-pixel patches, at least 64 and at most 1,024, plus 3:
+# 67 tokens for a 64-pixel square, 103 for 320, 883 for 1,280 by 720 and 1,027 for 1,024
+# or 2,048; an image whose size its header does not give is costed at the cap.
+_CLEF_OVERHEAD: Final = 120
+_CLEF_QUESTION_TOKENS: Final[Mapping[str, int]] = {"noul": 80, "choice": 20, "score": 20}
+"""Each question's tokens beside its id, instruction and labels, by kind."""
+_CLEF_LABEL_TOKENS: Final = 15
+_CLEF_PATCH: Final = 32
+_CLEF_MIN_PATCHES: Final = 64
+_CLEF_MAX_PATCHES: Final = 1_024
+_CLEF_IMAGE_MARKERS: Final = 3
+_IMAGE_TOKENS: Final = _CLEF_MAX_PATCHES + _CLEF_IMAGE_MARKERS
+"""A Clef image whose size cannot be read: the cap."""
 
 # Clairic's limit is per prompt, the state and its fields; the wire may send the state
 # again in further prompts, which ``input_tokens`` counts, but each prompt is bounded alone,
-# so the estimate is of one prompt holding the state once and every field asked. Recorded
-# in November 2026: 76 state tokens for 296 characters, 59 for 224 and 41,738 for 167,507
-# (about 4 characters a token), 43 for 79 digit-heavy ones (about 1.8) and 27 for 77
-# holding emoji, so text is costed at a token per ASCII digit and 3 characters a token for
-# the rest; schema tokens of 109 and 110 for one text field, 430 for two, 116 for one
-# number and 219 for a time and a datetime, and 1,160 to 1,340 for one list, 2,528 for
-# two. Each field is costed by its value type, a list at the list cost whatever its items,
-# plus its instruction as text; its name is not costed.
+# so the estimate is of one prompt holding the state once and every field asked: its
+# ``state_tokens``, ``schema_tokens`` and ``image_tokens``. The schema tokens of one text
+# field asking ``?`` were 108, with a 64-character name 117, of two text fields 430; a
+# date 169, a duration 210, a number 116, a time and a datetime 219 together, one list
+# 1,160 to 1,340 and two 2,528. An instruction of 1,000 or 2,000 digits was counted twice
+# and 131 tokens more, one of 500, 4,000 or 12,000 once; one of 200 characters of prose
+# also cost twice its text and more. So each field is costed by its value type, a list at
+# the list cost whatever its items, plus twice its instruction's text; its name is not
+# costed.
 # Clairic codes an image in 32-pixel patches plus 2 markers, scaling one under about
-# 65,000 pixels up to that area, keeping its aspect, and none down, with no cap stated. An
+# 65,000 pixels up to that area, keeping its aspect: 64 image tokens for a 64-pixel square,
+# 72 for 100 by 50, 100 for 320, 300 for 640 by 480 and 768 for 1,024 by 768. It scales a
+# larger one down, 1,521 tokens for a 2,048-pixel square, which the rule over-counts. An
 # image whose size its PNG or JPEG header gives is costed by that rule; any other is
-# costed as a 2,048-pixel square, 4,096 patches and the markers, and a larger one is
-# under-counted, which the wire refuses as past its context.
+# costed as a 2,048-pixel square, 4,096 patches and the markers.
 _CLAIRIC_OVERHEAD: Final = 10
-_CLAIRIC_TEXT_CHARS: Final = 3
+_CLAIRIC_INSTRUCTION_COPIES: Final = 2
 _CLAIRIC_PATCH: Final = 32
 _CLAIRIC_IMAGE_MARKERS: Final = 2
 _CLAIRIC_MIN_IMAGE_AREA: Final = 65_000
 _CLAIRIC_FIELD_TOKENS: Final[Mapping[str, int]] = {
     "text": 220,
     "number": 130,
-    "date": 130,
+    "date": 170,
     "time": 130,
     "datetime": 130,
-    "duration": 130,
+    "duration": 210,
 }
 """The schema tokens of one field that is not a list, by value type."""
 _CLAIRIC_LIST_TOKENS: Final = 1_350
@@ -329,49 +357,96 @@ def _clairic_record() -> Capabilities:
     )
 
 
+def _text_tokens(text: str) -> int:
+    """A text's tokens as Clef and Clairic count them, each share rounded up: one per ASCII
+    digit and per other ASCII character, not a letter, next to a digit; one per 2.5 UTF-8
+    bytes outside ASCII; one per 2 other ASCII punctuation marks; one per 5 of the rest."""
+    ascii_chars = len(text.encode("ascii", "ignore"))
+    outside = len(text.encode("utf-8", "surrogatepass")) - ascii_chars
+    digits = sum(text.count(digit) for digit in "0123456789")
+    near = _NEAR_DIGIT.findall(text)
+    near_marks = sum(not mark.isspace() for mark in near)
+    marks = len(_PUNCTUATION.findall(text)) - near_marks
+    rest = ascii_chars - digits - len(near) - marks
+    return (
+        digits
+        + len(near)
+        + math.ceil(outside / _TEXT_OUTSIDE_BYTES)
+        + math.ceil(marks / _TEXT_PUNCTUATION_CHARS)
+        + math.ceil(rest / _TEXT_WORD_CHARS)
+    )
+
+
+def _as_text(value: JsonValue) -> str:
+    """A text as it is, any other value as its compact JSON, as the leaves send it."""
+    if isinstance(value, str):
+        return value
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=_plain)
+
+
+def _clef_image_tokens(image: ImagePart) -> int:
+    """One image's tokens: where its PNG or JPEG header gives its size, its 32-pixel
+    patches, each side rounded up, at least 64 and at most 1,024, plus 3; else the cap."""
+    size = _image_size(image.data)
+    if size is None or min(size) <= 0:
+        return _IMAGE_TOKENS
+    width, height = size
+    patches = math.ceil(width / _CLEF_PATCH) * math.ceil(height / _CLEF_PATCH)
+    return min(_CLEF_MAX_PATCHES, max(_CLEF_MIN_PATCHES, patches)) + _CLEF_IMAGE_MARKERS
+
+
+def _clef_question_tokens(key: str, question: Question) -> int:
+    """One question's tokens: its kind's, its id as sent, its instruction's text, and per
+    label 15 more than its name's and description's text."""
+    tokens = (
+        _CLEF_QUESTION_TOKENS.get(question.kind, max(_CLEF_QUESTION_TOKENS.values()))
+        + _text_tokens(key)
+        + _text_tokens(_as_text(question.instruction))
+    )
+    for label in question.labels:
+        tokens += _CLEF_LABEL_TOKENS + _text_tokens(label.name)
+        if label.description is not None:
+            tokens += _text_tokens(label.description)
+    return tokens
+
+
 class _ClefEstimator:
-    """Clef's estimate: 260 tokens of overhead, the state's JSON at 4 characters a token,
-    the questions' at 4, and 1,024 tokens per image, the image formula's cap."""
+    """Clef's estimate: 120 tokens of overhead, the state's text and JSON by
+    :func:`_text_tokens`, each question by :func:`_clef_question_tokens` (80 for a
+    ``noul``, 20 for a ``choice`` or ``score``, 15 a label, beside their text), and each
+    image by its size, 1,027 tokens where it cannot be read."""
 
     def __init__(self) -> None:
         self.margin = _MARGIN
 
     def estimate(self, state: State, questions: Sequence[Question]) -> TokenEstimate:
-        wire_state, images = _clef_state(state)
-        tokens = _CLEF_OVERHEAD + math.ceil(
-            len(json.dumps(wire_state, default=_plain)) / _CLEF_STATE_CHARS
+        tokens = _CLEF_OVERHEAD
+        for part in state.parts:
+            if isinstance(part, ImagePart):
+                tokens += _clef_image_tokens(part)
+            elif isinstance(part, TextPart):
+                tokens += _text_tokens(part.text)
+            else:
+                tokens += _text_tokens(_as_text(part.value))
+        ids = _wire_ids(questions, _CLEF_ID, "q")
+        tokens += sum(
+            _clef_question_tokens(key, question)
+            for key, question in zip(ids, questions, strict=True)
         )
-        if questions:
-            tokens += math.ceil(
-                len(json.dumps(_clef_questions(questions), default=_plain)) / _CLEF_QUESTION_CHARS
-            )
-        tokens += len(images) * _IMAGE_TOKENS
         return TokenEstimate(tokens=tokens, margin=self.margin)
-
-
-def _clairic_text_tokens(text: str) -> int:
-    """A text's tokens as Clairic counts them, rounded up: one per ASCII digit and one per
-    3 of the other characters."""
-    digits = sum(character in "0123456789" for character in text)
-    return digits + math.ceil((len(text) - digits) / _CLAIRIC_TEXT_CHARS)
 
 
 def _clairic_field_tokens(question: Question) -> int:
     """One field's schema tokens: a list's whatever its items, else its value type's, a
     question with no value type or one Clairic does not know, which the leaf refuses, at
-    the largest scalar cost; plus its instruction's text, as sent."""
+    the largest scalar cost; plus twice its instruction's text, as sent, since the wire
+    counted some instructions twice."""
     if question.is_list:
         base = _CLAIRIC_LIST_TOKENS
     else:
         fallback = max(_CLAIRIC_FIELD_TOKENS.values())
         base = _CLAIRIC_FIELD_TOKENS.get(question.value_type or "", fallback)
-    instruction = question.instruction
-    text = (
-        instruction
-        if isinstance(instruction, str)
-        else json.dumps(instruction, ensure_ascii=False, default=_plain)
-    )
-    return base + _clairic_text_tokens(text)
+    return base + _CLAIRIC_INSTRUCTION_COPIES * _text_tokens(_as_text(question.instruction))
 
 
 def _clairic_image_tokens(image: ImagePart) -> int:
@@ -389,10 +464,11 @@ def _clairic_image_tokens(image: ImagePart) -> int:
 
 
 class _ClairicEstimator:
-    """Clairic's estimate of one prompt: 10 tokens, the state's text (a token per ASCII
-    digit, 3 other characters a token), each field's schema by its value type (220 for
-    text, 130 for any other scalar, 1,350 for a list) plus its instruction as text, and
-    each image by its size (4,098 tokens where it cannot be read)."""
+    """Clairic's estimate of one prompt: 10 tokens, the state's text by
+    :func:`_text_tokens`, each field's schema by its value type (220 for text, 170 for a
+    date, 210 for a duration, 130 for any other scalar, 1,350 for a list) plus twice its
+    instruction's text, and each image by its size (4,098 tokens where it cannot be
+    read)."""
 
     def __init__(self) -> None:
         self.margin = _MARGIN
@@ -401,7 +477,7 @@ class _ClairicEstimator:
         text = "".join(part.text for part in state.parts if isinstance(part, TextPart))
         tokens = (
             _CLAIRIC_OVERHEAD
-            + _clairic_text_tokens(text)
+            + _text_tokens(text)
             + sum(_clairic_field_tokens(question) for question in questions)
             + sum(
                 _clairic_image_tokens(part) for part in state.parts if isinstance(part, ImagePart)

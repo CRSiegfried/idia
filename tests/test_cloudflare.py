@@ -10,7 +10,6 @@ import asyncio
 import dataclasses
 import datetime
 import json
-import math
 import re
 import sys
 from collections.abc import Callable, Iterator, Mapping
@@ -79,8 +78,10 @@ from idia.providers.cloudflare import (
     _reference_date,
     _Shape,
     _share_client,
+    _text_tokens,  # pyright: ignore[reportPrivateUsage]
 )
 from idia.providers.http import OTHER_LOOP
+from tests import _cloudflare_calibration as calibration
 from tests._cloudflare_cases import (
     ACCOUNT,
     ACCOUNT_ENV,
@@ -1079,50 +1080,60 @@ def test_aclose_closes_only_a_client_the_leaf_created() -> None:
 
 def test_the_estimators() -> None:
     clef = _clef(_Wire()).estimator
+    text = cast(TextPart, TEXT.parts[0]).text
     state_only = clef.estimate(TEXT, ())
-    text = json.dumps(TEXT.parts[0].text)  # type: ignore[union-attr]
-    assert state_only.tokens == 260 + -(-len(text) // 4)
+    assert state_only.tokens == 120 + _text_tokens(text)
     assert state_only.margin == 0.1
-    with_image = clef.estimate(IMAGE_REQUEST.state, IMAGE_REQUEST.questions)
-    assert with_image.tokens > 1_024 + 260
+    with_image = clef.estimate(IMAGE_REQUEST.state, ())
+    # A 320-pixel square: 10 by 10 patches and 3 markers.
+    picture_text = cast(TextPart, IMAGE_REQUEST.state.parts[0]).text
+    assert with_image.tokens == 120 + _text_tokens(picture_text) + 103
     clairic = _clairic(_Wire()).estimator
     estimate = clairic.estimate(IMAGE_REQUEST.state, CLAIRIC_PROVIDER.questions)
-    text = cast(TextPart, IMAGE_REQUEST.state.parts[0]).text  # no digit
     home, refunds = (cast(str, q.instruction) for q in CLAIRIC_PROVIDER.questions)
-    assert not any(c.isdigit() for c in text + home + refunds)
-    instructions = -(-len(home) // 3) + -(-len(refunds) // 3)
+    instructions = 2 * (_text_tokens(home) + _text_tokens(refunds))
     # A 320-pixel square is over 65,000 pixels, so it is not scaled: 10 by 10 patches.
-    assert estimate.tokens == 10 + -(-len(text) // 3) + 220 + 130 + instructions + 102
+    assert estimate.tokens == 10 + _text_tokens(picture_text) + 220 + 130 + instructions + 102
     assert estimate.margin == 0.1
     state_only = clairic.estimate(TEXT, ()).tokens
     by_type = {
         value_type: clairic.estimate(TEXT, (_extraction("f", value_type, instruction="?"),)).tokens
         for value_type in ("text", "number", "date", "time", "datetime", "duration")
     }
-    assert {k: v - state_only - 1 for k, v in by_type.items()} == {  # "?" is one token
+    assert {k: v - state_only - 2 for k, v in by_type.items()} == {  # "?" twice, a token each
         "text": 220,
         "number": 130,
-        "date": 130,
+        "date": 170,
         "time": 130,
         "datetime": 130,
-        "duration": 130,
+        "duration": 210,
     }
     for value_type in ("text", "number", "date"):
         listed = (_extraction("f", value_type, is_list=True, instruction="?"),)
-        assert clairic.estimate(TEXT, listed).tokens - state_only == 1_350 + 1
+        assert clairic.estimate(TEXT, listed).tokens - state_only == 1_350 + 2
 
 
-def test_the_clairic_estimate_counts_a_digit_a_token_and_other_characters_three_a_token() -> None:
+@pytest.mark.parametrize(
+    ("text", "tokens"),
+    [
+        ("", 0),
+        ("2026-10-18", 10),  # eight digits and the two dashes between them
+        ("1 2 3", 5),  # the spaces between digits too
+        ("abcd", 1),  # letters and spaces, 5 a token, rounded up
+        ("the cat sat", 3),
+        ("a, b.", 2),  # two marks away from a digit, a token; three others, a token
+        ("漢字", 3),  # six UTF-8 bytes outside ASCII, 2.5 a token, rounded up
+        ("é🌧️x", 5),  # nine bytes outside ASCII, and a letter
+    ],
+)
+def test_the_text_estimate_counts_digits_and_their_neighbours_a_token(
+    text: str, tokens: int
+) -> None:
+    assert _text_tokens(text) == tokens
     estimator = _clairic(_Wire()).estimator
     empty = estimator.estimate(State(parts=(TextPart(text=""),)), ()).tokens
     assert empty == 10
-
-    def state(text: str) -> int:
-        return estimator.estimate(State(parts=(TextPart(text=text),)), ()).tokens - empty
-
-    assert state("2026-10-18") == 8 + 1  # eight digits, two dashes rounded up
-    assert state("abcd") == 2
-    assert state("é🌧️x") == 2
+    assert estimator.estimate(State(parts=(TextPart(text=text),)), ()).tokens - empty == tokens
 
 
 def test_the_clairic_estimate_is_exactly_additive_in_its_fields() -> None:
@@ -1145,7 +1156,9 @@ def test_the_clairic_estimate_counts_a_long_instruction() -> None:
     estimator = _clairic(_Wire()).estimator
     short = estimator.estimate(TEXT, (_extraction("f", "text", instruction="Who?"),))
     long = estimator.estimate(TEXT, (_extraction("f", "text", instruction="Who? " * 3_000),))
-    assert long.tokens - short.tokens == 5_000 - 2  # 15,000 characters, none a digit
+    # Twice each instruction: "Who?" is 2 tokens; 3,000 times "Who? " is 1,500 for the
+    # marks and 2,400 for the 12,000 letters and spaces.
+    assert long.tokens - short.tokens == 2 * (1_500 + 2_400 - 2)
 
 
 def _png_header(width: int, height: int) -> bytes:
@@ -1176,7 +1189,7 @@ def test_a_near_limit_state_with_several_lists_is_packed_into_requests_that_each
     Fit packs six lists into several wire requests, each fitting Clairic's 65,273 tokens
     with the margin, every key exactly once."""
     leaf = _clairic(_Wire())
-    state = State(parts=(TextPart(text="x" * 165_000),))
+    state = State(parts=(TextPart(text="x" * 275_000),))
     questions = tuple(_extraction(f"list_{n}", "text", is_list=True) for n in range(6))
     request = Request(state=state, questions=questions, deadline=Deadline.after(30.0))
     plan = Dispatcher(leaf).plan(request)
@@ -2033,6 +2046,46 @@ def test_the_refused_past_context_cassette_replays_a_refusal_with_nothing_trunca
     assert "no input was truncated" in error.message
 
 
+def test_clef_refuses_a_state_past_its_context_naming_the_count() -> None:
+    """The calibration's prose state of about 70,000 tokens: Clef refused it with 422 and
+    code 3030, naming the tokens it counted and the most it takes, not truncating it; the
+    estimate puts it past the context with room to spare."""
+    cassette = load_cassette(calibration.cassette_path("clef", "truncation-boundary"))
+    assert cassette.expected is None
+    stored = cassette.response
+    headers = replay_headers(stored["headers"])
+    wire = _Wire(httpx2.Response(stored["status"], headers=headers, json=stored["body"]))
+    leaf = _clef(wire)
+    error = _raises(leaf, cassette.wire_request)
+    [request] = wire.requests
+    assert body_key(parse_body(request.content)) == body_key(cassette.request["body"])
+    assert (error.status_code, error.is_retryable) == (422, False)
+    assert "Request requires 70775 tokens; the maximum is 65529" in error.message
+    estimate = leaf.estimator.estimate(cassette.wire_request.state, cassette.wire_request.questions)
+    assert estimate.tokens > 70_775
+
+
+@pytest.mark.parametrize("model", ["clef", calibration.CLAIRIC])
+def test_four_images_of_the_calibration_are_answered_and_covered(model: str) -> None:
+    """Four images of four sizes, PNG and JPEG, in one call: the body sent is the one
+    stored, the answers are the stored ones, and the estimate covers the count."""
+    cassette = load_cassette(calibration.cassette_path(model, "four-images"))
+    stored = cassette.response
+    headers = replay_headers(stored["headers"])
+    wire = _Wire(httpx2.Response(stored["status"], headers=headers, json=stored["body"]))
+    leaf = _clef(wire) if model == "clef" else _clairic(wire)
+    response = _call(leaf, cassette.wire_request)
+    [request] = wire.requests
+    assert body_key(parse_body(request.content)) == body_key(cassette.request["body"])
+    assert response.answers == cassette.expected
+    images = [p for p in cassette.wire_request.state.parts if isinstance(p, ImagePart)]
+    assert {p.media_type for p in images} == {"image/png", "image/jpeg"}
+    used = calibration.prompt_tokens({"usage": stored["body"]["result"]["usage"]})
+    estimate = leaf.estimator.estimate(cassette.wire_request.state, cassette.wire_request.questions)
+    assert used is not None
+    assert used <= estimate.tokens * (1 + estimate.margin)
+
+
 def test_clairic_passes_are_in_extras_and_extras_empty_when_unreported() -> None:
     answers = {"home_team": {"type": "text", "value": "Riverside Rovers", "p_null": 0.0}}
     usage = {"input_tokens": 250, "output_tokens": 0, "passes": 2}
@@ -2293,10 +2346,11 @@ def test_clef_estimator_counts_the_ids_as_sent() -> None:
     wire = _Wire(_ok(_clef_result({})))
     _call(_clef(wire), WireRequest(state=TEXT, questions=questions))
     body = wire.body()
+    assert list(body["questions"]) == ["q0", "q1"]
     expected = (
-        260
-        + math.ceil(len(json.dumps(body["state"])) / 4)
-        + math.ceil(len(json.dumps(body["questions"])) / 4)
+        120
+        + _text_tokens(body["state"])
+        + sum(80 + _text_tokens(key) + _text_tokens("Did it rain?") for key in body["questions"])
     )
     assert _clef(_Wire()).estimator.estimate(TEXT, questions).tokens == expected
 
