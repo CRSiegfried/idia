@@ -3,7 +3,10 @@
 A leaf's tests subclass :class:`HttpLeafHarness` and fill its hooks; the base turns each
 exchange the suite names into a response from an ``httpx2.MockTransport``, read from the
 leaf's cassettes. A cassette is one JSON file per case, at
-``tests/cassettes/<leaf>/<model>/<features>/<name>.json``::
+``tests/cassettes/<leaf>/<model>/<features>/<name>.json``. A leaf may keep a fixture that
+is not a cassette at ``<leaf>/<model>/<name>.json``, never at the features level: it
+carries no ``format``, is never replayed, and the secret-shape scans still cover it. A
+cassette is::
 
     {"format": 3, "leaf": ..., "model": ..., "features": [...],
      "request": {"method", "url", "headers", "body"},

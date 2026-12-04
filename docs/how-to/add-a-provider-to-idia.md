@@ -300,6 +300,13 @@ the cassettes it leaves behind:
 IDIA_LIVE=1 uv run pytest -m live -s
 ```
 
+A leaf's estimator is fitted to the counts its wire reports, and a live run is where they
+come from. Measure bodies that each vary one thing, the kind and size of the state, each
+question shape at one copy and at many, the instruction, so that each figure is read
+separately; then set each figure so the estimate covers every count before its margin.
+Keep the bodies small to store: System One's run, `scripts/calibrate_system_one.py`, keeps
+each body's parameters and its count, and the tests rebuild the body from them.
+
 A test that loads a model in your process carries the `local_model` marker and runs only
 with `IDIA_LOCAL_MODEL=1`, with the runtime installed and the weights already cached. That
 switch also sets `HF_HUB_OFFLINE=1` before any test module is imported, so the run reads

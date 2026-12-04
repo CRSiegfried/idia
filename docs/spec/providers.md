@@ -107,12 +107,20 @@ Each answer is mapped to its kind's shape, then `validate_answers` runs over the
 | `carries_noul_descriptions`, `carries_structured_instructions` | true |
 | `returns_refusal`, `recounts_state_per_question`, `truncates_silently` | false |
 
-**The estimator**, `SystemOneEstimator(*, image_tokens=320, margin=0.1)`: 260 tokens of overhead, plus the state's JSON at 6 characters a token, plus the questions' JSON at 4, plus `image_tokens` per image.
-On the recorded requests the wire counted between 3% fewer and 8% more input tokens for text, and about 300 for a 320 by 320 image, the only size whose cost was measured; the probes of the minimum side, at 280 by 280 and 280 by 320, used 498 and 538 input tokens in all, within the estimate and its margin.
+**The estimator**, `SystemOneEstimator(*, image_tokens=320, margin=0.1)`, counts what the leaf sends: 260 tokens of overhead; the state's JSON as sent, and each question's key, its instruction (a structured one as its JSON) and its criteria, as text, an ASCII letter or space at 5.5 to a token, every other ASCII character, a digit, a mark or a quote, at 1.05 tokens, and text outside ASCII at 2.75 UTF-8 bytes to a token; 8 tokens a question; 7 for each criterion sent, a `choice` label by its name, a `score` level by its description or else its name, a described side of a `noul`; 6 more for a `choice` label sent with its description; and `image_tokens` per image.
+The state is counted once, whatever the number of questions, as the wire counts it, and each question adds its own cost, so each half of a request split in two estimates no more than the whole.
+The figures were fitted on `jev-1.14.0` to 77 answered counts of input tokens, from 268 to 65,744: 64 bodies of 268 to 35,930 tokens, varying the state, the questions and the instructions, and the probes of the two limits below.
+The bodies held English speech, accented Latin text, Chinese and Japanese with emoji, and nested JSON records, from 1,000 characters to about 30,000 tokens; `noul`, `choice` and `score` questions, with 2 to 128 labels, undescribed or described in 10 to 400 characters, one at a time and 20 at once; and string and structured instructions.
+Every count fell at or under the estimate before its margin, and at least 0.85 of it.
+`box` questions were not measured, nor any image larger than 320 by 320.
+`scripts/calibrate_system_one.py` repeats the measurement for a model and prints the figures it fits.
+The image figure was measured at one size: a 320 by 320 PNG cost about 300 tokens; the probes of the minimum side, at 280 by 280 and 280 by 320, used 498 and 538 input tokens in all, within the estimate and its margin.
 
 **What the wire does past a limit.** Eleven score levels are refused with 422 and a `detail` list naming the field; a request over the token limit with 400 and `{"detail": {"error_type": "max_tokens_exceeded"}}`.
+The same body refuses a single question over its own limit, the state and that question, though the request is far under its limit; it names neither the question nor a count.
+On `jev-1.14.0` a question was answered at 33,012 input tokens and refused at about 33,030, and a request of 20 questions answered at 65,744 and refused at about 65,830: about 32,768 and 65,536 tokens beyond the 260 of overhead, so the record's 32,000 and 64,000, checked against the estimate with its margin, stay under both.
 Neither is retried.
-System One's `map_status` marks a 400 whose body's `detail.error_type` is exactly `max_tokens_exceeded` too large, so Dispatch sends a refused wire request of more than one question again as [two halves](dispatch.md#a-wire-request-refused-as-too-large); every other status takes the table as it stands, a 413 marked too large among it.
+System One's `map_status` marks a 400 whose body's `detail.error_type` is exactly `max_tokens_exceeded` too large, so Dispatch sends a refused wire request of more than one question again as [two halves](dispatch.md#a-wire-request-refused-as-too-large); a wire request of one question refused so is not split, and a half holding a question over its own limit is refused again; every other status takes the table as it stands, a 413 marked too large among it.
 Every 429 takes the table's default and is retryable, a quota exhausted included, since no recorded response shows how the wire marks one; the retries end at the deadline.
 
 ## OpenAI

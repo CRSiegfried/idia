@@ -9,8 +9,10 @@ import asyncio
 import base64
 import dataclasses
 import json
+import math
 import subprocess
 import sys
+import warnings
 import zlib
 from collections.abc import Callable, Mapping
 from types import MappingProxyType
@@ -34,6 +36,7 @@ from idia import (
     ImagePart,
     JsonPart,
     JsonValue,
+    Kind,
     Label,
     LabelAnswer,
     Leaf,
@@ -58,6 +61,7 @@ from idia.providers.system_one import (
     SystemOne,
     SystemOneEstimator,
 )
+from tests import _system_one_calibration as calibration
 from tests._http import FILTERED, body_key, load_cassette, replay_headers
 from tests._system_one_cases import (
     BOX_PROOF,
@@ -763,29 +767,55 @@ def test_every_429_is_retryable_until_a_quota_body_is_known() -> None:
 # ----------------------------------------------------------------------------------------
 
 
-def test_the_estimate_for_text_and_questions() -> None:
-    state = State(parts=(TextPart(text="x" * 58),))  # 60 characters of JSON: 10 tokens
-    question = Question(key="k", kind="noul", instruction="y" * 17)
-    # {"k": {"type": "noul", "instructions": "yyy..."}} is 60 characters: 15 tokens
-    estimate = SystemOneEstimator().estimate(state, [question])
-    assert (estimate.tokens, estimate.margin) == (260 + 10 + 15, 0.1)
+def _estimate(*parts: Part, questions: tuple[Question, ...] = ()) -> int:
+    return SystemOneEstimator().estimate(State(parts=parts), questions).tokens
 
 
-def test_the_state_alone_costs_the_overhead_and_its_characters() -> None:
+def test_text_is_counted_by_its_kinds_of_character() -> None:
+    # Each text is sent as a JSON string: its two quotes cost 2.1 tokens.
+    assert _estimate(TextPart(text="ab cd" * 11)) == 260 + 13  # 55 letters and spaces: 10
+    assert _estimate(TextPart(text="12345")) == 260 + 8  # 7 other characters: 7.35
+    assert _estimate(TextPart(text="é" * 11)) == 260 + 11  # 22 bytes: 8
+    assert _estimate(TextPart(text="界" * 11)) == 260 + 15  # 33 bytes: 12
+
+
+def test_the_state_alone_costs_the_overhead_and_its_text() -> None:
     estimate = SystemOne(api_key="k").estimator.estimate(State(parts=(TextPart(text="abcd"),)), [])
-    assert estimate.tokens == 260 + 1
+    assert (estimate.tokens, estimate.margin) == (260 + 3, 0.1)  # 4/5.5 + 2.1, rounded up
+
+
+_ELEVEN: Final = TextPart(text="abcdefghijk")  # 2 tokens, and 2.1 for its quotes
+
+
+def test_each_question_costs_its_text_and_its_criteria() -> None:
+    def ask(kind: Kind, *labels: Label, instruction: JsonValue = "?") -> int:
+        question = Question(key="k", kind=kind, instruction=instruction, labels=labels)
+        return _estimate(_ELEVEN, questions=(question,))
+
+    described = Label(name="a", description="abcdefghijk")
+    # 4.1 for the state, 8 for the question, 0.18 for its key, 1.05 for "?"
+    assert ask("noul") == 260 + 14
+    # and 7 for each label sent, with its name; 6 more and its text for a description
+    assert ask("choice", Label(name="a"), Label(name="b")) == 260 + 28
+    assert ask("choice", described, Label(name="b")) == 260 + 36
+    # a level is sent as its description, or its name when it has none
+    assert ask("score", described, Label(name="b")) == 260 + 30
+    # a noul's described side costs 7 and its description; an undescribed side nothing
+    assert ask("noul", Label(name="yes", description="abcdefghijk"), Label(name="no")) == 283
+    # a structured instruction is counted as its JSON: {"a":1}, 6.48
+    assert ask("noul", instruction={"a": 1}) == 260 + 19
 
 
 def test_each_image_costs_its_figure() -> None:
     state = State(parts=(TextPart(text="abcd"), ImagePart(data=png())))
     estimate = SystemOneEstimator(image_tokens=700, margin=0.2).estimate(state, [])
-    # ["abcd", "<image-0>"] is 21 characters: 4 tokens
-    assert (estimate.tokens, estimate.margin) == (260 + 4 + 700, 0.2)
+    # ["abcd","<image-0>"]: 9 letters, 1.64, and 11 other characters, 11.55
+    assert (estimate.tokens, estimate.margin) == (260 + 14 + 700, 0.2)
 
 
-def test_a_json_state_is_measured_as_json() -> None:
-    state = State(parts=(JsonPart(value={"a": 1}),))
-    assert SystemOneEstimator().estimate(state, []).tokens == 260 + 2
+def test_a_json_state_is_measured_as_its_json_as_sent() -> None:
+    # {"a":1}: a letter, 0.18, and 6 other characters, 6.3
+    assert _estimate(JsonPart(value={"a": 1})) == 260 + 7
 
 
 def test_a_read_only_mapping_in_the_state_is_sent_as_an_object() -> None:
@@ -793,7 +823,7 @@ def test_a_read_only_mapping_in_the_state_is_sent_as_an_object() -> None:
     wire = _answering({})
     _call(wire.leaf(), _one(_NOUL, state))
     assert wire.body_sent["state"] == {"a": 1}
-    assert SystemOneEstimator().estimate(state, []).tokens == 260 + 2
+    assert SystemOneEstimator().estimate(state, []).tokens == 260 + 7
 
 
 def test_a_non_json_value_in_the_state_raises() -> None:
@@ -943,6 +973,115 @@ def test_the_estimate_covers_the_recorded_usage() -> None:
             )
             used = cassette["response"]["body"]["usage"]["input_tokens"]
             assert used <= estimate.tokens * (1 + estimate.margin), (configuration, name)
+
+
+# ----------------------------------------------------------------------------------------
+# The estimator, against the calibration run
+# ----------------------------------------------------------------------------------------
+
+_CALIBRATED: Final = "jev-1.14.0"
+_MEASURED: Final = calibration.load(_CALIBRATED)
+_TOO_LARGE: Final = {"status": 400, "body": {"detail": {"error_type": "max_tokens_exceeded"}}}
+
+
+def test_each_calibration_body_is_rebuilt_as_it_was_sent() -> None:
+    assert len(_MEASURED) >= 80
+    for measured in _MEASURED:
+        request = calibration.wire_request(measured["parameters"])
+        assert calibration.digest(_CALIBRATED, request) == measured["sha256"], measured
+
+
+@pytest.mark.filterwarnings("default::UserWarning")
+def test_the_estimate_covers_every_count_of_the_calibration_run() -> None:
+    estimator = SystemOneEstimator()
+    for measured in _MEASURED:
+        used = measured["input_tokens"]
+        if used is None:
+            continue
+        request = calibration.wire_request(measured["parameters"])
+        estimate = estimator.estimate(request.state, request.questions)
+        assert used <= estimate.tokens * (1 + estimate.margin), measured["parameters"]
+        if used < 0.67 * estimate.tokens:
+            warnings.warn(
+                f"{estimate.tokens} tokens estimated, {used} counted: {measured['parameters']}",
+                stacklevel=1,
+            )
+
+
+def test_each_half_of_a_request_estimates_no_more_than_the_whole() -> None:
+    """The state is counted once and each question adds its own cost, so the first half of
+    a request's questions, and the rest, each estimate no more than the whole: over every
+    stored calibration body of several questions, and a request of mixed kinds."""
+    estimator = SystemOneEstimator()
+    requests = [
+        calibration.wire_request(measured["parameters"])
+        for measured in _MEASURED
+        if int(measured["parameters"].get("questions", {}).get("count", 1)) > 1
+    ]
+    requests.append(WireRequest(state=TEXT, questions=(_NOUL, _CHOICE, _SCORE)))
+    assert len(requests) >= 10
+    for request in requests:
+        questions = request.questions
+        whole = estimator.estimate(request.state, questions).tokens
+        middle = math.ceil(len(questions) / 2)
+        for half in (questions[:middle], questions[middle:]):
+            assert estimator.estimate(request.state, half).tokens <= whole, len(questions)
+
+
+def _refused_as_too_large(family: str) -> list[Request]:
+    """Each body of ``family`` the wire refused as too large, as a request."""
+    requests: list[Request] = []
+    for measured in _MEASURED:
+        if measured["family"] == family and measured["input_tokens"] is None:
+            assert measured["refused"] == _TOO_LARGE
+            asked = calibration.wire_request(measured["parameters"])
+            deadline = Deadline.after(5)
+            requests.append(
+                Request(state=asked.state, questions=asked.questions, deadline=deadline)
+            )
+    assert requests
+    return requests
+
+
+def test_preflight_refuses_each_question_the_wire_refused_as_too_large() -> None:
+    leaf = SystemOne(api_key="k", model=_CALIBRATED)
+    for request in _refused_as_too_large("question-limit"):
+        with pytest.raises(DoesNotFit) as raised:
+            _preflight(request, leaf.capabilities, leaf.estimator, Fail())
+        assert raised.value.check == "max_question_tokens"
+
+
+def test_preflight_splits_each_request_the_wire_refused_as_too_large() -> None:
+    leaf = SystemOne(api_key="k", model=_CALIBRATED)
+    for request in _refused_as_too_large("request-limit"):
+        plan = _preflight(request, leaf.capabilities, leaf.estimator, Fail())
+        assert len(plan.wire_requests) > 1
+
+
+@pytest.mark.parametrize("name", ["minimal", "structured-instruction"])
+def test_each_calibration_cassette_is_the_body_sent_and_its_count_estimated(name: str) -> None:
+    cassette = load_cassette(calibration.cassette_path(_CALIBRATED, name))
+    response = cassette.response
+    wire = Wire(response["body"], status=response["status"], headers=response["headers"])
+    leaf = wire.leaf(model=_CALIBRATED)
+    answered = _call(leaf, cassette.wire_request)
+    assert body_key(wire.body_sent) == body_key(cassette.request["body"])
+    estimate = leaf.estimator.estimate(cassette.wire_request.state, cassette.wire_request.questions)
+    assert answered.usage is not None
+    assert answered.usage.input_tokens is not None
+    assert answered.usage.input_tokens <= estimate.tokens
+
+
+def test_a_question_over_its_own_limit_is_refused_by_the_wire_as_too_large() -> None:
+    cassette = load_cassette(calibration.cassette_path(_CALIBRATED, "question-refused"))
+    request = cassette.wire_request
+    assert len(request.questions) == 1
+    response = cassette.response
+    wire = Wire(response["body"], status=response["status"], headers=response["headers"])
+    error = _raised(wire.leaf(model=_CALIBRATED), request)
+    assert (error.status_code, error.is_retryable, error.too_large) == (400, False, True)
+    assert "max_tokens_exceeded" in error.message
+    assert body_key(wire.body_sent) == body_key(cassette.request["body"])
 
 
 @pytest.mark.parametrize("configuration", CONFIGURATIONS, ids=lambda c: c.model)
