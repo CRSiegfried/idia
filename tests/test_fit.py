@@ -849,13 +849,15 @@ def test_a_wire_requests_halves_are_its_first_ceil_half_then_the_rest_as_planned
     questions = (noul("a"), noul("b"), noul("c"), noul("d"), noul("e"))
     wire_request = WireRequest(state=state, questions=questions, options={"z": 1, "a": 2})
     (first, _), (second, _) = _halves(wire_request, record)
-    assert first.questions == questions[:3]
-    assert second.questions == questions[3:]
+    assert all(a is b for a, b in zip(first.questions, questions[:3], strict=True))
+    assert all(a is b for a, b in zip(second.questions, questions[3:], strict=True))
     for half in (first, second):
         assert half.state is state
         assert list(half.options.items()) == [("z", 1), ("a", 2)]
     (one, _), (other, _) = _halves(WireRequest(state=state, questions=questions[:2]), record)
-    assert (one.questions, other.questions) == (questions[:1], questions[1:2])
+    assert len(one.questions) == len(other.questions) == 1
+    assert one.questions[0] is questions[0]
+    assert other.questions[0] is questions[1]
 
 
 def test_each_half_carries_its_own_unchecked_limit_warnings() -> None:

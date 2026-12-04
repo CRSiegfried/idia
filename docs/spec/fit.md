@@ -108,7 +108,7 @@ When the wire refuses a planned wire request of more than one question as too la
 For n questions the first half holds the first ceil(n/2) in plan order and the second the rest, so five questions halve into three and two.
 Each half carries the state and options exactly as planned and its own `unchecked-limit` warnings, worked out for its questions as for a plan's wire request.
 Nothing is checked, estimated or packed again: a half is part of a wire request that passed preflight, so it meets every check that counts questions, options or bytes, and fits every token limit as long as the estimator does not grow as questions are removed.
-A half is never halved again.
+Dispatch never asks for a half's halves.
 
 ## Composites
 

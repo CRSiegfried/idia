@@ -84,6 +84,13 @@ _QUOTA_CODES: Final = frozenset({3036, 4006})
 the errors page names 3036 for the daily neuron allowance, and the wire answered 4006 when
 the free allocation ran out."""
 
+_PAST_CONTEXT: Final = (3030, "exceeds the trained context")
+"""The error code and the words in its message with which Clairic refuses an input past its
+trained context, as recorded (``past-context/refused.json``: a 422 whose one error is code
+3030, ``AR input exceeds the trained context; no input was truncated``). Code 3030 alone also
+marks a body that fails validation, a field name or a question count among them; only the two
+together mark a refusal for size."""
+
 _CLEF_MODELS: Final[Mapping[str, int]] = {"clef": 65_536, "clef-flash": 24_000}
 """Each Clef model and its hosted context in tokens; clef-flash's was cut on 2026-10-09."""
 _CATALOG: Final = "@cf/cloudflare/"
@@ -380,7 +387,9 @@ class _CloudflareLeaf(HttpLeaf):
     def map_status(self, response: httpx2.Response) -> ProviderError:
         """The status table, with every envelope error's code and message, in order, in the
         message, whole; codes 3036 and 4006, the daily quota spent, in any error are not
-        retryable on any status."""
+        retryable on any status. A 413 is marked too large by the table; so is an error
+        whose code is 3030 and whose message says the input exceeds the trained context,
+        Clairic's refusal of an input past its context, never retryable."""
         base = super().map_status(response)
         errors = _envelope_errors(response.content)
         if not errors:
@@ -393,13 +402,18 @@ class _CloudflareLeaf(HttpLeaf):
             *self._credentials,
         )
         quota = any(code in _QUOTA_CODES for code, _ in errors)
+        code_past, words_past = _PAST_CONTEXT
+        past_context = any(
+            code == code_past and message is not None and words_past in message
+            for code, message in errors
+        )
         return ProviderError(
             f"HTTP {response.status_code}: {detail}",
-            is_retryable=base.is_retryable and not quota,
+            is_retryable=base.is_retryable and not quota and not past_context,
             retry_after=base.retry_after,
             status_code=base.status_code,
             request_id=base.request_id,
-            too_large=base.too_large,
+            too_large=base.too_large or past_context,
         )
 
     async def _exchange(

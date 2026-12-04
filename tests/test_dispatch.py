@@ -1055,6 +1055,36 @@ def test_the_halves_follow_the_plans_outcomes_by_plan_index() -> None:
     assert set(response.answers) == set("abcd")
 
 
+def test_the_halves_follow_plan_index_order_whatever_order_the_refusals_arrive_in() -> None:
+    # Plan index 1 (c and d) is refused before plan index 0 (a and b); the halves still
+    # come out in plan-index order.
+    second_refused = asyncio.Event()
+
+    async def script(wire_request: WireRequest, deadline: Deadline) -> Item:
+        keys = [q.key for q in wire_request.questions]
+        if keys == ["a", "b"]:
+            await second_refused.wait()
+            return _too_large()
+        if keys == ["c", "d"]:
+            second_refused.set()
+            return _too_large()
+        return {key: NoulAnswer(probability=0.7) for key in keys}
+
+    leaf = _leaf(script, max_questions=2)
+    response = _answer(Dispatcher(leaf), request(*(noul(k) for k in "abcd"), seconds=2.0))
+    called = [tuple(q.key for q in call.wire_request.questions) for call in leaf.calls]
+    assert called.index(("c",)) < called.index(("a",))
+    assert [o.keys for o in response.outcomes] == [
+        ("a", "b"),
+        ("c", "d"),
+        ("a",),
+        ("b",),
+        ("c",),
+        ("d",),
+    ]
+    assert set(response.answers) == set("abcd")
+
+
 def test_a_concurrency_limit_of_one_does_not_deadlock_a_split() -> None:
     leaf = _leaf(_refusing(1))
     dispatcher = Dispatcher(leaf, concurrency=ConcurrencyLimit(1))
@@ -1134,7 +1164,8 @@ def test_the_halves_carry_their_own_unchecked_limit_warnings() -> None:
 
 def test_a_half_never_sent_once_the_deadline_has_passed_ends_with_deadline_exceeded() -> None:
     def script(wire_request: WireRequest, deadline: Deadline) -> Item:
-        # The refusal arrives only once the deadline has passed.
+        # The refusal arrives only once the deadline has passed. The synchronous sleep
+        # blocks the event loop on purpose, so nothing else runs while the deadline passes.
         time.sleep(max(deadline.remaining(), 0.0) + 0.02)
         return _too_large()
 

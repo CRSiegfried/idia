@@ -41,6 +41,7 @@ from tests._cloudflare_cases import (
     CLAIRIC_PROVIDER,
     FAILURE,
     FIELD_NAME_PROBE,
+    PAST_CONTEXT_REFUSED,
     REQUEST_ID_HEADER,
     TOKEN,
     clairic_record,
@@ -151,6 +152,9 @@ class ClairicHarness(_CloudflareHarness):
     failure_cassette = FIELD_NAME_PROBE
     """A refusal recorded in the cassette directory; the wire's refusal of a state past its
     context is kept apart, under ``past-context/``, since Fit refuses its request."""
+    too_large_cassette = PAST_CONTEXT_REFUSED
+    """The wire's refusal of a state past Clairic's context, served for ``TooLarge``
+    whatever body the leaf sends: its mapping reads the status and errors alone."""
 
     @property
     def capabilities(self) -> Capabilities:

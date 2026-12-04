@@ -237,11 +237,12 @@ def _halves(  # pyright: ignore[reportUnusedFunction]
         )
     cut = math.ceil(len(questions) / 2)
     state = wire_request.state
+    unread = _unreadable_sizes(capabilities, state)
 
     def half(chunk: tuple[Question, ...]) -> tuple[WireRequest, tuple[Notice, ...]]:
         return (
             WireRequest(state=state, questions=chunk, options=wire_request.options),
-            _unchecked(capabilities, state, chunk),
+            _unchecked(capabilities, state, chunk, unread),
         )
 
     return half(questions[:cut]), half(questions[cut:])

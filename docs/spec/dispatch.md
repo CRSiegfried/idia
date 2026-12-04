@@ -63,7 +63,7 @@ Each half is a wire request of its own through the same loop: its own retries un
 A half is never split again, whatever its size, and neither is a one-question wire request or a re-ask: each refused as too large simply fails.
 There is no switch to turn the split off.
 
-The refused wire request keeps its own failed outcome, its one attempt listed, with a `split-too-large` warning whose field is `None` and whose message gives each half's question count.
+The refused wire request keeps its own failed outcome, its attempts listed, the last the refusal (a retryable failure before the refusal stays listed, and the split still happens), with a `split-too-large` warning whose field is `None` and whose message gives each half's question count.
 The halves' outcomes follow every outcome of the plan, ordered by the plan index of the wire request they halve, the first half before the second, and any re-ask's outcomes follow theirs.
 So a request sent as one wire request reads its call from `outcomes[0]`, except when it was split: then `outcomes[0]` is the refused call and the halves are `outcomes[1]` and `outcomes[2]`.
 An answering half's answers fill `answers` for its keys, though the outcome that first carried them failed; a failed half's keys stay absent.

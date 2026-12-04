@@ -272,6 +272,20 @@ def test_a_too_large_mark_that_is_not_a_bool_is_refused(tmp_path: Path, held: ob
         Recorded(_scripted(), log, "none")
 
 
+def test_a_logged_error_both_too_large_and_retryable_is_refused(tmp_path: Path) -> None:
+    log = tmp_path / "log.json"
+    refusal = ProviderError("HTTP 413", status_code=413, too_large=True)
+    with pytest.raises(ProviderError):
+        _call(Recorded(_scripted(refusal), log, "once"), _wire("a"))
+    document = _read(log)
+    [call] = cast(dict[str, dict[str, Any]], document["calls"]).values()
+    call["entries"][0]["error"]["is_retryable"] = True
+    log.write_text(json.dumps(document))
+    with pytest.raises(ValueError, match="too_large") as refused:
+        Recorded(_scripted(), log, "none")
+    assert "is_retryable" in str(refused.value)
+
+
 def _request() -> idia.Request:
     return idia.Request(state=text_state(), questions=(noul("a"),), deadline=Deadline.after(30.0))
 

@@ -523,9 +523,78 @@ def test_l34_and_p24_notes_and_not_applicable_reasons() -> None:
 
 def test_p24_is_not_applicable_when_the_first_wire_request_has_one_question() -> None:
     record = replace(CAPABILITIES, kinds=frozenset({"noul"}))
-    verdict = _verdicts(provider_checks(lambda: ScriptedProviders("leaf", [record], record)))["P24"]
+    verdicts = _verdicts(provider_checks(lambda: ScriptedProviders("leaf", [record], record)))
+    verdict = verdicts["P24"]
     assert verdict.result == "not_applicable"
     assert "carries one question" in (verdict.reason or "")
+    assert (verdicts["P19"].result, verdicts["P19"].reason) == (
+        "pass",
+        "a size refusal and its halves was not recorded: the refused wire request carries "
+        "one question, so it has no halves",
+    )
+
+
+@pytest.mark.parametrize("cap", [2, 3, 4])
+def test_p24_passes_a_plan_of_several_wire_requests(cap: int) -> None:
+    """Under a question cap the first member's plan holds more than one wire request; the
+    refused one's halves follow every planned outcome."""
+    record = replace(CAPABILITIES, max_questions=cap)
+    verdicts = _verdicts(provider_checks(lambda: ScriptedProviders("leaf", [record], record)))
+    assert verdicts["P24"] == Verdict("P24", "pass", None)
+    assert verdicts["P19"].result == "pass"
+
+
+class RefusingTheSecondPlanned(ScriptedProviders):
+    """Moves the first member's second ``TooLarge()`` up to its second call, as a harness
+    whose calls interleave otherwise might: the second refusal falls on a planned wire
+    request, not a half."""
+
+    def make(
+        self,
+        exchanges: Sequence[Sequence[Exchange]],
+        *,
+        overrides: Mapping[str, object] | None = None,
+    ) -> Provider:
+        first = list(exchanges[0])
+        refusals = [i for i, play in enumerate(first) if isinstance(play, TooLarge)]
+        if len(refusals) == 2:
+            first.insert(1, first.pop(refusals[1]))
+        return super().make([first, *exchanges[1:]], overrides=overrides)
+
+
+@pytest.mark.parametrize("cap", [2, 4])
+def test_p24_notes_a_second_refusal_that_falls_on_a_planned_wire_request(cap: int) -> None:
+    """Under a cap of two the second planned wire request is split too; under four it
+    carries one question and is not."""
+    record = replace(CAPABILITIES, max_questions=cap)
+    verdict = _verdicts(
+        provider_checks(lambda: RefusingTheSecondPlanned("leaf", [record], record))
+    )["P24"]
+    assert verdict == Verdict(
+        "P24",
+        "pass",
+        "the second size refusal fell on a planned wire request, not a half, so a half "
+        "refused again was not driven",
+    )
+
+
+@pytest.mark.parametrize("shape", ["router", "fallback"])
+def test_p24_passes_a_composite_whose_first_member_plans_several_wire_requests(
+    shape: Literal["router", "fallback"],
+) -> None:
+    """The first member, capped at two questions, plans noul and choice, then score; a
+    router's second member answers the extraction after it."""
+    kinds = frozenset[Kind]({"noul", "choice", "score", "extraction"})
+    record = replace(CAPABILITIES, kinds=kinds, max_questions=2)
+    expected = replace(record, opt_in_features=frozenset(), composite=True)
+    routes: dict[Kind, int] = {"noul": 0, "choice": 0, "score": 0, "extraction": 1}
+
+    def make() -> ScriptedProviders:
+        if shape == "router":
+            return ScriptedProviders(shape, [record, record], expected, routes=routes)
+        return ScriptedProviders(shape, [record, record], expected)
+
+    assert _verdicts(provider_checks(make))["P24"] == Verdict("P24", "pass", None)
 
 
 def test_p24_fails_a_provider_whose_leaf_does_not_mark_the_refusal() -> None:

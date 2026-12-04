@@ -679,6 +679,7 @@ def test_256_values_are_refused_by_the_wire_and_by_preflight_first() -> None:
     assert not error.is_retryable
     assert error.request_id
     assert "array_above_max_length" in error.message
+    assert not error.too_large
     request = Request(
         state=wire_request.state, questions=wire_request.questions, deadline=Deadline.after(5)
     )

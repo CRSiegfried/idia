@@ -712,6 +712,14 @@ async def _p19(harness: ProviderHarness) -> str | None:
                     f"recording {label} retried nothing: {recorded!r}",
                 )
             if label == "a size refusal and its halves":
+                held = recorded.response if isinstance(recorded, RequestFailed) else recorded
+                assert isinstance(held, Response)
+                refused = [o for o in held.outcomes if o.error is not None and o.error.too_large]
+                if refused and all(len(o.keys) < 2 for o in refused):
+                    skipped[label] = (
+                        "the refused wire request carries one question, so it has no halves"
+                    )
+                    continue
                 expect(
                     isinstance(recorded, Response) and any(_split(o) for o in recorded.outcomes),
                     f"recording {label} split nothing: {recorded!r}",
@@ -920,6 +928,46 @@ def _keys(wire_request: WireRequest) -> tuple[str, ...]:
     return tuple(question.key for question in wire_request.questions)
 
 
+def _halved(keys: tuple[str, ...]) -> list[tuple[str, ...]]:
+    """The keys of a wire request's two halves: the first ceil(n/2), then the rest."""
+    cut = -(-len(keys) // 2)
+    return [keys[:cut], keys[cut:]]
+
+
+def _first_members(
+    harness: ProviderHarness, response: Response
+) -> tuple[list[WireRequest], tuple[Outcome, ...]]:
+    """The first member's calls and its outcomes: a router concatenates its members'
+    outcomes in member order, so the first member's are the first, one per call."""
+    calls = [wire_request for wire_request, _ in harness.member_calls()[0]]
+    return calls, response.outcomes[: len(calls)]
+
+
+def _split_as_planned(
+    calls: list[WireRequest],
+    mine: tuple[Outcome, ...],
+    halves: Callable[[tuple[Outcome, ...]], list[tuple[str, ...]]],
+    splits: int,
+) -> tuple[Outcome, ...]:
+    """Check that the last ``2 * splits`` of the first member's outcomes carry the
+    ``halves`` of its planned ones, in order, and that it sent each planned wire request
+    and each half once; return the planned outcomes."""
+    planned = mine[: max(len(mine) - 2 * splits, 0)]
+    wanted = halves(planned)
+    carried = [tuple(outcome.keys) for outcome in mine[len(planned) :]]
+    expect(
+        carried == wanted,
+        f"the first member's last outcomes carry {carried}, not the halves {wanted} in plan order",
+    )
+    sent = [_keys(wire_request) for wire_request in calls]
+    expected = [*(tuple(outcome.keys) for outcome in planned), *wanted]
+    expect(
+        sorted(sent) == sorted(expected),
+        f"the first member sent {sent}, not each planned wire request and each half {wanted} once",
+    )
+    return planned
+
+
 async def _p24(harness: ProviderHarness) -> str | None:
     request = harness.request()
     try:
@@ -931,37 +979,31 @@ async def _p24(harness: ProviderHarness) -> str | None:
     result = await _outcome(provider.answer(request))
     calls = [wire_request for wire_request, _ in harness.member_calls()[0]]
     expect(bool(calls), "the first member was not called")
+    # Under concurrency the first call need not be the first planned wire request.
     parent = calls[0]
     keys = _keys(parent)
     if len(keys) < 2:
         raise CheckNotApplicable(
             "the first member's wire request carries one question, so it has no halves"
         )
-    cut = -(-len(keys) // 2)
-    halves = [keys[:cut], keys[cut:]]
+    halves = _halved(keys)
     expect(
         isinstance(result, Response),
         f"a refusal whose halves answered ended in {result!r}, not a Response",
     )
     assert isinstance(result, Response)
-    sent = [_keys(wire_request) for wire_request in calls]
-    expect(
-        sorted(sent) == sorted([keys, *halves]),
-        f"a refusal of {list(keys)} was followed by calls carrying {sent[1:]}, not its halves "
-        f"{halves} once each",
-    )
-    for wire_request in calls[1:]:
-        expect(
-            wire_request.state == parent.state and wire_request.options == parent.options,
-            f"the half {list(_keys(wire_request))} was not sent with the planned state and options",
-        )
-    mine = result.outcomes[:3]
-    carried = [outcome.keys for outcome in mine]
-    expect(
-        carried == [keys, *halves],
-        f"the outcomes carry {carried}: not the refused wire request, then its halves in order",
-    )
-    refused = mine[0]
+    calls, mine = _first_members(harness, result)
+    planned = _split_as_planned(calls, mine, lambda _: halves, 1)
+    for wire_request in calls:
+        if _keys(wire_request) in halves:
+            expect(
+                wire_request.state == parent.state and wire_request.options == parent.options,
+                f"the half {list(_keys(wire_request))} was not sent with the planned state and "
+                "options",
+            )
+    found = [outcome for outcome in planned if tuple(outcome.keys) == keys]
+    expect(len(found) == 1, f"no planned outcome carries the refused keys {list(keys)}")
+    refused = found[0]
     error = refused.error
     expect(
         error is not None and error.too_large and not error.is_retryable,
@@ -972,7 +1014,13 @@ async def _p24(harness: ProviderHarness) -> str | None:
         f"the refusal took {len(refused.failed_attempts)} attempts, not one: it was retried",
     )
     expect(_split(refused), "the refused outcome carries no split-too-large warning")
-    for half in mine[1:]:
+    for other in planned:
+        if other is not refused:
+            expect(
+                other.error is None and not _split(other),
+                f"the planned wire request {list(other.keys)} failed or was split: {other.error!r}",
+            )
+    for half in mine[len(planned) :]:
         expect(half.error is None, f"the half {list(half.keys)} failed: {half.error!r}")
         expect(not _split(half), f"the half {list(half.keys)} carries the split warning")
     lost = sorted(set(keys) - set(result.answers))
@@ -981,23 +1029,34 @@ async def _p24(harness: ProviderHarness) -> str | None:
         later = [i for i, log in enumerate(harness.member_calls()) if i and log]
         expect(not later, f"the fallback fell through to members {later} though a half answered")
 
-    provider = harness.make(_first([TooLarge(), TooLarge()], harness, request))
+    # The planned wire requests are sent first, so the second refusal falls on the first
+    # half, unless the harness's calls interleave otherwise; either way no half is split.
+    others = [Success()] * (len(planned) - 1)
+    provider = harness.make(_first([TooLarge(), *others, TooLarge()], harness, request))
     again = await _outcome(provider.answer(request))
     response = again.response if isinstance(again, RequestFailed) else again
     expect(isinstance(response, Response), f"a half refused again ended in {again!r}")
     assert isinstance(response, Response)
-    sent = [_keys(wire_request) for wire_request, _ in harness.member_calls()[0]]
-    expect(
-        sorted(sent) == sorted([keys, *halves]),
-        f"after a half was refused again the first member sent {sent}: a half was split",
+    calls, mine = _first_members(harness, response)
+    splits = sum(_split(outcome) for outcome in mine)
+    planned = _split_as_planned(
+        calls,
+        mine,
+        lambda ours: [h for o in ours if _split(o) for h in _halved(tuple(o.keys))],
+        splits,
     )
-    mine = response.outcomes[:3]
     refusals = [o for o in mine if o.error is not None and o.error.too_large]
     expect(len(refusals) == 2, f"{len(refusals)} of the outcomes are size refusals, not two")
     expect(
-        [_split(outcome) for outcome in mine] == [True, False, False],
-        "the split warning is not on the refused wire request alone",
+        not any(_split(outcome) for outcome in mine[len(planned) :]),
+        "a half refused as too large carries the split warning",
     )
+    note = None
+    if not any(o.error is not None and o.error.too_large for o in mine[len(planned) :]):
+        note = (
+            "the second size refusal fell on a planned wire request, not a half, so a half "
+            "refused again was not driven"
+        )
 
     provider = harness.make(_first([TooLarge()], harness, request), overrides={"max_questions": 1})
     alone = await _outcome(provider.answer(request))
@@ -1016,7 +1075,7 @@ async def _p24(harness: ProviderHarness) -> str | None:
         not any(_split(outcome) for outcome in response.outcomes),
         "a one-question wire request refused as too large carries the split warning",
     )
-    return None
+    return note
 
 
 _ProviderCheck = Callable[[ProviderHarness], Awaitable[str | None]]

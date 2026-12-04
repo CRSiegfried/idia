@@ -307,6 +307,8 @@ class SystemOne(HttpLeaf):
         base = super().map_status(response)
         if response.status_code != _BAD_REQUEST or not _over_the_token_limit(response.content):
             return base
+        # Rebuilt with every field of the base error, only ``too_large`` changed: a field
+        # Core adds to ``ProviderError`` must be carried here too (a test guards this).
         return ProviderError(
             base.message,
             is_retryable=False,

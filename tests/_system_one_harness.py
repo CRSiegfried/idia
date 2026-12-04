@@ -44,6 +44,9 @@ class SystemOneHarness(HttpLeafHarness):
     configuration: ClassVar[Configuration] = TEXT_ONLY
     cassette_dir = TEXT_ONLY.directory
     failure_cassette = FAILURE
+    # One recorded refusal, jev-1.13.0's over-limit.json, serves both configurations (the
+    # image one inherits it): the leaf marks a size refusal by status and body alone, never
+    # by the model, so another model's refusal maps the same.
     too_large_cassette = TEXT_ONLY.directory / "over-limit.json"
     request_id_header = "x-typesafe-request-id"
 

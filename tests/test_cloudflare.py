@@ -652,11 +652,38 @@ _OVERSIZE: Final = (
 
 def test_clairic_refuses_a_state_past_its_context_through_the_status_table() -> None:
     """A prompt past Clairic's context is refused with 422 and code 3030, nothing cut: a
-    non-retryable error quoting the wire whole, as any other 3030."""
+    non-retryable error quoting the wire whole, marked too large."""
     wire = _Wire(_failing(422, _errors(3030, _OVERSIZE)))
     error = _raises(_clairic(wire), CLAIRIC_FAILURE)
     assert error.message == f"HTTP 422: 3030: {_OVERSIZE}"
     assert (error.is_retryable, error.status_code, error.request_id) == (False, 422, _RAY)
+    assert error.too_large is True
+
+
+def test_the_past_context_mark_is_never_retryable_on_any_status() -> None:
+    wire = _Wire(_failing(503, _errors(3030, _OVERSIZE)))
+    error = _raises(_clairic(wire), CLAIRIC_FAILURE)
+    assert (error.too_large, error.is_retryable) == (True, False)
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "AiError: AiError: invalid field name '1bad' (c1c36d21-6c20-41fa-bc38-f017095ef917)",
+        "AiError: AiError: Request body failed validation: questions: Dictionary should have "
+        "at most 64 items after validation, not 65 (22b9fb0a-517c-40b6-9a7b-a40dee7c6bee)",
+    ],
+)
+def test_a_3030_schema_refusal_is_not_marked_too_large(message: str) -> None:
+    wire = _Wire(_failing(422, _errors(3030, message)))
+    error = _raises(_clairic(wire), CLAIRIC_FAILURE)
+    assert (error.too_large, error.is_retryable, error.status_code) == (False, False, 422)
+
+
+def test_the_past_context_words_under_another_code_are_not_marked_too_large() -> None:
+    wire = _Wire(_failing(422, _errors(5007, _OVERSIZE)))
+    error = _raises(_clairic(wire), CLAIRIC_FAILURE)
+    assert not error.too_large
 
 
 def test_an_error_body_nested_too_deeply_still_maps_to_a_provider_error() -> None:

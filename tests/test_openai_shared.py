@@ -110,6 +110,18 @@ def test_a_key_the_wire_masked_itself_passes_as_sent() -> None:
     assert masked in error.message
 
 
+@pytest.mark.parametrize("body", [_error("request_too_large"), b"<html>413</html>"])
+def test_a_413_is_marked_too_large_and_not_retryable(body: object) -> None:
+    error = _raised(_wire(413, body))
+    assert (error.too_large, error.is_retryable, error.status_code) == (True, False, 413)
+    assert error.request_id == "req-9"
+
+
+@pytest.mark.parametrize("status", [400, 422, 429, 500])
+def test_no_other_status_is_marked_too_large(status: int) -> None:
+    assert not _raised(_wire(status, _error("context_length_exceeded"))).too_large
+
+
 def test_a_quota_exhausted_arriving_as_429_is_not_retryable() -> None:
     error = _raised(_wire(429, _error("insufficient_quota"), {"retry-after": "3"}))
     assert error.status_code == 429
@@ -117,6 +129,7 @@ def test_a_quota_exhausted_arriving_as_429_is_not_retryable() -> None:
     assert error.retry_after == 3.0
     assert error.request_id == "req-9"
     assert "quota" in error.message
+    assert not error.too_large
 
 
 @pytest.mark.parametrize(

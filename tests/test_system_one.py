@@ -52,6 +52,7 @@ from idia import (
     providers,
 )
 from idia.fit import _preflight
+from idia.providers.http import HttpLeaf
 from idia.providers.system_one import (
     _MIN_IMAGE_SIDE,
     SystemOne,
@@ -908,6 +909,23 @@ def test_only_a_400_max_tokens_exceeded_is_marked_too_large(status: int, body: o
     error = _raised(Wire(body, status=status).leaf(), _one(_NOUL))
     assert not error.too_large
     assert error.is_retryable == (status == 429)
+
+
+def test_the_too_large_mark_keeps_every_other_field_of_the_inherited_error() -> None:
+    response = httpx2.Response(
+        400,
+        json={"detail": {"error_type": "max_tokens_exceeded"}},
+        headers={"x-typesafe-request-id": "req-1", "retry-after": "7"},
+        request=httpx2.Request("POST", "https://example.invalid/"),
+    )
+    leaf = Wire({}).leaf()
+    base = HttpLeaf.map_status(leaf, response)
+    marked = leaf.map_status(response)
+    assert (base.too_large, marked.too_large) == (False, True)
+    assert {k: v for k, v in vars(marked).items() if k != "too_large"} == {
+        k: v for k, v in vars(base).items() if k != "too_large"
+    }
+    assert str(marked) == str(base)
 
 
 def test_a_413_is_too_large_by_the_inherited_table() -> None:

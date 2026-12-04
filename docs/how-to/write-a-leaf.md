@@ -797,7 +797,8 @@ model, so the fake supplies it too, stored beside each output:
 - **`TooLarge()`** plays the wire's recorded refusal of a request for its size, whatever
   the request holds; L34 checks the leaf marks it too large, and P24 that the loop sends a
   refused wire request again as two halves. Supply it only where your wire names such a
-  refusal; without one, both checks are not applicable.
+  refusal; without one, raise `CheckNotApplicable` for it and both checks are not
+  applicable, where serving anything else fails L34, P24 and P19.
 - An exchange your transport cannot make honestly, such as a status from a model that has
   none, makes your harness raise `CheckNotApplicable` from `make`. Never fake a status, a
   body or an SDK the leaf does not have.
