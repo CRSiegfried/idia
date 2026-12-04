@@ -12,8 +12,12 @@ the wire reported, the neurons it charged (``cf-ai-neurons``), or its refusal of
 (any other 4xx, with its status and error codes) are written as they come to
 ``tests/cassettes/cloudflare-clef/<model>/calibration.json`` or
 ``tests/cassettes/cloudflare-clairic/clairic/calibration.json``. A 5xx is retried twice,
-then stops the run. A rerun goes on where it stopped (``--fresh`` starts over,
-``--family`` runs only the families named, in the order given). A few bodies are also kept
+then stops the run. A rerun goes on where it stopped; ``--family`` runs only the families
+named, in the order given. ``--fresh`` starts over, writing each model's measurements to
+``calibration.fresh.json`` beside its file and putting it in that file's place only once
+every family named has finished, so a stopped fresh run leaves the stored measurements as
+they were. ``--max-calls`` (default 90) and ``--max-neurons`` (default 9,000, under the
+free daily allowance of 10,000) stop the run before a call past either. A few bodies are also kept
 whole as cassettes under ``<model>/base/calibration/``.
 
 The families, in the order a full run sends them, the most telling first:
@@ -83,6 +87,7 @@ _CAPS: Final = {"clef": 13 * 1024 * 1024, "clef-flash": 13 * 1024 * 1024, "clair
 _ROUND_CAPS: Final = {"clef": 13_000_000, "clef-flash": 13_000_000, "clairic": 16_000_000}
 """The same caps read as decimal megabytes, tried should the wire refuse the binary ones."""
 _BISECTIONS: Final = 10
+_FRESH: Final = "calibration.fresh.json"
 
 _KINDS: Final = ("digits", "prose", "cjk", "code", "records")
 _SMALL: Final = {"digits": 4_000, "prose": 6_000, "cjk": 1_500, "code": 5_000, "records": 5_000}
@@ -144,14 +149,39 @@ class Run:
     """One calibration run: the stored measurements of each model, the calls, and the
     neurons the wire charged."""
 
-    def __init__(self, fresh: bool) -> None:
+    def __init__(self, fresh: bool, max_calls: int, max_neurons: float) -> None:
         self.account, self.token = _credentials()
+        self.fresh = fresh
         self.measurements: dict[str, list[Measurement]] = {
             model: [] if fresh else bodies.load(model)
             for model in ("clef", "clef-flash", "clairic")
         }
         self.calls = 0
         self.neurons = 0.0
+        self.max_calls = max_calls
+        self.max_neurons = max_neurons
+
+    def path(self, model: str) -> Path:
+        """Where the run writes ``model``'s measurements: a fresh run beside the file."""
+        stored = bodies.calibration_path(model)
+        return stored.with_name(_FRESH) if self.fresh else stored
+
+    def settle(self) -> None:
+        """Put each model's fresh measurements in its file's place, once a fresh run ends."""
+        if not self.fresh:
+            return
+        for model in self.measurements:
+            written = self.path(model)
+            if written.exists():
+                written.replace(bodies.calibration_path(model))
+
+    def spend(self) -> None:
+        """Count one call, stopping the run first if it would pass a limit."""
+        if self.calls >= self.max_calls:
+            raise Stop(f"{self.calls} calls made, the most allowed (--max-calls)")
+        if self.neurons >= self.max_neurons:
+            raise Stop(f"{self.neurons:.1f} neurons charged, the most allowed (--max-neurons)")
+        self.calls += 1
 
     def save(self, model: str) -> None:
         document = {
@@ -163,7 +193,7 @@ class Run:
             "status and errors alone.",
             "measurements": self.measurements[model],
         }
-        _write(bodies.calibration_path(model), document, self.account, self.token)
+        _write(self.path(model), document, self.account, self.token)
 
     def find(self, model: str, family: str, parameters: Parameters) -> Measurement | None:
         wanted = json.dumps(parameters, sort_keys=True)
@@ -192,7 +222,7 @@ class Run:
             recorder = RecordingTransport()
             async with httpx2.AsyncClient(transport=recorder, timeout=None) as client:
                 leaf = self._leaf(model, client)
-                self.calls += 1
+                self.spend()
                 started = time.monotonic()
                 error: ProviderError | None = None
                 try:
@@ -282,7 +312,7 @@ class Run:
             raise Finding(f"a body of {size} bytes cannot hold the question")
         content = b"{" + b" " * (size - len(base)) + base[1:]
         url = _URL.format(account=self.account, model=model)
-        self.calls += 1
+        self.spend()
         started = time.monotonic()
         async with httpx2.AsyncClient(timeout=_SECONDS) as client:
             received = await client.post(
@@ -597,12 +627,12 @@ def summary() -> None:
                 print(f"  body-cap {measured['parameters']['bytes']}: {measured['status']} {codes}")
 
 
-async def _main(families: list[str], fresh: bool) -> int:
+async def _main(families: list[str], fresh: bool, max_calls: int, max_neurons: float) -> int:
     if os.environ.get("IDIA_LIVE") != "1":
         print("a calibration run makes live calls: set IDIA_LIVE=1")
         return 2
     try:
-        run = Run(fresh)
+        run = Run(fresh, max_calls, max_neurons)
     except Stop as stop:
         print(f"stopped: {stop}")
         return 2
@@ -618,6 +648,7 @@ async def _main(families: list[str], fresh: bool) -> int:
         return 1
     finally:
         print(f"{run.calls} calls made; {run.neurons:.1f} neurons charged")
+    run.settle()
     summary()
     return 0
 
@@ -626,12 +657,18 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--family", action="append", choices=list(FAMILIES))
     parser.add_argument("--fresh", action="store_true")
+    parser.add_argument("--max-calls", type=int, default=90, help="stop before more calls")
+    parser.add_argument(
+        "--max-neurons", type=float, default=9_000.0, help="stop once this many are charged"
+    )
     parser.add_argument("--fit", action="store_true", help="print the summary and make no call")
     args = parser.parse_args(argv)
     if args.fit:
         summary()
         return 0
-    return asyncio.run(_main(args.family or list(FAMILIES), args.fresh))
+    return asyncio.run(
+        _main(args.family or list(FAMILIES), args.fresh, args.max_calls, args.max_neurons)
+    )
 
 
 if __name__ == "__main__":
