@@ -10,6 +10,7 @@ import asyncio
 import dataclasses
 import datetime
 import json
+import math
 import re
 import sys
 from collections.abc import Callable, Iterator, Mapping
@@ -57,15 +58,13 @@ from idia.cloudflare import _router, cloudflare
 from idia.conformance import Success
 from idia.fit import _part_bytes, _question_bytes, _state_bytes
 from idia.providers.cloudflare import (
+    _BYTES_PER_TOKEN,
     _CLAIRIC_IMAGE_MARKERS,
     _CLAIRIC_MIN_IMAGE_AREA,
     _CLAIRIC_PATCH,
-    _CLAIRIC_TEXT_CHARS,
     _CLEF_ID,  # pyright: ignore[reportPrivateUsage]
-    _CLEF_QUESTION_CHARS,
-    _CLEF_STATE_CHARS,
-    _ESCAPE_BYTES,
-    _IMAGE_TOKENS,
+    _CLEF_IMAGE_MARKERS,
+    _CLEF_MIN_PATCHES,
     Clairic,
     Clef,
     _building,
@@ -74,6 +73,7 @@ from idia.providers.cloudflare import (
     _clairic_image_tokens,
     _clef_body,
     _clef_body_bytes,
+    _clef_image_tokens,
     _encode,
     _reference_date,
     _Shape,
@@ -698,6 +698,38 @@ def test_a_3030_schema_refusal_is_not_marked_too_large(message: str) -> None:
     assert (error.too_large, error.is_retryable, error.status_code) == (False, False, 422)
 
 
+_CLEF_OVERSIZE: Final = (
+    "AiError: AiError: Request requires 70775 tokens; the maximum is 65529 "
+    "(36fb989a-996b-4b83-8fb4-71d99c3c29dc)"
+)
+
+
+@pytest.mark.parametrize("status", [422, 503])
+def test_clefs_refusal_past_its_context_is_too_large_and_never_retryable(status: int) -> None:
+    """Clef refuses an input past its context with 3030 naming the tokens counted and the
+    most it takes, as recorded: marked too large, never retried, on any status."""
+    wire = _Wire(_failing(status, _errors(3030, _CLEF_OVERSIZE)))
+    error = _raises(_clef(wire), clef_request("noul"))
+    assert error.message == f"HTTP {status}: 3030: {_CLEF_OVERSIZE}"
+    assert (error.too_large, error.is_retryable, error.status_code) == (True, False, status)
+
+
+def test_clefs_schema_refusal_is_not_marked_too_large() -> None:
+    message = (
+        "AiError: AiError: Request body failed validation: questions: Dictionary should have "
+        "at most 64 items after validation, not 65 (22b9fb0a-517c-40b6-9a7b-a40dee7c6bee)"
+    )
+    wire = _Wire(_failing(422, _errors(3030, message)))
+    error = _raises(_clef(wire), clef_request("noul"))
+    assert (error.too_large, error.is_retryable, error.status_code) == (False, False, 422)
+
+
+def test_clefs_size_words_under_another_code_are_not_marked_too_large() -> None:
+    wire = _Wire(_failing(422, _errors(5007, _CLEF_OVERSIZE)))
+    error = _raises(_clef(wire), clef_request("noul"))
+    assert not error.too_large
+
+
 def test_the_past_context_words_under_another_code_are_not_marked_too_large() -> None:
     wire = _Wire(_failing(422, _errors(5007, _OVERSIZE)))
     error = _raises(_clairic(wire), CLAIRIC_FAILURE)
@@ -803,14 +835,18 @@ _DATE: Final = {"reference_date": "2026-01-01"}
 
 def test_each_body_limit_is_pinned_at_todays_estimators() -> None:
     """Each record's ``max_body_bytes`` at the estimators' constants as they stand: the
-    documented limit less the bound on what a body the record admits adds to Fit's
-    measure. A change to an estimator's constants moves these figures."""
-    assert _clef_body_bytes("clef") == 13_394_178 == _DOCUMENTED["clef"] - 237_310
-    assert _clef_body_bytes("clef-flash") == 13_545_212 == _DOCUMENTED["clef-flash"] - 86_276
-    assert _clairic_body_bytes() == 15_889_118 == _CLAIRIC_DOCUMENTED - 888_098
-    assert clef_record("clef").max_body_bytes == 13_394_178
-    assert clairic_record().max_body_bytes == 15_889_118
-    assert router_record("clef-flash").max_body_bytes == 13_545_212
+    documented limit less 5 bytes for each token a body may hold past the overhead, its
+    token limit read with the margin, and the frame of an empty body. A change to an
+    estimator's constants moves these figures."""
+    assert _BYTES_PER_TOKEN == 5
+    # 65,529 / 1.1 admits 59,571 tokens; 120 are overhead; the frame is 42 bytes.
+    assert _clef_body_bytes("clef") == 13_334_191 == _DOCUMENTED["clef"] - (5 * 59_451 + 42)
+    flash = _DOCUMENTED["clef-flash"] - (5 * (21_818 - 120) + 48)
+    assert _clef_body_bytes("clef-flash") == 13_522_950 == flash
+    assert _clairic_body_bytes() == 16_480_499 == _CLAIRIC_DOCUMENTED - (5 * 59_329 + 72)
+    assert clef_record("clef").max_body_bytes == 13_334_191
+    assert clairic_record().max_body_bytes == 16_480_499
+    assert router_record("clef-flash").max_body_bytes == 13_522_950
 
 
 def _measure(wire_request: WireRequest) -> int:
@@ -860,6 +896,9 @@ def _asking(state: State, *questions: Question, options: Mapping[str, JsonValue]
 
 
 _ODD: Final = Question(key=":", kind="noul", instruction="\x01")
+_CLAIRIC_ODD: Final = Question(
+    key="-", kind="extraction", instruction="\x01", value_type="datetime"
+)
 """A ``noul`` under a key Clef does not take, so sent as ``q0``, asking a control character."""
 
 _CLEF_WORST: Final[Mapping[str, Callable[[int], Request]]] = {
@@ -872,6 +911,8 @@ _CLEF_WORST: Final[Mapping[str, Callable[[int], Request]]] = {
         State(parts=(TextPart(text="x"),)),
         *(Question(key=f":{i}", kind="noul", instruction="\x01" * n) for i in range(64)),
     ),
+    "line-breaks": lambda n: _asking(State(parts=(TextPart(text="\n" * n),)), _ODD),
+    "empty-parts": lambda n: _asking(State(parts=tuple(TextPart(text="") for _ in range(n))), _ODD),
 }
 """Each request heaviest in one thing Clef's body adds to Fit's measure, sized by ``n``."""
 
@@ -888,18 +929,28 @@ def test_clef_adds_no_more_than_its_allowance_to_the_largest_body_it_admits(
     assert 0 < added <= allowance
 
 
-def _clairic_worst(n: int) -> Request:
-    """A duration field, the cheapest, under a name Clairic does not take, asking three
-    control characters, a token's worth, of a state of control characters, with a date."""
-    field = Question(key="-", kind="extraction", instruction="\x01" * 3, value_type="duration")
-    return _asking(State(parts=(TextPart(text="\x01" * n),)), field, options=_DATE)
+_CLAIRIC_WORST: Final[Mapping[str, Callable[[int], Request]]] = {
+    "control-characters": lambda n: _asking(
+        State(parts=(TextPart(text="\x01" * n),)), _CLAIRIC_ODD, options=_DATE
+    ),
+    "line-breaks": lambda n: _asking(
+        State(parts=(TextPart(text="\n" * n),)), _CLAIRIC_ODD, options=_DATE
+    ),
+}
+"""Each request heaviest in one thing Clairic's body adds to Fit's measure, sized by
+``n``: a datetime field, among the cheapest and of the longest type name, under a name
+Clairic does not take, asking a control character, with a date."""
 
 
-def test_clairic_adds_exactly_its_allowance_to_the_largest_worst_body_it_admits() -> None:
+@pytest.mark.parametrize("construction", list(_CLAIRIC_WORST))
+def test_clairic_adds_no_more_than_its_allowance_to_the_largest_body_it_admits(
+    construction: str,
+) -> None:
+    """The bound is not reached: the field's 130 tokens pay for more than its keys add."""
     leaf = _clairic(_Wire())
-    wire_request = _largest(leaf, _clairic_worst)
+    wire_request = _largest(leaf, _CLAIRIC_WORST[construction])
     added = _clairic_sent(wire_request) - _measure(wire_request)
-    assert added == _CLAIRIC_DOCUMENTED - _clairic_body_bytes()
+    assert 0 < added <= _CLAIRIC_DOCUMENTED - _clairic_body_bytes()
 
 
 def _cassettes() -> Iterator[tuple[str, Path]]:
@@ -907,6 +958,8 @@ def _cassettes() -> Iterator[tuple[str, Path]]:
     root = Path(__file__).parent / "cassettes"
     for leaf in ("cloudflare-clef", "cloudflare-clairic"):
         for path in sorted((root / leaf).rglob("*.json")):
+            if path.name.startswith("calibration."):
+                continue  # measurements, not a cassette
             yield path.relative_to(root / leaf).parts[0], path
 
 
@@ -928,19 +981,21 @@ def test_every_cassettes_body_is_within_its_measure_and_the_allowance() -> None:
         assert sent <= _measure(wire_request) + allowance, path
         checked += 1
     assert skipped == []
-    assert checked == 45
+    assert checked == 48
 
 
 def test_an_images_token_cost_covers_the_bytes_its_entry_adds() -> None:
     """An image's entry in the ``images`` array, the first's with the array's key, adds
     fewer bytes than the text its tokens would otherwise have let the body add."""
     entry = len(',"images":[{"content_type":"image/webp","base64":""}]')
-    clef_chars = max(_CLEF_STATE_CHARS, _CLEF_QUESTION_CHARS)
-    assert _IMAGE_TOKENS * clef_chars >= entry
+    # Each image is a state part as well, its token paying for a comma in the array.
+    clef_smallest = _CLEF_MIN_PATCHES + _CLEF_IMAGE_MARKERS
+    assert _clef_image_tokens(ImagePart(data=png_header(8, 8))) == clef_smallest
+    assert clef_smallest * _BYTES_PER_TOKEN >= entry
     patches = math.ceil(_CLAIRIC_MIN_IMAGE_AREA / _CLAIRIC_PATCH**2)
     smallest = patches + _CLAIRIC_IMAGE_MARKERS
     assert _clairic_image_tokens(ImagePart(data=png_header(255, 255))) == smallest
-    assert smallest * _ESCAPE_BYTES * _CLAIRIC_TEXT_CHARS >= entry
+    assert smallest * _BYTES_PER_TOKEN >= entry
 
 
 @pytest.mark.parametrize("size", [3 * 1_000, 3 * 1_000 + 1, 3 * 1_000 + 2])
@@ -1082,12 +1137,12 @@ def test_the_estimators() -> None:
     clef = _clef(_Wire()).estimator
     text = cast(TextPart, TEXT.parts[0]).text
     state_only = clef.estimate(TEXT, ())
-    assert state_only.tokens == 120 + _text_tokens(text)
+    assert state_only.tokens == 120 + 1 + _text_tokens(text)  # one part, a token
     assert state_only.margin == 0.1
     with_image = clef.estimate(IMAGE_REQUEST.state, ())
     # A 320-pixel square: 10 by 10 patches and 3 markers.
     picture_text = cast(TextPart, IMAGE_REQUEST.state.parts[0]).text
-    assert with_image.tokens == 120 + _text_tokens(picture_text) + 103
+    assert with_image.tokens == 120 + 2 + _text_tokens(picture_text) + 103
     clairic = _clairic(_Wire()).estimator
     estimate = clairic.estimate(IMAGE_REQUEST.state, CLAIRIC_PROVIDER.questions)
     home, refunds = (cast(str, q.instruction) for q in CLAIRIC_PROVIDER.questions)
@@ -1124,6 +1179,11 @@ def test_the_estimators() -> None:
         ("a, b.", 2),  # two marks away from a digit, a token; three others, a token
         ("漢字", 3),  # six UTF-8 bytes outside ASCII, 2.5 a token, rounded up
         ("é🌧️x", 5),  # nine bytes outside ASCII, and a letter
+        ("\x01\x01", 2),  # a control character, a token each
+        ("\t\n\r", 1),  # tab, LF and CR count with letters and spaces
+        ("1\x01\x01", 3),  # a digit, a control character beside it, another
+        ("1\x01x", 3),  # a control character beside a digit, not also a mark
+        ('1""', 3),  # a quote beside a digit, a token; another, half a token
     ],
 )
 def test_the_text_estimate_counts_digits_and_their_neighbours_a_token(
@@ -2059,7 +2119,7 @@ def test_clef_refuses_a_state_past_its_context_naming_the_count() -> None:
     error = _raises(leaf, cassette.wire_request)
     [request] = wire.requests
     assert body_key(parse_body(request.content)) == body_key(cassette.request["body"])
-    assert (error.status_code, error.is_retryable) == (422, False)
+    assert (error.status_code, error.is_retryable, error.too_large) == (422, False, True)
     assert "Request requires 70775 tokens; the maximum is 65529" in error.message
     estimate = leaf.estimator.estimate(cassette.wire_request.state, cassette.wire_request.questions)
     assert estimate.tokens > 70_775
@@ -2341,7 +2401,9 @@ def test_clef_an_aliased_fault_and_a_stray_id_name_the_callers_keys() -> None:
     ]
 
 
-def test_clef_estimator_counts_the_ids_as_sent() -> None:
+def test_clef_estimator_costs_each_id_at_the_larger_of_its_key_and_its_alias() -> None:
+    """The ids sent are ``q0`` and ``q1``, since a key misses the pattern; each is costed at
+    the larger of its key and its alias, so whichever is sent."""
     questions = (_noul("a" * 101), _noul(_REF))
     wire = _Wire(_ok(_clef_result({})))
     _call(_clef(wire), WireRequest(state=TEXT, questions=questions))
@@ -2349,10 +2411,29 @@ def test_clef_estimator_counts_the_ids_as_sent() -> None:
     assert list(body["questions"]) == ["q0", "q1"]
     expected = (
         120
+        + 1
         + _text_tokens(body["state"])
-        + sum(80 + _text_tokens(key) + _text_tokens("Did it rain?") for key in body["questions"])
+        + sum(
+            80 + max(_text_tokens(q.key), _text_tokens(alias)) + _text_tokens("Did it rain?")
+            for q, alias in zip(questions, body["questions"], strict=True)
+        )
     )
     assert _clef(_Wire()).estimator.estimate(TEXT, questions).tokens == expected
+
+
+def test_appending_an_off_pattern_key_never_lowers_clefs_estimate() -> None:
+    """Long keys of digits, each sent as itself, then one key the wire does not take,
+    which sends every question as ``q<index>``: the estimate never falls as questions are
+    added, though the ids sent shrink."""
+    estimator = _clef(_Wire()).estimator
+    questions = [_noul(str(10**99 + i)) for i in range(8)]
+    previous = estimator.estimate(TEXT, ()).tokens
+    for end in range(1, len(questions) + 1):
+        current = estimator.estimate(TEXT, questions[:end]).tokens
+        assert current > previous
+        previous = current
+    with_odd = estimator.estimate(TEXT, (*questions, _noul("match:intent"))).tokens
+    assert with_odd > previous
 
 
 @pytest.mark.parametrize(

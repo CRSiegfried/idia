@@ -54,20 +54,24 @@ from tests._cloudflare_harness import (
 from tests._conformance import params, run
 from tests._http import Cassette, load_cassette
 
-_CLEF_NOT_APPLICABLE = {"L24", "L25", "L34"}
-"""Clef returns no candidate shape and has no extraction kind; no size refusal is recorded
-(L34)."""
+_CLEF_NOT_APPLICABLE = {"L24", "L25"}
+"""Clef returns no candidate shape and has no extraction kind. Its refusal of a state past
+its context, recorded on ``clef``, carries L34."""
+_CLEF_FLASH_NOT_APPLICABLE = {*_CLEF_NOT_APPLICABLE, "L34"}
+"""clef-flash has no recorded size refusal (L34)."""
 _CLAIRIC_NOT_APPLICABLE = {"L18", "L20", "L32"}
 """Clairic claims no kind whose probabilities sum and no noul, and no JSON part or
 structured instruction whose order to keep (L32)."""
 _WRAPPED_NOT_APPLICABLE = {"P6", "P14", "P15", "P16", "P17", "P18"}
 """A wrapped leaf with no opt-in feature is no composite."""
-_WRAPPED_CLEF_NOT_APPLICABLE = {*_WRAPPED_NOT_APPLICABLE, "P24", "P25"}
-"""Clef has no recorded size refusal, so nothing it sends is split (P24), and caps no text
-part and answers no extraction (P25)."""
-_ROUTER_NOT_APPLICABLE = {"P6", "P18", "P19", "P24"}
-"""No opt-in feature; a router is no fallback and has no one leaf to record; P24 refuses
-the first member, Clef, which has no recorded size refusal."""
+_WRAPPED_CLEF_NOT_APPLICABLE = {*_WRAPPED_NOT_APPLICABLE, "P25"}
+"""Clef caps no text part and answers no extraction (P25); its recorded refusal for size
+carries P24."""
+_ROUTER_NOT_APPLICABLE = {"P6", "P18", "P19"}
+"""No opt-in feature; a router is no fallback and has no one leaf to record. P24 refuses
+the first member, Clef, with its recorded refusal for size on ``clef``."""
+_ROUTER_FLASH_NOT_APPLICABLE = {*_ROUTER_NOT_APPLICABLE, "P24"}
+"""On ``clef-flash``, the first member has no recorded size refusal (P24)."""
 
 
 def _not_applicable(checks: Iterable[Check]) -> set[str]:
@@ -99,7 +103,7 @@ def test_leaf_half_clairic(check: Check) -> None:
     ("make", "expected"),
     [
         (ClefHarness, _CLEF_NOT_APPLICABLE),
-        (ClefFlashHarness, _CLEF_NOT_APPLICABLE),
+        (ClefFlashHarness, _CLEF_FLASH_NOT_APPLICABLE),
         (ClairicHarness, _CLAIRIC_NOT_APPLICABLE),
     ],
     ids=["clef", "clef-flash", "clairic"],
@@ -128,7 +132,7 @@ def test_clairics_l25_note_is_pinned() -> None:
         (wrapped_clef, _WRAPPED_CLEF_NOT_APPLICABLE),
         (wrapped_clairic, _WRAPPED_NOT_APPLICABLE),
         (CloudflareRouter, _ROUTER_NOT_APPLICABLE),
-        (lambda: CloudflareRouter(ClefFlashHarness), _ROUTER_NOT_APPLICABLE),
+        (lambda: CloudflareRouter(ClefFlashHarness), _ROUTER_FLASH_NOT_APPLICABLE),
     ],
     ids=["clef", "clairic", "router", "router-clef-flash"],
 )
@@ -201,6 +205,11 @@ _CLEF_MOST: Final = 65_529
 """The most input tokens Clef takes, as its refusal of a larger input names it."""
 
 
+_COUNTED: Final = {"clef": 37, "clef-flash": 12, calibration.CLAIRIC: 27}
+"""The bodies of each model's calibration run with a count, answered or named in a
+refusal."""
+
+
 def _leaf(model: str) -> Clef | Clairic:
     if model == calibration.CLAIRIC:
         return Clairic(account_id=ACCOUNT, api_token=TOKEN)
@@ -227,17 +236,21 @@ def test_the_estimate_covers_every_count_of_the_calibration_run(model: str) -> N
     prose, digit-heavy ledger lines, CJK, code and records up to past the context, question
     shapes, instructions of prose and digits, and images."""
     estimator = _leaf(model).estimator
-    counted = 0
+    counted: list[dict[str, Any]] = []
+    uncounted: list[dict[str, Any]] = []
     for body in _bodies(model):
         used = calibration.prompt_tokens(body)
         if used is None:
+            uncounted.append(body["parameters"])
             continue
         request = calibration.wire_request(body["parameters"])
         estimate = estimator.estimate(request.state, request.questions)
         assert used <= math.ceil(estimate.tokens * (1 + estimate.margin)), body["parameters"]
-        counted += 1
-    assert counted >= 12
-    kinds = {b["parameters"].get("state", {}).get("kind") for b in _bodies(model)}
+        counted.append(body["parameters"])
+    assert len(counted) == _COUNTED[model]
+    # Every body was answered with a count or refused naming one: none is left uncounted.
+    assert uncounted == []
+    kinds = {parameters.get("state", {}).get("kind") for parameters in counted}
     assert {"prose", "digits", "cjk"} <= kinds
 
 
@@ -266,9 +279,10 @@ def test_clef_refuses_an_input_past_its_context_and_the_estimate_sees_it() -> No
 def test_the_wire_took_a_body_at_the_documented_cap_and_a_byte_past_it(
     model: str, cap: int
 ) -> None:
-    """Whitespace-padded bodies of one tiny question: each route answered one of its
-    documented size, in MiB, and one a byte larger, so the record's cap is never more than
-    the wire takes."""
+    """Whitespace-padded bodies of one tiny question: the wire took a body of the documented
+    cap, in MiB, and one a byte past it, so its cap is at least that. Whether the wire's own
+    cap is counted in MiB or MB is unsettled, since nothing near it was refused; the record
+    declares less than the documented cap."""
     probes = {
         m["parameters"]["bytes"]: m["status"] for m in _MEASURED[model] if m["family"] == "body-cap"
     }

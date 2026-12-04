@@ -31,6 +31,7 @@ from idia import (
 from idia.cloudflare import _router
 from idia.conformance import CheckNotApplicable, Exchange, Perturbed, Success
 from idia.providers.cloudflare import Clairic, Clef, ClefModel
+from tests._cloudflare_calibration import cassette_path
 from tests._cloudflare_cases import (
     ACCOUNT,
     CANDIDATE,
@@ -103,6 +104,9 @@ class ClefHarness(_CloudflareHarness):
 
     model: ClassVar[str] = "clef"
     cassette_dir = clef_dir("clef")
+    too_large_cassette = cassette_path("clef", "truncation-boundary")
+    """The wire's refusal of a state past Clef's context, which names the tokens counted and
+    the most it takes, served for ``TooLarge`` whatever body the leaf sends."""
 
     @property
     def capabilities(self) -> Capabilities:
@@ -140,6 +144,8 @@ class ClefHarness(_CloudflareHarness):
 class ClefFlashHarness(ClefHarness):
     model: ClassVar[str] = "clef-flash"
     cassette_dir = clef_dir("clef-flash")
+    too_large_cassette = None
+    """clef-flash has no recorded refusal for size."""
 
 
 class ClairicHarness(_CloudflareHarness):

@@ -459,7 +459,8 @@ candidate shape replaces."""
 
 CLEF_ROUNDING: Final = Rounding(probability_decimals=4, score_decimals=4)
 """Four decimals, as every recorded probability, confidence and expected level shows."""
-_CLEF_TOKENS: Final = {"clef": 65_536, "clef-flash": 24_000}
+_CLEF_TOKENS: Final = {"clef": 65_529, "clef-flash": 24_000}
+"""The input tokens each Clef model takes: on ``clef`` the most its refusal names."""
 CLAIRIC_TOKENS: Final = 65_273
 """The input tokens one Clairic prompt may hold, the wire's schema's figure."""
 
@@ -495,7 +496,7 @@ def clef_record(model: str) -> Capabilities:
         snapshot_pinnable=False,
         carries_noul_descriptions=True,
         carries_structured_instructions=True,
-        truncates_silently=True,
+        truncates_silently=model != "clef",
         confidence={"choice": "undocumented", "score": "undocumented"},
         rounding=CLEF_ROUNDING,
         opt_in_features=frozenset(),
@@ -578,7 +579,7 @@ def router_record(model: str) -> Capabilities:
         snapshot_pinnable=False,
         carries_noul_descriptions=True,
         carries_structured_instructions=False,
-        truncates_silently=True,
+        truncates_silently=model != "clef",
         confidence={
             "choice": "undocumented",
             "score": "undocumented",

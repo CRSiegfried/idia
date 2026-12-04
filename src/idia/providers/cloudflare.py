@@ -91,9 +91,19 @@ trained context, as recorded (``past-context/refused.json``: a 422 whose one err
 3030, ``AR input exceeds the trained context; no input was truncated``). Code 3030 alone also
 marks a body that fails validation, a field name or a question count among them; only the two
 together mark a refusal for size."""
+_CLEF_PAST_CONTEXT: Final = (3030, "tokens; the maximum is")
+"""The error code and the words in its message with which Clef refuses an input past its
+context, as recorded (``base/calibration/truncation-boundary.json``: a 422 whose one error is
+code 3030, ``Request requires 70775 tokens; the maximum is 65529``). Like
+:data:`_PAST_CONTEXT`, only the code and the words together mark a refusal for size."""
 
-_CLEF_MODELS: Final[Mapping[str, int]] = {"clef": 65_536, "clef-flash": 24_000}
-"""Each Clef model and its hosted context in tokens; clef-flash's was cut on 2026-10-09."""
+_CLEF_MODELS: Final[Mapping[str, int]] = {"clef": 65_529, "clef-flash": 24_000}
+"""Each Clef model and the input tokens it takes: 65,529 on ``clef``, the most its refusal of
+a larger input names; clef-flash's hosted context, cut on 2026-10-09."""
+_CLEF_REFUSES_PAST_CONTEXT: Final = frozenset({"clef"})
+"""The Clef models recorded refusing an input past their context, not truncating it: a
+calibration run had ``clef`` refuse states of 69,649 to 84,692 tokens. clef-flash is not
+known to refuse, and is declared to truncate."""
 _CATALOG: Final = "@cf/cloudflare/"
 """The catalog prefix of each model's full name, ``@cf/cloudflare/<model>``."""
 ClefModel = Literal["clef", "clef-flash", "@cf/cloudflare/clef", "@cf/cloudflare/clef-flash"]
@@ -145,8 +155,9 @@ _DISTRIBUTION_KEYS: Final = frozenset(
 # digit or the space or sign beside one, was a token; CJK cost about 1.04 tokens a character,
 # prose about 4.1 characters a token, code 3.4 and records 2.9. Text is costed by
 # ``_text_tokens``: a token for each ASCII digit and each other ASCII character, not a
-# letter, next to a digit; a token for every 2.5 UTF-8 bytes outside ASCII; one for every 2
-# other ASCII punctuation marks; and one for every 5 of the rest, letters and spaces. Over
+# letter, next to a digit; a token for each other ASCII control character but tab, LF and
+# CR; a token for every 2.5 UTF-8 bytes outside ASCII; one for every 2 other ASCII
+# punctuation marks; and one for every 5 of the rest, letters and whitespace. Over
 # every count recorded, the count is 0.38 to 1.02 of the estimate, the highest for
 # digit-heavy text and code, and the margin of 10% covers it.
 _TEXT_WORD_CHARS: Final = 5
@@ -155,6 +166,8 @@ _TEXT_OUTSIDE_BYTES: Final = 2.5
 _NEAR_DIGIT: Final = re.compile(r"(?<=[0-9])[\x00-/:-@\[-`{-\x7f]|[\x00-/:-@\[-`{-\x7f](?=[0-9])")
 """An ASCII character that is neither a letter nor a digit, next to a digit."""
 _PUNCTUATION: Final = re.compile(r"[!-/:-@\[-`{-~]")
+_CONTROL: Final = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+"""An ASCII control character other than tab, LF and CR, each costed a token."""
 _MARGIN: Final = 0.1
 
 # Clef counted 140 tokens for a one-character state asked one bare ``noul``; each further
@@ -167,6 +180,9 @@ _CLEF_OVERHEAD: Final = 120
 _CLEF_QUESTION_TOKENS: Final[Mapping[str, int]] = {"noul": 80, "choice": 20, "score": 20}
 """Each question's tokens beside its id, instruction and labels, by kind."""
 _CLEF_LABEL_TOKENS: Final = 15
+_CLEF_PART_TOKENS: Final = 1
+"""Each state part's token beside its content, which pays for the quotes and comma it adds
+when sent, an empty part included."""
 _CLEF_PATCH: Final = 32
 _CLEF_MIN_PATCHES: Final = 64
 _CLEF_MAX_PATCHES: Final = 1_024
@@ -211,27 +227,39 @@ _CLAIRIC_IMAGE_TOKENS: Final = 4_098
 """An image whose size cannot be read: a 2,048-pixel square's patches and markers."""
 
 # The body limits. Workers AI documents a body limit of 13 MiB for Clef and 16 MiB for
-# Clairic. Fit measures the payload, not the JSON the leaf wraps around it, so each record
-# declares the limit less the most by which a body its token limit admits, under the leaf's
-# own estimator, can exceed Fit's measure. Clef's estimator counts the state's and the
-# questions' JSON as ASCII, a control character as its 6-character escape, at 4 characters a
-# token, and each counted character adds at most a byte to Fit's measure; an image's
-# 1,024 tokens would allow 4,096 such bytes, and its entry in the array adds no more than 54.
-# So a body adds at most 4 bytes for each token past the overhead, and the 32 bytes of
-# ``{"model":,"state":,"questions":}`` and the model's quoted name. Clairic's counts the
-# text unescaped at 3 characters a token, and a control character is sent as 6 bytes where
-# Fit measures 1, so at most 15 bytes a token past the overhead and the cheapest field, and
-# besides the body's keys and its date, a field's keys and type and its name replaced, as
-# reached by a duration field asked of a state of control characters. That rests on its
-# record's one text part: several would each add their own quotes. An image costs Clairic
-# at least 66 tokens, which would allow more than its entry adds. A rate made fractional by
-# calibration rounds the bytes added up.
+# Clairic; a calibration run had each route take a body of that size and one a byte larger.
+# Fit measures the payload, not the JSON the leaf wraps around it, so each record declares
+# the limit less the most by which a body its token limit admits, under the leaf's own
+# estimator, can exceed Fit's measure. Each estimator costs text by ``_text_tokens``, and
+# what the JSON adds is paid for by the tokens around it, at most ``_BYTES_PER_TOKEN`` bytes
+# a token: a control character costs a token and is sent as a 6-byte escape where Fit
+# measures 1; a tab, LF or CR costs a fifth of a token, a quote or backslash half a token,
+# and each is sent with one byte more. A Clef state part costs a token and adds at most its
+# quotes and a comma; a question at least 20 tokens and adds at most its keys, type and
+# braces, about 50 bytes, its id sent under ``q<index>`` costed at the longer of the two; a
+# label 15 tokens and at most ``"name":null,``; an image at least 67 tokens and its entry at
+# most 54 bytes. A Clairic field costs at least 130 tokens and adds its keys, type and name;
+# an image at least 66. So a body adds at most ``_BYTES_PER_TOKEN`` bytes for each token past
+# the overhead, and the frame left when the state, questions or fields are empty: for Clef
+# ``{"model":"<m>","state":[],"questions":{}}``, an empty state sent as ``""`` no longer,
+# and for Clairic ``{"model":"clairic","state":"","fields":{},"reference_date":"..."}``.
 _CLEF_BODY_LIMIT: Final = 13 * 1024 * 1024
 _CLAIRIC_BODY_LIMIT: Final = 16 * 1024 * 1024
-_CLEF_FRAME_BYTES: Final = len('{"model":,"state":,"questions":}')
 _ESCAPE_BYTES: Final = 5
 """What a control character adds when sent: its 6-byte escape, such as ``\\u0001``, where
 Fit measures 1."""
+_SHORT_ESCAPE_BYTES: Final = 1
+"""What a tab, LF, CR, quote or backslash adds when sent: its 2-byte escape, such as
+``\\n``, where Fit measures 1."""
+_CONTROL_TOKENS: Final = 1
+_BYTES_PER_TOKEN: Final = max(
+    _ESCAPE_BYTES // _CONTROL_TOKENS,
+    _SHORT_ESCAPE_BYTES * _TEXT_WORD_CHARS,
+    _SHORT_ESCAPE_BYTES * _TEXT_PUNCTUATION_CHARS,
+)
+"""The most bytes the JSON adds to Fit's measure for each token the estimate counts: 5, a
+control character's escape for its token, or a tab's, LF's or CR's byte for its fifth of
+a token."""
 _REFERENCE_DATE_SENT: Final = "2026-01-01"
 """A ``reference_date`` as sent: every ISO date is as long."""
 
@@ -244,34 +272,26 @@ def _admitted_tokens(limit: int) -> int:
 def _clef_body_bytes(model: str) -> int:
     """The body limit a Clef record declares: the documented limit less the most a body it
     admits adds to Fit's measure."""
-    chars = max(_CLEF_STATE_CHARS, _CLEF_QUESTION_CHARS)
+    frame = len(_encode({"model": model, "state": (), "questions": {}}))
     tokens = _admitted_tokens(_CLEF_MODELS[model]) - _CLEF_OVERHEAD
-    added = math.ceil(Fraction(str(chars)) * tokens)
-    return _CLEF_BODY_LIMIT - added - _CLEF_FRAME_BYTES - len(json.dumps(model))
+    return _CLEF_BODY_LIMIT - (_BYTES_PER_TOKEN * tokens + frame)
 
 
 def _clairic_body_bytes() -> int:
     """The body limit Clairic's record declares: the documented limit less the most a body
     it admits adds to Fit's measure."""
-    cheapest = min(_CLAIRIC_FIELD_TOKENS.values())
-    longest = max(
-        (name for name, tokens in _CLAIRIC_FIELD_TOKENS.items() if tokens == cheapest), key=len
-    )
-    room = _admitted_tokens(_CLAIRIC_TOKENS) - _CLAIRIC_OVERHEAD - cheapest
-    # The body around an empty state and one empty instruction of the cheapest field with
-    # the longest type name, sent as ``f0`` for a one-character name Clairic does not take.
     frame = len(
         _encode(
             {
                 "model": _CLAIRIC_MODEL,
                 "state": "",
-                "fields": {"f0": {"type": longest, "instructions": ""}},
+                "fields": {},
                 _REFERENCE_DATE: _REFERENCE_DATE_SENT,
             }
         )
-    ) - len("-")
-    added = math.ceil(Fraction(str(_CLAIRIC_TEXT_CHARS)) * _ESCAPE_BYTES * room) + frame
-    return _CLAIRIC_BODY_LIMIT - added
+    )
+    tokens = _admitted_tokens(_CLAIRIC_TOKENS) - _CLAIRIC_OVERHEAD
+    return _CLAIRIC_BODY_LIMIT - (_BYTES_PER_TOKEN * tokens + frame)
 
 
 def _clef_record(model: str) -> Capabilities:
@@ -306,7 +326,7 @@ def _clef_record(model: str) -> Capabilities:
         snapshot_pinnable=False,
         carries_noul_descriptions=True,
         carries_structured_instructions=True,
-        truncates_silently=True,
+        truncates_silently=model not in _CLEF_REFUSES_PAST_CONTEXT,
         confidence={"choice": "undocumented", "score": "undocumented"},
         rounding=Rounding(probability_decimals=4, score_decimals=4),
         opt_in_features=frozenset(),
@@ -359,18 +379,22 @@ def _clairic_record() -> Capabilities:
 
 def _text_tokens(text: str) -> int:
     """A text's tokens as Clef and Clairic count them, each share rounded up: one per ASCII
-    digit and per other ASCII character, not a letter, next to a digit; one per 2.5 UTF-8
-    bytes outside ASCII; one per 2 other ASCII punctuation marks; one per 5 of the rest."""
+    digit and per other ASCII character, not a letter, next to a digit; one per other ASCII
+    control character but tab, LF and CR; one per 2.5 UTF-8 bytes outside ASCII; one per 2
+    other ASCII punctuation marks; one per 5 of the rest, letters and whitespace."""
     ascii_chars = len(text.encode("ascii", "ignore"))
     outside = len(text.encode("utf-8", "surrogatepass")) - ascii_chars
     digits = sum(text.count(digit) for digit in "0123456789")
     near = _NEAR_DIGIT.findall(text)
-    near_marks = sum(not mark.isspace() for mark in near)
+    near_marks = sum(_PUNCTUATION.fullmatch(mark) is not None for mark in near)
+    near_controls = sum(_CONTROL.fullmatch(mark) is not None for mark in near)
     marks = len(_PUNCTUATION.findall(text)) - near_marks
-    rest = ascii_chars - digits - len(near) - marks
+    controls = len(_CONTROL.findall(text)) - near_controls
+    rest = ascii_chars - digits - len(near) - marks - controls
     return (
         digits
         + len(near)
+        + controls
         + math.ceil(outside / _TEXT_OUTSIDE_BYTES)
         + math.ceil(marks / _TEXT_PUNCTUATION_CHARS)
         + math.ceil(rest / _TEXT_WORD_CHARS)
@@ -395,12 +419,14 @@ def _clef_image_tokens(image: ImagePart) -> int:
     return min(_CLEF_MAX_PATCHES, max(_CLEF_MIN_PATCHES, patches)) + _CLEF_IMAGE_MARKERS
 
 
-def _clef_question_tokens(key: str, question: Question) -> int:
-    """One question's tokens: its kind's, its id as sent, its instruction's text, and per
-    label 15 more than its name's and description's text."""
+def _clef_question_tokens(index: int, question: Question) -> int:
+    """One question's tokens: its kind's; its id's, the larger of its key's and of the
+    ``q<index>`` it is sent under should any key miss the wire's pattern, so that adding a
+    question never lowers the estimate of the others; its instruction's text; and per label
+    15 more than its name's and description's text."""
     tokens = (
         _CLEF_QUESTION_TOKENS.get(question.kind, max(_CLEF_QUESTION_TOKENS.values()))
-        + _text_tokens(key)
+        + max(_text_tokens(question.key), _text_tokens(f"q{index}"))
         + _text_tokens(_as_text(question.instruction))
     )
     for label in question.labels:
@@ -411,8 +437,8 @@ def _clef_question_tokens(key: str, question: Question) -> int:
 
 
 class _ClefEstimator:
-    """Clef's estimate: 120 tokens of overhead, the state's text and JSON by
-    :func:`_text_tokens`, each question by :func:`_clef_question_tokens` (80 for a
+    """Clef's estimate: 120 tokens of overhead, a token per state part and the state's text
+    and JSON by :func:`_text_tokens`, each question by :func:`_clef_question_tokens` (80 for a
     ``noul``, 20 for a ``choice`` or ``score``, 15 a label, beside their text), and each
     image by its size, 1,027 tokens where it cannot be read."""
 
@@ -420,7 +446,7 @@ class _ClefEstimator:
         self.margin = _MARGIN
 
     def estimate(self, state: State, questions: Sequence[Question]) -> TokenEstimate:
-        tokens = _CLEF_OVERHEAD
+        tokens = _CLEF_OVERHEAD + len(state.parts) * _CLEF_PART_TOKENS
         for part in state.parts:
             if isinstance(part, ImagePart):
                 tokens += _clef_image_tokens(part)
@@ -428,10 +454,8 @@ class _ClefEstimator:
                 tokens += _text_tokens(part.text)
             else:
                 tokens += _text_tokens(_as_text(part.value))
-        ids = _wire_ids(questions, _CLEF_ID, "q")
         tokens += sum(
-            _clef_question_tokens(key, question)
-            for key, question in zip(ids, questions, strict=True)
+            _clef_question_tokens(index, question) for index, question in enumerate(questions)
         )
         return TokenEstimate(tokens=tokens, margin=self.margin)
 
@@ -537,7 +561,8 @@ class _CloudflareLeaf(HttpLeaf):
         message, whole; codes 3036 and 4006, the daily quota spent, in any error are not
         retryable on any status. A 413 is marked too large by the table; so is an error
         whose code is 3030 and whose message says the input exceeds the trained context,
-        Clairic's refusal of an input past its context, never retryable."""
+        Clairic's refusal of an input past its context, or names the tokens counted and the
+        maximum, Clef's, each never retryable."""
         base = super().map_status(response)
         errors = _envelope_errors(response.content)
         if not errors:
@@ -550,10 +575,10 @@ class _CloudflareLeaf(HttpLeaf):
             *self._credentials,
         )
         quota = any(code in _QUOTA_CODES for code, _ in errors)
-        code_past, words_past = _PAST_CONTEXT
         past_context = any(
             code == code_past and message is not None and words_past in message
             for code, message in errors
+            for code_past, words_past in (_PAST_CONTEXT, _CLEF_PAST_CONTEXT)
         )
         return ProviderError(
             f"HTTP {response.status_code}: {detail}",
@@ -920,7 +945,7 @@ def _sent(wire: JsonValue, questions: Sequence[Question]) -> dict[str, Question]
 
 def _clef_questions(questions: Sequence[Question]) -> dict[str, JsonValue]:
     """The ``questions`` object, under the ids :func:`_wire_ids` gives; the estimator
-    counts the same object, so it counts the ids as sent."""
+    costs each id at the larger of its key and its ``q<index>``, so whichever is sent."""
     ids = _wire_ids(questions, _CLEF_ID, "q")
     return {id_: _clef_question(question) for id_, question in zip(ids, questions, strict=True)}
 
