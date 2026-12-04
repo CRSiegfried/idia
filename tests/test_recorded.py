@@ -840,3 +840,81 @@ def test_an_upgrade_refuses_answers_that_are_not_a_logs(tmp_path: Path, answers:
     log.write_text(json.dumps(document), encoding="utf-8")
     with pytest.raises(ValueError, match="is not a recorded leaf's log"):
         upgrade_log(log)
+
+
+# ----------------------------------------------------------------------------------------
+# A fault's mapped answer holding a value off its type
+# ----------------------------------------------------------------------------------------
+
+
+def _question(key: str, *, is_list: bool) -> Question:
+    return Question(
+        key=key, kind="extraction", instruction=f"{key}?", value_type="text", is_list=is_list
+    )
+
+
+@pytest.mark.parametrize(
+    ("is_list", "mapped", "replayed"),
+    [
+        pytest.param(
+            True,
+            ExtractionAnswer(items=(ExtractionItem(value=cast(Any, None)),)),
+            ExtractionAnswer(items=(ExtractionItem(value=cast(Any, None)),)),
+            id="list-item-none",
+        ),
+        pytest.param(
+            True,
+            ExtractionAnswer(items=(ExtractionItem(value=cast(Any, {"a": [1, "b"]})),)),
+            ExtractionAnswer(items=(ExtractionItem(value=cast(Any, {"a": (1, "b")})),)),
+            id="list-item-object",
+        ),
+        pytest.param(
+            False,
+            ExtractionAnswer(value=cast(Any, {"a": 1})),
+            ExtractionAnswer(value=cast(Any, {"a": 1})),
+            id="scalar-object",
+        ),
+        pytest.param(
+            False,
+            ExtractionAnswer(value=cast(Any, True)),
+            ExtractionAnswer(value=cast(Any, True)),
+            id="scalar-bool",
+        ),
+    ],
+)
+def test_a_faults_mapped_answer_off_its_type_replays_as_recorded(
+    tmp_path: Path, is_list: bool, mapped: ExtractionAnswer, replayed: ExtractionAnswer
+) -> None:
+    log = tmp_path / "off-type.json"
+    wire = WireRequest(state=text_state("Ana"), questions=(_question("q", is_list=is_list),))
+    kinds = capabilities(kinds=frozenset({"extraction"}))
+    recorded = _call(
+        Recorded(Scripted(capabilities=kinds, script=[{"q": mapped}]), log, "once"), wire
+    )
+    fault = recorded.answers["q"]
+    assert isinstance(fault, Fault)
+    assert fault.mapped == mapped
+    again = _call(Recorded(Scripted(capabilities=kinds, script=[]), log, "none"), wire)
+    assert again.answers["q"] == Fault(key="q", failures=fault.failures, mapped=replayed)
+    assert again.raw_body == recorded.raw_body
+
+
+def test_a_value_off_its_type_outside_a_faults_mapped_answer_still_fails_the_load(
+    tmp_path: Path,
+) -> None:
+    log = tmp_path / "off-type.json"
+    wire = WireRequest(state=text_state("Ana"), questions=(_question("q", is_list=False),))
+    kinds = capabilities(kinds=frozenset({"extraction"}))
+    _call(
+        Recorded(
+            Scripted(capabilities=kinds, script=[{"q": ExtractionAnswer(value="x")}]), log, "once"
+        ),
+        wire,
+    )
+    document = json.loads(log.read_text(encoding="utf-8"))
+    (call,) = document["calls"].values()
+    call["entries"][0]["response"]["answers"]["q"]["value"] = None
+    call["entries"][0]["response"]["answers"]["q"]["guess"] = {"a": 1}
+    log.write_text(json.dumps(document), encoding="utf-8")
+    with pytest.raises(ValueError, match="is not a recorded leaf's log"):
+        Recorded(Scripted(capabilities=kinds, script=[]), log, "none")

@@ -18,13 +18,14 @@ that alias drift cannot be detected from it.
 from __future__ import annotations
 
 import base64
+import contextlib
 import dataclasses
 import datetime
 import json
 import math
 import os
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from typing import Final, Literal, cast
 
 import httpx2
@@ -1086,9 +1087,13 @@ def _list_answer(
     extras = _extras(answer)
     if value is not None and not isinstance(value, tuple):
         scalar = _scalar(value, cast(str, question.value_type))
-        return ExtractionAnswer(value=scalar, confidence=confidence, p_null=p_null, extras=extras)
+        with _building():
+            return ExtractionAnswer(
+                value=scalar, confidence=confidence, p_null=p_null, extras=extras
+            )
     if value is None:
-        return ExtractionAnswer(items=None, confidence=confidence, p_null=p_null, extras=extras)
+        with _building():
+            return ExtractionAnswer(items=None, confidence=confidence, p_null=p_null, extras=extras)
     count = len(value)
     spans = _list_array(answer, "spans", count)
     confidences = _list_array(answer, "confidences", count)
@@ -1104,7 +1109,8 @@ def _list_answer(
             value, spans, confidences, p_nulls, strict=True
         )
     )
-    return ExtractionAnswer(items=items, confidence=confidence, p_null=p_null, extras=extras)
+    with _building():
+        return ExtractionAnswer(items=items, confidence=confidence, p_null=p_null, extras=extras)
 
 
 _EXTRAS: Final = (
@@ -1121,13 +1127,27 @@ log probability of the value returned, and the names of the methods behind its
 
 def _extras(answer: Mapping[str, JsonValue]) -> dict[str, JsonValue]:
     """The documented keys the wire sent on this answer, in the order sent, each value as
-    sent; a value JSON cannot carry, a number that overflowed to an infinity, is not the
-    wire's shape."""
+    sent; a value JSON cannot carry, a number that overflowed to an infinity, or one nested
+    too deep to read, is not the wire's shape."""
     extras = {key: held for key, held in answer.items() if key in _EXTRAS}
     for key, held in extras.items():
-        if not _finite(held):
+        try:
+            finite = _finite(held)
+        except RecursionError:
+            raise _Shape(f"{key} nests too deep") from None
+        if not finite:
             raise _Shape(f"{key} {held!r}")
     return extras
+
+
+@contextlib.contextmanager
+def _building() -> Generator[None]:
+    """Around an extraction answer built from what the wire sent: ``extras`` nested deeper
+    than the answer can hold, from the stack it is built on, is not the wire's shape."""
+    try:
+        yield
+    except ValueError as error:
+        raise _Shape(str(error)) from None
 
 
 def _finite(value: JsonValue) -> bool:
@@ -1200,14 +1220,21 @@ def _clairic_read(
         raise _Shape("no value")
     if question.is_list:
         return _list_answer(question, answer, part)
-    return ExtractionAnswer(
-        value=_value(answer.get("value"), question, answer.get("unit", "seconds")),
-        guess=_value(answer.get("guess"), question, answer.get("unit", "seconds")),
-        confidence=_optional_number(answer.get("confidence")),
-        p_null=_optional_number(answer.get("p_null")),
-        span=_single_span(answer, part),
-        extras=_extras(answer),
-    )
+    value = _value(answer.get("value"), question, answer.get("unit", "seconds"))
+    guess = _value(answer.get("guess"), question, answer.get("unit", "seconds"))
+    confidence = _optional_number(answer.get("confidence"))
+    p_null = _optional_number(answer.get("p_null"))
+    span = _single_span(answer, part)
+    extras = _extras(answer)
+    with _building():
+        return ExtractionAnswer(
+            value=value,
+            guess=guess,
+            confidence=confidence,
+            p_null=p_null,
+            span=span,
+            extras=extras,
+        )
 
 
 def _share_client(borrower: _CloudflareLeaf, lender: _CloudflareLeaf) -> None:  # pyright: ignore[reportUnusedFunction]

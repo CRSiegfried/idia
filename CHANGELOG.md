@@ -18,7 +18,7 @@ All notable changes to idia are recorded here. The format follows [Keep a Change
 - Clairic and GLiNER read a list as `items`, each with its value and its span. A Clairic list whose `spans` are not one per item is a `kind_shape` fault, and one whose value is not a list is a `kind_shape` fault observed `value on a list`, where it was a `value_type` fault.
 - Clairic gives each item of a list answer the wire's per-item figures: item k's `confidence` and `p_null` are the k-th of the wire's `confidences` and `p_nulls`, `None` on every item where the wire leaves an array out, and an array of another length than the list's values is a `kind_shape` fault, never shortened to fit. The list keeps its own `confidence` and `p_null`.
 - Clairic answers carry `extras`: `log_probability`, `confidence_method`, `p_null_method`, `span_method` and `grounding_method`, each where the wire sent it on that answer, as sent; a list item's `extras` stays empty, as does every Clef answer's.
-- The `confidence` of 0 Clairic writes for an answer it marks `valid: false` is `None` in the fault's mapped answer, where it was 0.
+- **Breaking.** The `confidence` of 0 Clairic writes for an answer it marks `valid: false` is `None` in the fault's mapped answer, where it was 0. A caller reading that figure from such a fault reads `None` as no figure given.
 - A `Dispatcher` sends the wire requests of a split plan concurrently, where it sent them one after another; outcomes stay in plan order, and the re-asks go out together once the plan's have ended. `ConcurrencyLimit(n)` bounds how many are in a call at once, and `ConcurrencyLimit(1)` restores one at a time. After a credential error, only wire requests not yet called are left unsent; one already in a call runs to its end, so a bad key may cost one refused call per wire request in flight.
 - GLiNER gives each item of a list answer its span's score as `confidence`, the items in the order gliner2 returned them; the list's own `confidence`, every `p_null` and every `extras` stay `None` or empty, as gliner2 measures none of them.
 - **Breaking.** GLiNER's record names its `extraction` confidence formula `span_score`, where it was `top_span_score`, since it now covers each list item's score as well as a value's. A caller matching the formula's name reads the new one.
@@ -27,6 +27,11 @@ All notable changes to idia are recorded here. The format follows [Keep a Change
 - The HTTP harness's cassettes, in idia's tests, are format 3: each stored list answer is written as items, with the same values and spans.
 - Conformance checks L17 and L22 hold each item of a list to the expected item at its position: L17 every figure and `extras`, L22 a `confidence` only for a declared kind and only the wire's own. `ScriptedHarness` adds a list extraction question whose items carry spans, a `p_null` and `extras`.
 - Conformance checks P20 and P21 accept any number of sent wire requests before the stop, each with one failed attempt, and fail a member that makes a call its outcomes do not list.
+
+### Fixed
+
+- The recorded leaf replays a fault whose mapped answer holds a value its declared type refuses, such as a list item whose value is `None` or an object, where the log failed to load: such a value is read back as plain JSON, its arrays as tuples. The log's format is unchanged.
+- Clairic makes an answer whose `extras` value nests too deep to read a `kind_shape` fault naming the key, where the call raised `RecursionError`.
 
 ## [0.3.0] - 2026-11-28
 

@@ -72,7 +72,7 @@ The scripted leaf passes both halves, wrapped for the provider half.
 A script cannot stand in for an SDK, a status mapper, a body or an HTTP client, and the scripted leaf has no `aclose`, so L9, L12, L13, L15, L24 and L30 are not applicable to it, and idia's tests assert that set exactly, both for the scripted leaf and for it under the recorded leaf while recording; L32 checks its `prompt_sent` and notes that it sends no body.
 In the provider half, the scripted leaf's record takes no images, so a wrapped leaf is not applicable to P14 to P18 and P23, a router to P6, P18, P19 and P23, and a fallback to P6, P17, P19 and P23, and the tests assert each set exactly.
 A scripted refusal is a `Refusal` answer, so L23 runs for a record whose `returns_refusal` holds.
-`ScriptedHarness` asks two questions of each kind and a third extraction asking for a list, whose items carry spans, a `p_null` and `extras` with nested keys out of sorted order and no `confidence`, since its record declares none for extraction; so L17 compares items and their `extras`, and L22 checks that no item carries a confidence the record does not declare.
+`ScriptedHarness` asks two questions of each kind and a third extraction asking for a list, whose items carry spans, a `p_null` and `extras` with nested keys out of sorted order and no `confidence`, since its record declares none for extraction; so L17 compares items and their `extras` with `==`, which ignores key order, and L22 checks that no item carries a confidence the record does not declare. The keys out of sorted order serve the recorded leaf's rendering, which keeps the order held, and P19, which fails a replay that changes it.
 
 ## Running it under pytest
 

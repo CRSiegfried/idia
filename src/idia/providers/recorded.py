@@ -625,11 +625,10 @@ def upgrade_log(
 
     A format-2 log is re-keyed for the wire requests its leaf received, its pass counts
     moved and its list answers written as a format-3 log's are. A format-2 log filed each
-    call under its canonical
-    request written with sorted keys, and stored no request, so the order a call was
-    recorded in is gone. Pass ``requests``,
-    each as the recorded leaf's ``call`` would see it, a plan's, a re-ask's and a router
-    member's alike; each is keyed as the log's header names the leaf and model. A request
+    call under its canonical request written with sorted keys, and stored no request, so
+    the order a call was recorded in is gone. Pass ``requests``, each as the recorded leaf's
+    ``call`` would see it, a plan's, a re-ask's and a router member's alike; each is keyed
+    as the log's header names the leaf and model. A request
     whose old key the log holds is re-keyed only when no mapping its caller built, a JSON
     part's value, a structured instruction or the options, has two or more keys at any
     depth, since only then is its order the one it was recorded in: every entry under that

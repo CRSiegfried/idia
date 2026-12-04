@@ -229,7 +229,7 @@ A structured instruction, which Clairic's record does not carry and Fit refuses,
   | `span_method` | the name of the method behind its span: `unique_literal_match`, a span given only where the value matches the text once, as recorded |
   | `grounding_method` | the name of the method by which the value was grounded in the text: `literal_source`, as recorded |
 
-  A typed answer (`date`, `time`, `datetime`, `duration`) came back with none of them, so its `extras` is empty. A value the map cannot hold, a number so large that it reads as an infinity, makes the answer a `Fault` with `Rule.kind_shape` naming the key. Each item's `extras` is empty, the wire reporting nothing on an item beyond its entries in the three arrays.
+  A typed answer (`date`, `time`, `datetime`, `duration`) came back with none of them, so its `extras` is empty. A value the map cannot hold, a number so large that it reads as an infinity or one nested too deep to read, makes the answer a `Fault` with `Rule.kind_shape` naming the key. Each item's `extras` is empty, the wire reporting nothing on an item beyond its entries in the three arrays; the wire does not name the method behind an item's `confidence`, and `confidence_method` names only the answer's, a list's own.
   The wire's other keys, `decoder`, `raw`, `tokens`, `unit`, `retry_input_tokens` and `null_recovered`, are not mapped; the raw body keeps them.
   An answer of type `estimate` or `forecast`, or carrying a distribution's keys, is a `Fault` with `Rule.candidate_shape` naming the candidate.
   The response's `truncated` flag, which says only that some answer is invalid or incomplete, is not read, and Clairic raises no `provider-truncated` warning; `state_text` is ignored.
@@ -300,7 +300,7 @@ The leaf reads no request option: any given draws one `unknown-option` warning n
 - **A failure of the model** in the pass raises a non-retryable `ProviderError` naming the error's class; so does an output with no `entities` map.
 
 **Reading.** The spans under each label are read as `(text, start, end, confidence)`, `start` and `end` character offsets into the text.
-A value is the top span by score, with that score as `confidence` and its `Span(part=0, start, end)`; with no span the value is `None`.
+A value is the top span by score, the first returned at a tie, with that score as `confidence` and its `Span(part=0, start, end)`; with no span the value is `None`.
 A list is `items`, one `ExtractionItem` per span in the order returned, never sorted, merged or deduplicated, each with its text, its `Span` and its score as `confidence`; an empty list is `items` `()`.
 The list's own `confidence` is `None`, since gliner2 scores each span and not the list, and the leaf never derives one from its items' scores.
 No answer or item has a `guess` or a `p_null`, and every `extras` is empty: gliner2 reports nothing on a span beyond its text, offsets and score.

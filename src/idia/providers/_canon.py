@@ -227,7 +227,7 @@ def format_2_hash(name: str, model: str, wire_request: WireRequest) -> str:
 # ----------------------------------------------------------------------------------------
 
 
-def decode(value: object, type_hint: object) -> typing.Any:
+def decode(value: object, type_hint: object, *, lenient: bool = False) -> typing.Any:
     """Rebuild what :func:`encode` wrote for a value of ``type_hint``.
 
     The declared type decides what is built: a tagged object becomes the dataclass of that
@@ -236,6 +236,10 @@ def decode(value: object, type_hint: object) -> typing.Any:
     object a non-finite float, where the type asks for one. A part declared ``JsonValue`` is
     thawed as plain JSON, its arrays made tuples, and never read for tags. Anything the type
     does not admit raises :class:`TypeError`.
+
+    A fault's ``mapped`` answer is decoded leniently, as is everything inside it: a field
+    whose value its declared type refuses is thawed as plain JSON, so an answer that broke a
+    rule by holding a value off its type replays as it was recorded.
     """
     if type_hint is Json:
         return thaw(value)
@@ -244,7 +248,7 @@ def decode(value: object, type_hint: object) -> typing.Any:
     origin = typing.get_origin(type_hint)
     args = typing.get_args(type_hint)
     if origin is typing.Union or origin is types.UnionType:
-        return _union(value, args)
+        return _union(value, args, lenient)
     if origin is typing.Literal:
         if value not in args:
             raise TypeError(f"{value!r} is not one of {args}")
@@ -252,17 +256,19 @@ def decode(value: object, type_hint: object) -> typing.Any:
     if origin is tuple:
         items = _array(value)
         if len(args) == 2 and args[1] is Ellipsis:
-            return tuple(decode(item, args[0]) for item in items)
+            return tuple(decode(item, args[0], lenient=lenient) for item in items)
         if len(items) != len(args):
             raise TypeError(f"{len(items)} items for a tuple of {len(args)}")
-        return tuple(decode(item, arg) for item, arg in zip(items, args, strict=True))
+        return tuple(
+            decode(item, arg, lenient=lenient) for item, arg in zip(items, args, strict=True)
+        )
     if origin is frozenset:
-        return frozenset(decode(item, args[0]) for item in _array(value))
+        return frozenset(decode(item, args[0], lenient=lenient) for item in _array(value))
     if origin is Mapping or origin is dict:
         mapping = _object(value)
-        return {key: decode(item, args[1]) for key, item in mapping.items()}
+        return {key: decode(item, args[1], lenient=lenient) for key, item in mapping.items()}
     if type_hint in _DECODABLE:
-        return _dataclass(_object(value), cast(type, type_hint))
+        return _dataclass(_object(value), cast(type, type_hint), lenient)
     if isinstance(type_hint, type):
         return _type(value, type_hint)
     raise TypeError(f"cannot decode a value declared {type_hint!r}")
@@ -316,7 +322,7 @@ def _time(value: Mapping[str, object], tag: str, kind: type) -> object:
     return datetime.time.fromisoformat(held)
 
 
-def _dataclass(value: Mapping[str, object], kind: type) -> object:
+def _dataclass(value: Mapping[str, object], kind: type, lenient: bool) -> object:
     if value.get("type") != kind.__name__:
         raise TypeError(f"{value.get('type')!r} is not a {kind.__name__}")
     hints = typing.get_type_hints(kind, localns={"JsonValue": Json})
@@ -324,14 +330,29 @@ def _dataclass(value: Mapping[str, object], kind: type) -> object:
     if unknown:
         raise TypeError(f"{kind.__name__} does not admit {sorted(unknown)}")
     held = {
-        field.name: decode(value[field.name], hints[field.name])
+        field.name: _field(
+            value[field.name],
+            hints[field.name],
+            lenient or (kind is Fault and field.name == "mapped"),
+        )
         for field in dataclasses.fields(kind)
         if field.name in value
     }
     return kind(**held)
 
 
-def _union(value: object, args: Sequence[object]) -> object:
+def _field(value: object, type_hint: object, lenient: bool) -> typing.Any:
+    """A dataclass field decoded as its type declares, or, decoded leniently, thawed as plain
+    JSON where that type refuses it."""
+    if not lenient:
+        return decode(value, type_hint)
+    try:
+        return decode(value, type_hint, lenient=True)
+    except TypeError:
+        return thaw(value)
+
+
+def _union(value: object, args: Sequence[object], lenient: bool) -> object:
     """Pick the member of the union the value was written as, then decode it as that."""
     if value is None:
         if type(None) in args:
@@ -342,16 +363,16 @@ def _union(value: object, args: Sequence[object]) -> object:
         tag = mapping.get("type")
         for arg in args:
             if isinstance(arg, type) and arg.__name__ == tag and arg is not type(None):
-                return decode(mapping, arg)
+                return decode(mapping, arg, lenient=lenient)
         for arg in args:
             if arg is Json or typing.get_origin(arg) in (Mapping, dict):
-                return decode(mapping, arg)
+                return decode(mapping, arg, lenient=lenient)
         raise TypeError(f"no member of {args} is tagged {tag!r}")
     if isinstance(value, list | tuple):
         items = cast(Sequence[object], value)
         for arg in args:
             if arg is Json or typing.get_origin(arg) in (tuple, frozenset):
-                return decode(items, arg)
+                return decode(items, arg, lenient=lenient)
         raise TypeError(f"no member of {args} is an array")
     if isinstance(value, str):
         for arg in args:

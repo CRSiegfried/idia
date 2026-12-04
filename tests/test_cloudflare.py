@@ -12,6 +12,7 @@ import datetime
 import json
 import math
 import re
+import sys
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import replace
 from pathlib import Path
@@ -59,6 +60,8 @@ from idia.providers.cloudflare import (
     _CLEF_ID,  # pyright: ignore[reportPrivateUsage]
     Clairic,
     Clef,
+    _building,
+    _Shape,
     _share_client,
 )
 from idia.providers.http import OTHER_LOOP
@@ -1285,6 +1288,55 @@ def test_clairic_list_spans_must_be_one_per_item() -> None:
         (Rule.kind_shape, "1 spans for 2 items")
     ]
     assert fault.mapped is None
+
+
+def test_clairic_extras_nested_up_to_and_past_the_recursion_limit_raise_only_provider_errors() -> (
+    None
+):
+    """A documented key nested at every depth up to past the recursion limit: the call
+    returns, the answer mapped or a ``kind_shape`` fault the leaf built where the value nests
+    too deep to read, or raises ``ProviderError`` where the body does; nothing else escapes."""
+    questions = (_extraction("one", "text"), _extraction("many", "text", is_list=True))
+    template = json.dumps(
+        _envelope(
+            _clairic_result(
+                {
+                    "one": {"type": "text", "value": "a", "log_probability": "@"},
+                    "many": {"type": "list", "value": ["a"], "log_probability": "@"},
+                }
+            )
+        )
+    )
+    observed: set[tuple[str, ...]] = set()
+    for depth in range(1, sys.getrecursionlimit() + 10):
+        nested = "[" * depth + "0.5" + "]" * depth
+        content = template.replace('"@"', nested).encode()
+        wire = _Wire(httpx2.Response(200, headers={"cf-ai-req-id": _RAY}, content=content))
+        try:
+            response = _call(_clairic(wire), WireRequest(state=TEXT, questions=questions))
+        except ProviderError:
+            observed.add(("raised",))
+            continue
+        for answer in response.answers.values():
+            if isinstance(answer, Fault):
+                assert answer.mapped is None
+                observed.add(tuple(f"{f.rule}:{f.observed}" for f in answer.failures))
+            else:
+                observed.add(("mapped",))
+    assert observed == {
+        ("mapped",),
+        ("kind_shape:log_probability nests too deep",),
+        ("raised",),
+    }
+
+
+def test_clairic_an_answer_whose_extras_nest_too_deep_to_build_is_not_the_wires_shape() -> None:
+    deep: object = 0.5
+    for _ in range(sys.getrecursionlimit() + 10):
+        deep = (deep,)
+    with pytest.raises(_Shape) as raised, _building():
+        ExtractionAnswer(value="a", extras={"log_probability": cast(Any, deep)})
+    assert raised.value.observed == "ExtractionAnswer.extras nests too deep"
 
 
 def test_clairic_truncated_adds_no_warning_and_the_usage_is_kept_raw() -> None:
