@@ -1,0 +1,321 @@
+{
+  "expected": {
+    "q00": {
+      "type": "NoulAnswer",
+      "probability": 0.9999999999999998,
+      "confidence": null,
+      "off_label_mass": 0.0,
+      "derived": []
+    }
+  },
+  "features": [],
+  "format": 3,
+  "leaf": "openai-chat",
+  "model": "gpt-4.1",
+  "request": {
+    "body": {
+      "model": "gpt-4.1",
+      "messages": [
+        {
+          "role": "system",
+          "content": "Answer with the letter of one option only."
+        },
+        {
+          "role": "user",
+          "content": "Air uh #55864 discrepancy art deliverys city had 70 voucher way interruptions relationship power word step - Didn't well technology doesn't that uh minute. Tree street unfortunately 10/09 research warranty cost worker don't right as baby - \"70% effort assessors obviously foot Rookwood wife hasn't Halloran road statement right change I'll reasonable arrangements definitely\"! Matter wife routers company child people Garnet apparentlys an practice power picture - Subsequents Tenby you're rain signature beneficiary ground invoice estimate right teacher figure door love courier would 74 warranty, Truth area season reading worker statements which price isn't face kind be college air mother arm minute product (friend itinerary).\nSpeaker 1: Picture beneficiary inconvenients deliverys receipts Quillon street of their 42 kind claimant?\nAgent: \"People form news field field Fenwick activity school tracking school right life\".\nAgent: Life we're 25/02 6,415 definitely I'd you're overdrafts firmware.\nSpeaker 2: Body population uh adjustment hair hmm development girl exchanges 71?\nSpeaker 1: Honestly work procurements out \u00a32289.56 matter student 98 question Ostrander? \"#68771 foot tracking authenticate door 22/07 engineers Fenwick \u00a33559.86 moment were need original\". More back cost plumber statement education family decision paper would. Signature has job it's procurement genuinelys sense liabilitys doctor? 7% diagnose technology issue refund plumbers image program it arrangement hmm okay been Marlowe student - Saltash work price water there law inconvenient straightforwards a \u00a32256.27 practice I'd? You've it's eye haven't eligibility step back body plumber foot study vouchers tracking teacher? Vantage appointment firmware Thornbury don't!\nAgent: Exchange parent street one worker doesn't - That's Vantage excess body transfer Calder actually literally - \"Receipt price receipt art group \u00a33836.77 sorry patient view position\". \"Frustrating estimate all time obviously change wasn't show truth 06:50 98% it news notwithstandings Westerley education\" (player Rookwood).\nCaller: Claimant case liability Marlowe electrician would 67 or year company organization oil wouldn't people (there's official). \"Halloran with verification lot #49077 report doctor space couple car\", War team but value technology home man right a matter appointment court uh war procurement rain change work! Part had approximate doesn't side outages day we've 14% home money wouldn't? 5/02 back amendments as moment reboot faults part \u00a34107.16 6,721 arrangement experience interest world source project rain (installation boy). Mother effect arm you're discrepancy Thornbury!\nCaller: Technology hmm party estimates \u00a34346.26 dispatchs approximate subscription. \"Reboot wouldn't position 15:47 statement I'd I've son\". Lot Garnet reconcile player type product replacements be court a tracking control maintenance - Team who they're we've minute is like reasonable wasn't question! Unfortunately replacement like had vouchers with player position Yarrow - Love image weather on Ostrander balance 43 previouss was support history interruption Brackley road 34 9,968 -\nAgent: Thanks experience plan Kesterton population invoice itinerarys computer Rookwood? Reading isn't additional at statement mortgage warranty, Garnet test exchange program that's signature outage role that's inconvenient escalate you're country. Uh there's city hour difference hmm,\nSpeaker 2: Warehouse appointment out their Marlowe compensations 7,110 room they're movie so on (we're age) -\nSpeaker 1: Sorry is service action broadband amendment! \"04:08 Fenwick faults room part like Dunmore hmm didn't effort haven't broadbands had\", Reboot 97 electricians house Tenby evidence year difference 18:43 #50632 place subscription. There's \u00a32709.33 book story I've Garnet as assessor name you've project at thanks #97941 official area program. Idea Saltash activity Elsworth air program hmm situation minute fact 94% 56 43 64%. Infrastructure excess \n\nDoes the text mention a refund?\n\nA. Yes\nB. No"
+        }
+      ],
+      "logprobs": true,
+      "max_completion_tokens": 1,
+      "temperature": 0.0,
+      "top_logprobs": 20
+    },
+    "headers": {
+      "accept": "application/json",
+      "accept-encoding": "gzip, deflate",
+      "authorization": "<filtered>",
+      "connection": "keep-alive",
+      "content-length": "4298",
+      "content-type": "application/json",
+      "host": "api.openai.com",
+      "x-stainless-async": "async:asyncio",
+      "x-stainless-lang": "python",
+      "x-stainless-package-version": "3.36.0",
+      "x-stainless-raw-response": "true",
+      "x-stainless-retry-count": "0"
+    },
+    "method": "POST",
+    "url": "https://api.openai.com/v1/chat/completions"
+  },
+  "response": {
+    "body": {
+      "id": "chatcmpl-ErWUEluz9c1IzlEVbLEI9PHyyGir2",
+      "object": "chat.completion",
+      "created": 1796424970,
+      "model": "gpt-4.1-2025-04-14",
+      "choices": [
+        {
+          "index": 0,
+          "message": {
+            "role": "assistant",
+            "content": "A",
+            "refusal": null,
+            "annotations": []
+          },
+          "logprobs": {
+            "content": [
+              {
+                "token": "A",
+                "logprob": 0.0,
+                "bytes": [
+                  65
+                ],
+                "top_logprobs": [
+                  {
+                    "token": "A",
+                    "logprob": 0.0,
+                    "bytes": [
+                      65
+                    ]
+                  },
+                  {
+                    "token": "\u0410",
+                    "logprob": -31.0390625,
+                    "bytes": [
+                      208,
+                      144
+                    ]
+                  },
+                  {
+                    "token": "\uff21",
+                    "logprob": -31.15625,
+                    "bytes": [
+                      239,
+                      188,
+                      161
+                    ]
+                  },
+                  {
+                    "token": "\tA",
+                    "logprob": -32.65625,
+                    "bytes": [
+                      9,
+                      65
+                    ]
+                  },
+                  {
+                    "token": " A",
+                    "logprob": -32.6796875,
+                    "bytes": [
+                      32,
+                      65
+                    ]
+                  },
+                  {
+                    "token": "*A",
+                    "logprob": -33.171875,
+                    "bytes": [
+                      42,
+                      65
+                    ]
+                  },
+                  {
+                    "token": ":A",
+                    "logprob": -34.21875,
+                    "bytes": [
+                      58,
+                      65
+                    ]
+                  },
+                  {
+                    "token": "\u0391",
+                    "logprob": -34.46875,
+                    "bytes": [
+                      206,
+                      145
+                    ]
+                  },
+                  {
+                    "token": "_A",
+                    "logprob": -35.8359375,
+                    "bytes": [
+                      95,
+                      65
+                    ]
+                  },
+                  {
+                    "token": "Answer",
+                    "logprob": -35.98046875,
+                    "bytes": [
+                      65,
+                      110,
+                      115,
+                      119,
+                      101,
+                      114
+                    ]
+                  },
+                  {
+                    "token": "A\u7ea7",
+                    "logprob": -36.05859375,
+                    "bytes": [
+                      65,
+                      231,
+                      186,
+                      167
+                    ]
+                  },
+                  {
+                    "token": "B",
+                    "logprob": -36.08203125,
+                    "bytes": [
+                      66
+                    ]
+                  },
+                  {
+                    "token": "(A",
+                    "logprob": -36.3671875,
+                    "bytes": [
+                      40,
+                      65
+                    ]
+                  },
+                  {
+                    "token": ">A",
+                    "logprob": -37.01171875,
+                    "bytes": [
+                      62,
+                      65
+                    ]
+                  },
+                  {
+                    "token": "'A",
+                    "logprob": -37.76953125,
+                    "bytes": [
+                      39,
+                      65
+                    ]
+                  },
+                  {
+                    "token": "**",
+                    "logprob": -37.8203125,
+                    "bytes": [
+                      42,
+                      42
+                    ]
+                  },
+                  {
+                    "token": "ANSWER",
+                    "logprob": -39.0625,
+                    "bytes": [
+                      65,
+                      78,
+                      83,
+                      87,
+                      69,
+                      82
+                    ]
+                  },
+                  {
+                    "token": "Option",
+                    "logprob": -39.37109375,
+                    "bytes": [
+                      79,
+                      112,
+                      116,
+                      105,
+                      111,
+                      110
+                    ]
+                  },
+                  {
+                    "token": ".A",
+                    "logprob": -39.396484375,
+                    "bytes": [
+                      46,
+                      65
+                    ]
+                  },
+                  {
+                    "token": "a",
+                    "logprob": -39.8515625,
+                    "bytes": [
+                      97
+                    ]
+                  }
+                ]
+              }
+            ],
+            "refusal": null
+          },
+          "finish_reason": "length"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 821,
+        "completion_tokens": 1,
+        "total_tokens": 822,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "audio_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "audio_tokens": 0,
+          "accepted_prediction_tokens": 0,
+          "rejected_prediction_tokens": 0
+        }
+      },
+      "service_tier": "default",
+      "system_fingerprint": "fp_6398afc7d4"
+    },
+    "headers": {
+      "access-control-expose-headers": "X-Request-ID, CF-Ray, CF-Ray",
+      "alt-svc": "h3=\":443\"; ma=86400",
+      "cf-cache-status": "DYNAMIC",
+      "connection": "keep-alive",
+      "content-encoding": "gzip",
+      "content-type": "application/json",
+      "date": "Fri, 04 Dec 2026 22:56:10 GMT",
+      "openai-organization": "<filtered>",
+      "openai-processing-ms": "258",
+      "openai-project": "<filtered>",
+      "openai-version": "2020-10-01",
+      "server": "cloudflare",
+      "set-cookie": "<filtered>",
+      "strict-transport-security": "max-age=31536000; includeSubDomains; preload",
+      "transfer-encoding": "chunked",
+      "vary": "Origin",
+      "x-content-type-options": "nosniff",
+      "x-openai-proxy-wasm": "v0.1",
+      "x-request-id": "req_92785bfa16b246ef8c02f89cd6fc3bf9",
+      "x-sd-band": "0",
+      "x-sd-route-type": "1",
+      "x-sd-routed-to": "u54"
+    },
+    "status": 200
+  },
+  "wire_request": {
+    "type": "WireRequest",
+    "state": {
+      "type": "State",
+      "parts": [
+        {
+          "type": "TextPart",
+          "text": "Air uh #55864 discrepancy art deliverys city had 70 voucher way interruptions relationship power word step - Didn't well technology doesn't that uh minute. Tree street unfortunately 10/09 research warranty cost worker don't right as baby - \"70% effort assessors obviously foot Rookwood wife hasn't Halloran road statement right change I'll reasonable arrangements definitely\"! Matter wife routers company child people Garnet apparentlys an practice power picture - Subsequents Tenby you're rain signature beneficiary ground invoice estimate right teacher figure door love courier would 74 warranty, Truth area season reading worker statements which price isn't face kind be college air mother arm minute product (friend itinerary).\nSpeaker 1: Picture beneficiary inconvenients deliverys receipts Quillon street of their 42 kind claimant?\nAgent: \"People form news field field Fenwick activity school tracking school right life\".\nAgent: Life we're 25/02 6,415 definitely I'd you're overdrafts firmware.\nSpeaker 2: Body population uh adjustment hair hmm development girl exchanges 71?\nSpeaker 1: Honestly work procurements out \u00a32289.56 matter student 98 question Ostrander? \"#68771 foot tracking authenticate door 22/07 engineers Fenwick \u00a33559.86 moment were need original\". More back cost plumber statement education family decision paper would. Signature has job it's procurement genuinelys sense liabilitys doctor? 7% diagnose technology issue refund plumbers image program it arrangement hmm okay been Marlowe student - Saltash work price water there law inconvenient straightforwards a \u00a32256.27 practice I'd? You've it's eye haven't eligibility step back body plumber foot study vouchers tracking teacher? Vantage appointment firmware Thornbury don't!\nAgent: Exchange parent street one worker doesn't - That's Vantage excess body transfer Calder actually literally - \"Receipt price receipt art group \u00a33836.77 sorry patient view position\". \"Frustrating estimate all time obviously change wasn't show truth 06:50 98% it news notwithstandings Westerley education\" (player Rookwood).\nCaller: Claimant case liability Marlowe electrician would 67 or year company organization oil wouldn't people (there's official). \"Halloran with verification lot #49077 report doctor space couple car\", War team but value technology home man right a matter appointment court uh war procurement rain change work! Part had approximate doesn't side outages day we've 14% home money wouldn't? 5/02 back amendments as moment reboot faults part \u00a34107.16 6,721 arrangement experience interest world source project rain (installation boy). Mother effect arm you're discrepancy Thornbury!\nCaller: Technology hmm party estimates \u00a34346.26 dispatchs approximate subscription. \"Reboot wouldn't position 15:47 statement I'd I've son\". Lot Garnet reconcile player type product replacements be court a tracking control maintenance - Team who they're we've minute is like reasonable wasn't question! Unfortunately replacement like had vouchers with player position Yarrow - Love image weather on Ostrander balance 43 previouss was support history interruption Brackley road 34 9,968 -\nAgent: Thanks experience plan Kesterton population invoice itinerarys computer Rookwood? Reading isn't additional at statement mortgage warranty, Garnet test exchange program that's signature outage role that's inconvenient escalate you're country. Uh there's city hour difference hmm,\nSpeaker 2: Warehouse appointment out their Marlowe compensations 7,110 room they're movie so on (we're age) -\nSpeaker 1: Sorry is service action broadband amendment! \"04:08 Fenwick faults room part like Dunmore hmm didn't effort haven't broadbands had\", Reboot 97 electricians house Tenby evidence year difference 18:43 #50632 place subscription. There's \u00a32709.33 book story I've Garnet as assessor name you've project at thanks #97941 official area program. Idea Saltash activity Elsworth air program hmm situation minute fact 94% 56 43 64%. Infrastructure excess "
+        }
+      ]
+    },
+    "questions": [
+      {
+        "type": "Question",
+        "key": "q00",
+        "kind": "noul",
+        "instruction": "Does the text mention a refund?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      }
+    ]
+  }
+}

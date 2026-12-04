@@ -1,0 +1,86 @@
+{
+ "leaf": "openai-chat",
+ "model": "gpt-4.1",
+ "about": "Each body's family and parameters, rebuilt by tests/_openai_calibration.py, the SHA-256 of what the leaf sent, the input tokens the wire counted, and the cassette it is kept whole in, if any.",
+ "measurements": [
+  {
+   "family": "text",
+   "name": "prose-10k",
+   "parameters": {
+    "state": {
+     "kind": "prose",
+     "chars": 40000
+    }
+   },
+   "sha256": "2978032253a0560caacf15db7a95e71e0f82c6be1ae48f3adc115fadc8f45435",
+   "input_tokens": 8101,
+   "cassette": "prose-10k"
+  },
+  {
+   "family": "text",
+   "name": "cjk-10k",
+   "parameters": {
+    "state": {
+     "kind": "cjk",
+     "chars": 10000
+    }
+   },
+   "sha256": "23ae4fb47fa1629f19ae6c664ec7de443b11916daf8c7acbcfeffacc29d3ce42",
+   "input_tokens": 10401,
+   "cassette": "cjk-10k"
+  },
+  {
+   "family": "text",
+   "name": "records-10k",
+   "parameters": {
+    "state": {
+     "kind": "records",
+     "chars": 30000
+    }
+   },
+   "sha256": "f400b861db95287532b9ad861ab2f247e1ce6e5af564501efe171795836a98ad",
+   "input_tokens": 9385,
+   "cassette": "records-10k"
+  },
+  {
+   "family": "text",
+   "name": "prose-1k",
+   "parameters": {
+    "state": {
+     "kind": "prose",
+     "chars": 4000
+    }
+   },
+   "sha256": "959b449cd7d6c694999df8c659669751c8bb215e49b8b963d1c75fa8c22d64bc",
+   "input_tokens": 821,
+   "cassette": "prose-1k"
+  },
+  {
+   "family": "labels",
+   "name": "labels-20",
+   "parameters": {
+    "questions": {
+     "kind": "choice",
+     "labels": 20,
+     "described": 120
+    }
+   },
+   "sha256": "ced1250bd195e53a0bd8303bdf0a7d2bd83df460d45faa36e0a5da350b1e24b3",
+   "input_tokens": 823,
+   "cassette": "labels-20"
+  },
+  {
+   "family": "text",
+   "name": "prose-100k",
+   "parameters": {
+    "state": {
+     "kind": "prose",
+     "chars": 503081
+    }
+   },
+   "sha256": "c2899743813ac39d05c35d52097d8c021e8cb6aed65c9ec584c31a9a6798136e",
+   "input_tokens": 104010,
+   "cassette": null
+  }
+ ]
+}

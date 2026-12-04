@@ -1,0 +1,487 @@
+{
+  "expected": {
+    "q00": {
+      "type": "LabelAnswer",
+      "probabilities": [
+        [
+          "option 0",
+          0.00124880871819714
+        ],
+        [
+          "option 1",
+          0.646898931583752
+        ],
+        [
+          "option 2",
+          0.00016900788158556132
+        ],
+        [
+          "option 3",
+          0.00015876821167990938
+        ],
+        [
+          "option 4",
+          0.34626004622692763
+        ],
+        [
+          "option 5",
+          5.661054925484961e-05
+        ],
+        [
+          "option 6",
+          3.542597649861799e-05
+        ],
+        [
+          "option 7",
+          0.002483552690219685
+        ],
+        [
+          "option 8",
+          7.542625646919141e-06
+        ],
+        [
+          "option 9",
+          0.00024590501670980133
+        ],
+        [
+          "option 10",
+          0.0009725732076383299
+        ],
+        [
+          "option 11",
+          0.0012294477335663752
+        ],
+        [
+          "option 12",
+          0.0001275738420690504
+        ],
+        [
+          "option 13",
+          3.2255718663997265e-05
+        ],
+        [
+          "option 14",
+          7.156243965051165e-05
+        ],
+        [
+          "option 15",
+          1.462204678403381e-06
+        ],
+        [
+          "option 16",
+          3.2120374114935643e-07
+        ],
+        [
+          "option 17",
+          0.0
+        ],
+        [
+          "option 18",
+          2.0416952005214341e-07
+        ],
+        [
+          "option 19",
+          0.0
+        ]
+      ],
+      "confidence": null,
+      "chosen": "option 1",
+      "expected_level": null,
+      "echo": null,
+      "echo_of": null,
+      "off_label_mass": 7.409583542283826e-07,
+      "derived": [
+        "chosen"
+      ]
+    }
+  },
+  "features": [],
+  "format": 3,
+  "leaf": "openai-chat",
+  "model": "gpt-4.1",
+  "request": {
+    "body": {
+      "model": "gpt-4.1",
+      "messages": [
+        {
+          "role": "system",
+          "content": "Answer with the letter of one option only."
+        },
+        {
+          "role": "user",
+          "content": "Air uh #55864 discrepancy art deliverys city had 70 voucher way interruptions relationship power word step - Didn't well technology doesn't that uh minute. Tree street unfortunately 10/09 research warranty cost worker don't right as baby - \"70% effort assessors obviously foot Rookwood wife hasn't Halloran road statement right change I'll reasonable arrangements definitely\"! Matter wife routers company child people Garnet apparentlys an practice power picture - Subsequents Tenby you're rain signature beneficiary ground invoice estimate right teacher figure door love courier would 74 warranty, Truth area season reading worker statements which price isn't face kind be college air mother arm minute product (friend itinerary).\nSpeaker 1: Picture beneficiary inconvenients deliverys receipts Quillon street of their 42 kind claimant?\nAgent: \"People form news field field Fenwick activity school tracking school right life\".\nAgent: Life we're 25/02 6,415 definitely I'd you're overdrafts firmware.\n\nWhich option fits the text best?\n\nA. option 0: Agent: Rookwood but appropriate broadband beneficiarys it's mortgage radiator service state 5,099 I'll readings! \"31 7 w\nB. option 1: Caller: Passwords reference would reboot account. Quillon appointment court refurbish can't Tenby show wife - \"Thing sub\nC. option 2: Caller: Change war frustrating 13/11 compensation player apparently there Dunmore technology reconciles -\nSpeaker 2: Wif\nD. option 3: Installation program word that diagnoses father wouldn't you're frustrating court unacceptable month diagnose case Pello\nE. option 4: Caller: Role previous 8,317 Fenwick uh evidence arrangements Pellow thing (Vantage I'm). Deliverys I'd hmm of mother sep\nF. option 5: Didn't Ostrander site I'm estimate claimant report age reboot reference have troubleshoot place um model? Effect record \nG. option 6: The with side authenticate or attention jurisdiction. 61% voucher appointment be plumber 17:12 router 96% but 51 oil fru\nH. option 7: Kesterton original so yeah by when inconvenient force tracking power it's you're discrepancy! \"Would voice type teacher \nI. option 8: \"Business Marlowe that age official\". Escalates tree data test Westerley #13026 money genuinely court verification chang\nJ. option 9: Marlowe to control Ardent original moment health postpones baby people project (mortgage they). Kesterton voice thanks w\nK. option 10: Caller: Door additional actuallys won't inconvenient Dunmore surveyor voice change Garnet be report year report Calder c\nL. option 11: Couple 33 appropriate tree wife model \u00a3116.27 health organization light. \"1,414 view official teacher yeah won't center\"\nM. option 12: Caller: Claimant jurisdiction idea son need statement compensation issue member transfer road 5,749 reason but 21/05 exc\nN. option 13: North relevant power transfer jurisdictions unacceptable position have!\nCaller: Acknowledge reconcile unfortunately 22 u\nO. option 14: \"Doesn't couldn't week Westerley unacceptable research book book postpone Elsworth by not figure hand\". \"Home hmm hasn't\nP. option 15: Question organization Marlowe 22/10 star can't - Fenwick Saltash work assessor Calder so - Schedule well are Garnet refe\nQ. option 16: #49053 #86905 season okay frustratings field hasn't schedules service college parcel back. Okay would Dunmore student Os\nR. option 17: Leader there's there's reconciles need their I'd estimate company warehouse effect postpone one infrastructure on okay w\nS. option 18: Arm Thornbury don't form we're their jurisdiction genuinely the adjustment?\nSpeaker 1: \"Policy don't right head developm\nT. option 19: Space record we're piece Ardent role 3,054 they're season they're Fenwick record class college dispatch trackings - \"For"
+        }
+      ],
+      "logprobs": true,
+      "max_completion_tokens": 1,
+      "temperature": 0.0,
+      "top_logprobs": 20
+    },
+    "headers": {
+      "accept": "application/json",
+      "accept-encoding": "gzip, deflate",
+      "authorization": "<filtered>",
+      "connection": "keep-alive",
+      "content-length": "3983",
+      "content-type": "application/json",
+      "host": "api.openai.com",
+      "x-stainless-async": "async:asyncio",
+      "x-stainless-lang": "python",
+      "x-stainless-package-version": "3.36.0",
+      "x-stainless-raw-response": "true",
+      "x-stainless-retry-count": "0"
+    },
+    "method": "POST",
+    "url": "https://api.openai.com/v1/chat/completions"
+  },
+  "response": {
+    "body": {
+      "id": "chatcmpl-ErWUFblvtas1Zw6EN1xgi4p3vCjvM",
+      "object": "chat.completion",
+      "created": 1796424971,
+      "model": "gpt-4.1-2025-04-14",
+      "choices": [
+        {
+          "index": 0,
+          "message": {
+            "role": "assistant",
+            "content": "B",
+            "refusal": null,
+            "annotations": []
+          },
+          "logprobs": {
+            "content": [
+              {
+                "token": "B",
+                "logprob": -0.4355659484863281,
+                "bytes": [
+                  66
+                ],
+                "top_logprobs": [
+                  {
+                    "token": "B",
+                    "logprob": -0.4355659484863281,
+                    "bytes": [
+                      66
+                    ]
+                  },
+                  {
+                    "token": "E",
+                    "logprob": -1.0605659484863281,
+                    "bytes": [
+                      69
+                    ]
+                  },
+                  {
+                    "token": "H",
+                    "logprob": -5.998065948486328,
+                    "bytes": [
+                      72
+                    ]
+                  },
+                  {
+                    "token": "A",
+                    "logprob": -6.685565948486328,
+                    "bytes": [
+                      65
+                    ]
+                  },
+                  {
+                    "token": "L",
+                    "logprob": -6.701190948486328,
+                    "bytes": [
+                      76
+                    ]
+                  },
+                  {
+                    "token": "K",
+                    "logprob": -6.935565948486328,
+                    "bytes": [
+                      75
+                    ]
+                  },
+                  {
+                    "token": "J",
+                    "logprob": -8.310565948486328,
+                    "bytes": [
+                      74
+                    ]
+                  },
+                  {
+                    "token": "C",
+                    "logprob": -8.685565948486328,
+                    "bytes": [
+                      67
+                    ]
+                  },
+                  {
+                    "token": "D",
+                    "logprob": -8.748065948486328,
+                    "bytes": [
+                      68
+                    ]
+                  },
+                  {
+                    "token": "M",
+                    "logprob": -8.966815948486328,
+                    "bytes": [
+                      77
+                    ]
+                  },
+                  {
+                    "token": "O",
+                    "logprob": -9.544940948486328,
+                    "bytes": [
+                      79
+                    ]
+                  },
+                  {
+                    "token": "F",
+                    "logprob": -9.779315948486328,
+                    "bytes": [
+                      70
+                    ]
+                  },
+                  {
+                    "token": "G",
+                    "logprob": -10.248065948486328,
+                    "bytes": [
+                      71
+                    ]
+                  },
+                  {
+                    "token": "N",
+                    "logprob": -10.341815948486328,
+                    "bytes": [
+                      78
+                    ]
+                  },
+                  {
+                    "token": "I",
+                    "logprob": -11.794940948486328,
+                    "bytes": [
+                      73
+                    ]
+                  },
+                  {
+                    "token": "Option",
+                    "logprob": -13.404315948486328,
+                    "bytes": [
+                      79,
+                      112,
+                      116,
+                      105,
+                      111,
+                      110
+                    ]
+                  },
+                  {
+                    "token": "P",
+                    "logprob": -13.435565948486328,
+                    "bytes": [
+                      80
+                    ]
+                  },
+                  {
+                    "token": "Q",
+                    "logprob": -14.951190948486328,
+                    "bytes": [
+                      81
+                    ]
+                  },
+                  {
+                    "token": "S",
+                    "logprob": -15.404315948486328,
+                    "bytes": [
+                      83
+                    ]
+                  },
+                  {
+                    "token": "option",
+                    "logprob": -16.451190948486328,
+                    "bytes": [
+                      111,
+                      112,
+                      116,
+                      105,
+                      111,
+                      110
+                    ]
+                  }
+                ]
+              }
+            ],
+            "refusal": null
+          },
+          "finish_reason": "length"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 823,
+        "completion_tokens": 1,
+        "total_tokens": 824,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "audio_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "audio_tokens": 0,
+          "accepted_prediction_tokens": 0,
+          "rejected_prediction_tokens": 0
+        }
+      },
+      "service_tier": "default",
+      "system_fingerprint": "fp_6398afc7d4"
+    },
+    "headers": {
+      "access-control-expose-headers": "X-Request-ID, CF-Ray, CF-Ray",
+      "alt-svc": "h3=\":443\"; ma=86400",
+      "cf-cache-status": "DYNAMIC",
+      "connection": "keep-alive",
+      "content-encoding": "gzip",
+      "content-type": "application/json",
+      "date": "Fri, 04 Dec 2026 22:56:11 GMT",
+      "openai-organization": "<filtered>",
+      "openai-processing-ms": "218",
+      "openai-project": "<filtered>",
+      "openai-version": "2020-10-01",
+      "server": "cloudflare",
+      "set-cookie": "<filtered>",
+      "strict-transport-security": "max-age=31536000; includeSubDomains; preload",
+      "transfer-encoding": "chunked",
+      "vary": "Origin",
+      "x-content-type-options": "nosniff",
+      "x-openai-proxy-wasm": "v0.1",
+      "x-request-id": "req_d3fe335c14aa4dae87bf229e36c57acc",
+      "x-sd-band": "0",
+      "x-sd-route-type": "1",
+      "x-sd-routed-to": "u64"
+    },
+    "status": 200
+  },
+  "wire_request": {
+    "type": "WireRequest",
+    "state": {
+      "type": "State",
+      "parts": [
+        {
+          "type": "TextPart",
+          "text": "Air uh #55864 discrepancy art deliverys city had 70 voucher way interruptions relationship power word step - Didn't well technology doesn't that uh minute. Tree street unfortunately 10/09 research warranty cost worker don't right as baby - \"70% effort assessors obviously foot Rookwood wife hasn't Halloran road statement right change I'll reasonable arrangements definitely\"! Matter wife routers company child people Garnet apparentlys an practice power picture - Subsequents Tenby you're rain signature beneficiary ground invoice estimate right teacher figure door love courier would 74 warranty, Truth area season reading worker statements which price isn't face kind be college air mother arm minute product (friend itinerary).\nSpeaker 1: Picture beneficiary inconvenients deliverys receipts Quillon street of their 42 kind claimant?\nAgent: \"People form news field field Fenwick activity school tracking school right life\".\nAgent: Life we're 25/02 6,415 definitely I'd you're overdrafts firmware."
+        }
+      ]
+    },
+    "questions": [
+      {
+        "type": "Question",
+        "key": "q00",
+        "kind": "choice",
+        "instruction": "Which option fits the text best?",
+        "labels": [
+          {
+            "type": "Label",
+            "name": "option 0",
+            "description": "Agent: Rookwood but appropriate broadband beneficiarys it's mortgage radiator service state 5,099 I'll readings! \"31 7 w"
+          },
+          {
+            "type": "Label",
+            "name": "option 1",
+            "description": "Caller: Passwords reference would reboot account. Quillon appointment court refurbish can't Tenby show wife - \"Thing sub"
+          },
+          {
+            "type": "Label",
+            "name": "option 2",
+            "description": "Caller: Change war frustrating 13/11 compensation player apparently there Dunmore technology reconciles -\nSpeaker 2: Wif"
+          },
+          {
+            "type": "Label",
+            "name": "option 3",
+            "description": "Installation program word that diagnoses father wouldn't you're frustrating court unacceptable month diagnose case Pello"
+          },
+          {
+            "type": "Label",
+            "name": "option 4",
+            "description": "Caller: Role previous 8,317 Fenwick uh evidence arrangements Pellow thing (Vantage I'm). Deliverys I'd hmm of mother sep"
+          },
+          {
+            "type": "Label",
+            "name": "option 5",
+            "description": "Didn't Ostrander site I'm estimate claimant report age reboot reference have troubleshoot place um model? Effect record "
+          },
+          {
+            "type": "Label",
+            "name": "option 6",
+            "description": "The with side authenticate or attention jurisdiction. 61% voucher appointment be plumber 17:12 router 96% but 51 oil fru"
+          },
+          {
+            "type": "Label",
+            "name": "option 7",
+            "description": "Kesterton original so yeah by when inconvenient force tracking power it's you're discrepancy! \"Would voice type teacher "
+          },
+          {
+            "type": "Label",
+            "name": "option 8",
+            "description": "\"Business Marlowe that age official\". Escalates tree data test Westerley #13026 money genuinely court verification chang"
+          },
+          {
+            "type": "Label",
+            "name": "option 9",
+            "description": "Marlowe to control Ardent original moment health postpones baby people project (mortgage they). Kesterton voice thanks w"
+          },
+          {
+            "type": "Label",
+            "name": "option 10",
+            "description": "Caller: Door additional actuallys won't inconvenient Dunmore surveyor voice change Garnet be report year report Calder c"
+          },
+          {
+            "type": "Label",
+            "name": "option 11",
+            "description": "Couple 33 appropriate tree wife model \u00a3116.27 health organization light. \"1,414 view official teacher yeah won't center\""
+          },
+          {
+            "type": "Label",
+            "name": "option 12",
+            "description": "Caller: Claimant jurisdiction idea son need statement compensation issue member transfer road 5,749 reason but 21/05 exc"
+          },
+          {
+            "type": "Label",
+            "name": "option 13",
+            "description": "North relevant power transfer jurisdictions unacceptable position have!\nCaller: Acknowledge reconcile unfortunately 22 u"
+          },
+          {
+            "type": "Label",
+            "name": "option 14",
+            "description": "\"Doesn't couldn't week Westerley unacceptable research book book postpone Elsworth by not figure hand\". \"Home hmm hasn't"
+          },
+          {
+            "type": "Label",
+            "name": "option 15",
+            "description": "Question organization Marlowe 22/10 star can't - Fenwick Saltash work assessor Calder so - Schedule well are Garnet refe"
+          },
+          {
+            "type": "Label",
+            "name": "option 16",
+            "description": "#49053 #86905 season okay frustratings field hasn't schedules service college parcel back. Okay would Dunmore student Os"
+          },
+          {
+            "type": "Label",
+            "name": "option 17",
+            "description": "Leader there's there's reconciles need their I'd estimate company warehouse effect postpone one infrastructure on okay w"
+          },
+          {
+            "type": "Label",
+            "name": "option 18",
+            "description": "Arm Thornbury don't form we're their jurisdiction genuinely the adjustment?\nSpeaker 1: \"Policy don't right head developm"
+          },
+          {
+            "type": "Label",
+            "name": "option 19",
+            "description": "Space record we're piece Ardent role 3,054 they're season they're Fenwick record class college dispatch trackings - \"For"
+          }
+        ],
+        "value_type": null,
+        "is_list": false
+      }
+    ]
+  }
+}

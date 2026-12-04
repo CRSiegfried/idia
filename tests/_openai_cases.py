@@ -17,6 +17,10 @@ The decisions leaf's cassettes live under
   the top 20 and reads as zero mass with a warning, kept and never rewritten, and
   ``unauthorized``, the noul request sent through the leaf with a fixed invalid key and
   refused with 401.
+
+Each leaf's calibration run, ``scripts/calibrate_openai.py``, keeps its measurements in
+``<model>/calibration.json`` and its smaller bodies whole under ``base/calibration/``, read
+through ``tests/_openai_calibration.py``.
 """
 
 from __future__ import annotations

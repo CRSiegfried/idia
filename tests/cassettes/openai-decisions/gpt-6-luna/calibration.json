@@ -1,0 +1,208 @@
+{
+ "leaf": "openai-decisions",
+ "model": "gpt-6-luna",
+ "about": "Each body's family and parameters, rebuilt by tests/_openai_calibration.py, the SHA-256 of what the leaf sent, the input tokens the wire counted, and the cassette it is kept whole in, if any.",
+ "measurements": [
+  {
+   "family": "text",
+   "name": "prose-10k",
+   "parameters": {
+    "state": {
+     "kind": "prose",
+     "chars": 40000
+    }
+   },
+   "sha256": "9fc6e47924ca1cea35aec32953879003c0987997d14c43646a5c1e1e58d1e437",
+   "input_tokens": 8221,
+   "cassette": "prose-10k"
+  },
+  {
+   "family": "text",
+   "name": "cjk-10k",
+   "parameters": {
+    "state": {
+     "kind": "cjk",
+     "chars": 10000
+    }
+   },
+   "sha256": "37afd5ba0338a29e1a868685d57108d0af494edcddb6c9f0272d850fc1ea99ae",
+   "input_tokens": 10521,
+   "cassette": "cjk-10k"
+  },
+  {
+   "family": "text",
+   "name": "records-10k",
+   "parameters": {
+    "state": {
+     "kind": "records",
+     "chars": 30000
+    }
+   },
+   "sha256": "47eeefd5413aa2a29e653c086eb1c377480652a82dc9c1a747826b62db40e235",
+   "input_tokens": 9505,
+   "cassette": "records-10k"
+  },
+  {
+   "family": "text",
+   "name": "prose-1k",
+   "parameters": {
+    "state": {
+     "kind": "prose",
+     "chars": 4000
+    }
+   },
+   "sha256": "82df294d20abc444e056aa09b71d9cb6632081f3104fe914a616f2b8adea6b74",
+   "input_tokens": 942,
+   "cassette": "prose-1k"
+  },
+  {
+   "family": "images",
+   "name": "png-1024",
+   "parameters": {
+    "state": {
+     "kind": "picture",
+     "side": 1024,
+     "format": "png"
+    }
+   },
+   "sha256": "3a2f10e4ff4ee644113bf0d228248671aaea30aff51f25cf1e7c7f34dd1db682",
+   "input_tokens": 1192,
+   "cassette": "png-1024"
+  },
+  {
+   "family": "images",
+   "name": "jpeg-1024",
+   "parameters": {
+    "state": {
+     "kind": "picture",
+     "side": 1024,
+     "format": "jpeg"
+    }
+   },
+   "sha256": "11189cd94327817ba7209084caef0c5bea040d623ae3daf5393daebcf9c9980c",
+   "input_tokens": 1192,
+   "cassette": "jpeg-1024"
+  },
+  {
+   "family": "images",
+   "name": "png-256",
+   "parameters": {
+    "state": {
+     "kind": "picture",
+     "side": 256,
+     "format": "png"
+    }
+   },
+   "sha256": "94a31c982f85a7c2810aca236c72ee635a8468d10dd4fd735d1f3254f840ecdd",
+   "input_tokens": 232,
+   "cassette": "png-256"
+  },
+  {
+   "family": "images",
+   "name": "jpeg-256",
+   "parameters": {
+    "state": {
+     "kind": "picture",
+     "side": 256,
+     "format": "jpeg"
+    }
+   },
+   "sha256": "6235494219465d41ab4b6428d6e3268cd9e4b4b69eda4095afd3432cc2ed8b12",
+   "input_tokens": 232,
+   "cassette": "jpeg-256"
+  },
+  {
+   "family": "images",
+   "name": "png-2048",
+   "parameters": {
+    "state": {
+     "kind": "picture",
+     "side": 2048,
+     "format": "png"
+    }
+   },
+   "sha256": "074788d0c6aa225ea571fe5c6dd23c3c415ded966960fc19a0d58074532dfd73",
+   "input_tokens": 4264,
+   "cassette": "png-2048"
+  },
+  {
+   "family": "images",
+   "name": "jpeg-2048",
+   "parameters": {
+    "state": {
+     "kind": "picture",
+     "side": 2048,
+     "format": "jpeg"
+    }
+   },
+   "sha256": "47709fe89b0f314951eb912f509db7bd64c7ae7733ab26759ea0c0dd507cae34",
+   "input_tokens": 4264,
+   "cassette": "jpeg-2048"
+  },
+  {
+   "family": "questions",
+   "name": "nouls-50",
+   "parameters": {
+    "questions": {
+     "count": 50
+    }
+   },
+   "sha256": "1ce692959448dcc811b599221afe4b5025a7938725a1f11654d55ad4f31b0691",
+   "input_tokens": 7740,
+   "cassette": "nouls-50"
+  },
+  {
+   "family": "labels",
+   "name": "labels-255",
+   "parameters": {
+    "questions": {
+     "kind": "choice",
+     "labels": 255,
+     "described": 120
+    }
+   },
+   "sha256": "9f6813f009d9418be5a927da14ebc50ee1f32915ed38a7339b27338c2ab8cf83",
+   "input_tokens": 8461,
+   "cassette": "labels-255"
+  },
+  {
+   "family": "text",
+   "name": "prose-100k",
+   "parameters": {
+    "state": {
+     "kind": "prose",
+     "chars": 495601
+    }
+   },
+   "sha256": "5c8007042752645975a0acbd0a38e479631ab626e26326f803e5b21cdf178d30",
+   "input_tokens": 102565,
+   "cassette": null
+  },
+  {
+   "family": "text",
+   "name": "cjk-100k",
+   "parameters": {
+    "state": {
+     "kind": "cjk",
+     "chars": 96422
+    }
+   },
+   "sha256": "a5f8b707dcab8e0793c48705dd238cdd14e0ccefd44a1111120b75e15d9365e2",
+   "input_tokens": 100359,
+   "cassette": null
+  },
+  {
+   "family": "text",
+   "name": "records-100k",
+   "parameters": {
+    "state": {
+     "kind": "records",
+     "chars": 320684
+    }
+   },
+   "sha256": "4365e7a522894f0e0bfeb28f2c4138588c430766f4dd303c7ac0fe7afe66e2b7",
+   "input_tokens": 99963,
+   "cassette": null
+  }
+ ]
+}

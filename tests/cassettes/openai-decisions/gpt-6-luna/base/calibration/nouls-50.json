@@ -1,0 +1,1396 @@
+{
+  "expected": {
+    "q00": {
+      "type": "NoulAnswer",
+      "probability": 0.0,
+      "confidence": null,
+      "off_label_mass": null,
+      "derived": []
+    },
+    "q01": {
+      "type": "NoulAnswer",
+      "probability": 0.0,
+      "confidence": null,
+      "off_label_mass": null,
+      "derived": []
+    },
+    "q02": {
+      "type": "NoulAnswer",
+      "probability": 0.0,
+      "confidence": null,
+      "off_label_mass": null,
+      "derived": []
+    },
+    "q03": {
+      "type": "NoulAnswer",
+      "probability": 0.0,
+      "confidence": null,
+      "off_label_mass": null,
+      "derived": []
+    },
+    "q04": {
+      "type": "NoulAnswer",
+      "probability": 0.0,
+      "confidence": null,
+      "off_label_mass": null,
+      "derived": []
+    },
+    "q05": {
+      "type": "NoulAnswer",
+      "probability": 0.0,
+      "confidence": null,
+      "off_label_mass": null,
+      "derived": []
+    },
+    "q06": {
+      "type": "NoulAnswer",
+      "probability": 0.0,
+      "confidence": null,
+      "off_label_mass": null,
+      "derived": []
+    },
+    "q07": {
+      "type": "NoulAnswer",
+      "probability": 0.0,
+      "confidence": null,
+      "off_label_mass": null,
+      "derived": []
+    },
+    "q08": {
+      "type": "NoulAnswer",
+      "probability": 0.0,
+      "confidence": null,
+      "off_label_mass": null,
+      "derived": []
+    },
+    "q09": {
+      "type": "NoulAnswer",
+      "probability": 0.0,
+      "confidence": null,
+      "off_label_mass": null,
+      "derived": []
+    },
+    "q10": {
+      "type": "NoulAnswer",
+      "probability": 0.0,
+      "confidence": null,
+      "off_label_mass": null,
+      "derived": []
+    },
+    "q11": {
+      "type": "NoulAnswer",
+      "probability": 0.0,
+      "confidence": null,
+      "off_label_mass": null,
+      "derived": []
+    },
+    "q12": {
+      "type": "NoulAnswer",
+      "probability": 0.0,
+      "confidence": null,
+      "off_label_mass": null,
+      "derived": []
+    },
+    "q13": {
+      "type": "NoulAnswer",
+      "probability": 0.0,
+      "confidence": null,
+      "off_label_mass": null,
+      "derived": []
+    },
+    "q14": {
+      "type": "NoulAnswer",
+      "probability": 0.0,
+      "confidence": null,
+      "off_label_mass": null,
+      "derived": []
+    },
+    "q15": {
+      "type": "NoulAnswer",
+      "probability": 0.0,
+      "confidence": null,
+      "off_label_mass": null,
+      "derived": []
+    },
+    "q16": {
+      "type": "NoulAnswer",
+      "probability": 0.0,
+      "confidence": null,
+      "off_label_mass": null,
+      "derived": []
+    },
+    "q17": {
+      "type": "NoulAnswer",
+      "probability": 0.0,
+      "confidence": null,
+      "off_label_mass": null,
+      "derived": []
+    },
+    "q18": {
+      "type": "NoulAnswer",
+      "probability": 0.0,
+      "confidence": null,
+      "off_label_mass": null,
+      "derived": []
+    },
+    "q19": {
+      "type": "NoulAnswer",
+      "probability": 0.0,
+      "confidence": null,
+      "off_label_mass": null,
+      "derived": []
+    },
+    "q20": {
+      "type": "NoulAnswer",
+      "probability": 0.0,
+      "confidence": null,
+      "off_label_mass": null,
+      "derived": []
+    },
+    "q21": {
+      "type": "NoulAnswer",
+      "probability": 0.0,
+      "confidence": null,
+      "off_label_mass": null,
+      "derived": []
+    },
+    "q22": {
+      "type": "NoulAnswer",
+      "probability": 0.0,
+      "confidence": null,
+      "off_label_mass": null,
+      "derived": []
+    },
+    "q23": {
+      "type": "NoulAnswer",
+      "probability": 0.0,
+      "confidence": null,
+      "off_label_mass": null,
+      "derived": []
+    },
+    "q24": {
+      "type": "NoulAnswer",
+      "probability": 0.0,
+      "confidence": null,
+      "off_label_mass": null,
+      "derived": []
+    },
+    "q25": {
+      "type": "NoulAnswer",
+      "probability": 0.0,
+      "confidence": null,
+      "off_label_mass": null,
+      "derived": []
+    },
+    "q26": {
+      "type": "NoulAnswer",
+      "probability": 0.0,
+      "confidence": null,
+      "off_label_mass": null,
+      "derived": []
+    },
+    "q27": {
+      "type": "NoulAnswer",
+      "probability": 0.0,
+      "confidence": null,
+      "off_label_mass": null,
+      "derived": []
+    },
+    "q28": {
+      "type": "NoulAnswer",
+      "probability": 0.0,
+      "confidence": null,
+      "off_label_mass": null,
+      "derived": []
+    },
+    "q29": {
+      "type": "NoulAnswer",
+      "probability": 0.0,
+      "confidence": null,
+      "off_label_mass": null,
+      "derived": []
+    },
+    "q30": {
+      "type": "NoulAnswer",
+      "probability": 0.0,
+      "confidence": null,
+      "off_label_mass": null,
+      "derived": []
+    },
+    "q31": {
+      "type": "NoulAnswer",
+      "probability": 0.0,
+      "confidence": null,
+      "off_label_mass": null,
+      "derived": []
+    },
+    "q32": {
+      "type": "NoulAnswer",
+      "probability": 0.0,
+      "confidence": null,
+      "off_label_mass": null,
+      "derived": []
+    },
+    "q33": {
+      "type": "NoulAnswer",
+      "probability": 0.0,
+      "confidence": null,
+      "off_label_mass": null,
+      "derived": []
+    },
+    "q34": {
+      "type": "NoulAnswer",
+      "probability": 0.0,
+      "confidence": null,
+      "off_label_mass": null,
+      "derived": []
+    },
+    "q35": {
+      "type": "NoulAnswer",
+      "probability": 0.0,
+      "confidence": null,
+      "off_label_mass": null,
+      "derived": []
+    },
+    "q36": {
+      "type": "NoulAnswer",
+      "probability": 0.0,
+      "confidence": null,
+      "off_label_mass": null,
+      "derived": []
+    },
+    "q37": {
+      "type": "NoulAnswer",
+      "probability": 0.0,
+      "confidence": null,
+      "off_label_mass": null,
+      "derived": []
+    },
+    "q38": {
+      "type": "NoulAnswer",
+      "probability": 0.0,
+      "confidence": null,
+      "off_label_mass": null,
+      "derived": []
+    },
+    "q39": {
+      "type": "NoulAnswer",
+      "probability": 0.0,
+      "confidence": null,
+      "off_label_mass": null,
+      "derived": []
+    },
+    "q40": {
+      "type": "NoulAnswer",
+      "probability": 0.0,
+      "confidence": null,
+      "off_label_mass": null,
+      "derived": []
+    },
+    "q41": {
+      "type": "NoulAnswer",
+      "probability": 0.0,
+      "confidence": null,
+      "off_label_mass": null,
+      "derived": []
+    },
+    "q42": {
+      "type": "NoulAnswer",
+      "probability": 0.0,
+      "confidence": null,
+      "off_label_mass": null,
+      "derived": []
+    },
+    "q43": {
+      "type": "NoulAnswer",
+      "probability": 0.0,
+      "confidence": null,
+      "off_label_mass": null,
+      "derived": []
+    },
+    "q44": {
+      "type": "NoulAnswer",
+      "probability": 0.0,
+      "confidence": null,
+      "off_label_mass": null,
+      "derived": []
+    },
+    "q45": {
+      "type": "NoulAnswer",
+      "probability": 0.0,
+      "confidence": null,
+      "off_label_mass": null,
+      "derived": []
+    },
+    "q46": {
+      "type": "NoulAnswer",
+      "probability": 0.0,
+      "confidence": null,
+      "off_label_mass": null,
+      "derived": []
+    },
+    "q47": {
+      "type": "NoulAnswer",
+      "probability": 0.0,
+      "confidence": null,
+      "off_label_mass": null,
+      "derived": []
+    },
+    "q48": {
+      "type": "NoulAnswer",
+      "probability": 0.0,
+      "confidence": null,
+      "off_label_mass": null,
+      "derived": []
+    },
+    "q49": {
+      "type": "NoulAnswer",
+      "probability": 0.0,
+      "confidence": null,
+      "off_label_mass": null,
+      "derived": []
+    }
+  },
+  "features": [],
+  "format": 3,
+  "leaf": "openai-decisions",
+  "model": "gpt-6-luna",
+  "request": {
+    "body": {
+      "model": "gpt-6-luna",
+      "input": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "input_text",
+              "text": "Air uh #55864 discrepancy art deliverys city had 70 voucher way interruptions relationship power word step - Didn't well technology doesn't that uh minute. Tree street unfortunately 10/09 research warranty cost worker don't right as baby - \"70% effort assessors obviously foot Rookwood wife hasn't Halloran road statement right change I'll reasonable arrangements definitely\"! Matter wife routers company child people Garnet apparentlys an practice power picture - Subsequents Tenby you're rain signature beneficiary ground invoice estimate right teacher figure door love courier would 74 warranty, Truth area season reading worker statements which price isn't face kind be college air mother arm minute product (friend itinerary).\nSpeaker 1: Picture beneficiary inconvenients deliverys receipts Quillon street of their 42 kind claimant?\nAgent: \"People form news field field Fenwick activity school tracking school right life\".\nAgent: Life we're 25/02 6,415 definitely I'd you're overdrafts firmware."
+            }
+          ]
+        }
+      ],
+      "questions": [
+        {
+          "type": "predicate",
+          "name": "q0",
+          "instructions": "Does the text mention a refund?"
+        },
+        {
+          "type": "predicate",
+          "name": "q1",
+          "instructions": "Does the text mention a refund?"
+        },
+        {
+          "type": "predicate",
+          "name": "q2",
+          "instructions": "Does the text mention a refund?"
+        },
+        {
+          "type": "predicate",
+          "name": "q3",
+          "instructions": "Does the text mention a refund?"
+        },
+        {
+          "type": "predicate",
+          "name": "q4",
+          "instructions": "Does the text mention a refund?"
+        },
+        {
+          "type": "predicate",
+          "name": "q5",
+          "instructions": "Does the text mention a refund?"
+        },
+        {
+          "type": "predicate",
+          "name": "q6",
+          "instructions": "Does the text mention a refund?"
+        },
+        {
+          "type": "predicate",
+          "name": "q7",
+          "instructions": "Does the text mention a refund?"
+        },
+        {
+          "type": "predicate",
+          "name": "q8",
+          "instructions": "Does the text mention a refund?"
+        },
+        {
+          "type": "predicate",
+          "name": "q9",
+          "instructions": "Does the text mention a refund?"
+        },
+        {
+          "type": "predicate",
+          "name": "q10",
+          "instructions": "Does the text mention a refund?"
+        },
+        {
+          "type": "predicate",
+          "name": "q11",
+          "instructions": "Does the text mention a refund?"
+        },
+        {
+          "type": "predicate",
+          "name": "q12",
+          "instructions": "Does the text mention a refund?"
+        },
+        {
+          "type": "predicate",
+          "name": "q13",
+          "instructions": "Does the text mention a refund?"
+        },
+        {
+          "type": "predicate",
+          "name": "q14",
+          "instructions": "Does the text mention a refund?"
+        },
+        {
+          "type": "predicate",
+          "name": "q15",
+          "instructions": "Does the text mention a refund?"
+        },
+        {
+          "type": "predicate",
+          "name": "q16",
+          "instructions": "Does the text mention a refund?"
+        },
+        {
+          "type": "predicate",
+          "name": "q17",
+          "instructions": "Does the text mention a refund?"
+        },
+        {
+          "type": "predicate",
+          "name": "q18",
+          "instructions": "Does the text mention a refund?"
+        },
+        {
+          "type": "predicate",
+          "name": "q19",
+          "instructions": "Does the text mention a refund?"
+        },
+        {
+          "type": "predicate",
+          "name": "q20",
+          "instructions": "Does the text mention a refund?"
+        },
+        {
+          "type": "predicate",
+          "name": "q21",
+          "instructions": "Does the text mention a refund?"
+        },
+        {
+          "type": "predicate",
+          "name": "q22",
+          "instructions": "Does the text mention a refund?"
+        },
+        {
+          "type": "predicate",
+          "name": "q23",
+          "instructions": "Does the text mention a refund?"
+        },
+        {
+          "type": "predicate",
+          "name": "q24",
+          "instructions": "Does the text mention a refund?"
+        },
+        {
+          "type": "predicate",
+          "name": "q25",
+          "instructions": "Does the text mention a refund?"
+        },
+        {
+          "type": "predicate",
+          "name": "q26",
+          "instructions": "Does the text mention a refund?"
+        },
+        {
+          "type": "predicate",
+          "name": "q27",
+          "instructions": "Does the text mention a refund?"
+        },
+        {
+          "type": "predicate",
+          "name": "q28",
+          "instructions": "Does the text mention a refund?"
+        },
+        {
+          "type": "predicate",
+          "name": "q29",
+          "instructions": "Does the text mention a refund?"
+        },
+        {
+          "type": "predicate",
+          "name": "q30",
+          "instructions": "Does the text mention a refund?"
+        },
+        {
+          "type": "predicate",
+          "name": "q31",
+          "instructions": "Does the text mention a refund?"
+        },
+        {
+          "type": "predicate",
+          "name": "q32",
+          "instructions": "Does the text mention a refund?"
+        },
+        {
+          "type": "predicate",
+          "name": "q33",
+          "instructions": "Does the text mention a refund?"
+        },
+        {
+          "type": "predicate",
+          "name": "q34",
+          "instructions": "Does the text mention a refund?"
+        },
+        {
+          "type": "predicate",
+          "name": "q35",
+          "instructions": "Does the text mention a refund?"
+        },
+        {
+          "type": "predicate",
+          "name": "q36",
+          "instructions": "Does the text mention a refund?"
+        },
+        {
+          "type": "predicate",
+          "name": "q37",
+          "instructions": "Does the text mention a refund?"
+        },
+        {
+          "type": "predicate",
+          "name": "q38",
+          "instructions": "Does the text mention a refund?"
+        },
+        {
+          "type": "predicate",
+          "name": "q39",
+          "instructions": "Does the text mention a refund?"
+        },
+        {
+          "type": "predicate",
+          "name": "q40",
+          "instructions": "Does the text mention a refund?"
+        },
+        {
+          "type": "predicate",
+          "name": "q41",
+          "instructions": "Does the text mention a refund?"
+        },
+        {
+          "type": "predicate",
+          "name": "q42",
+          "instructions": "Does the text mention a refund?"
+        },
+        {
+          "type": "predicate",
+          "name": "q43",
+          "instructions": "Does the text mention a refund?"
+        },
+        {
+          "type": "predicate",
+          "name": "q44",
+          "instructions": "Does the text mention a refund?"
+        },
+        {
+          "type": "predicate",
+          "name": "q45",
+          "instructions": "Does the text mention a refund?"
+        },
+        {
+          "type": "predicate",
+          "name": "q46",
+          "instructions": "Does the text mention a refund?"
+        },
+        {
+          "type": "predicate",
+          "name": "q47",
+          "instructions": "Does the text mention a refund?"
+        },
+        {
+          "type": "predicate",
+          "name": "q48",
+          "instructions": "Does the text mention a refund?"
+        },
+        {
+          "type": "predicate",
+          "name": "q49",
+          "instructions": "Does the text mention a refund?"
+        }
+      ]
+    },
+    "headers": {
+      "accept": "application/json",
+      "accept-encoding": "gzip, deflate",
+      "authorization": "<filtered>",
+      "connection": "keep-alive",
+      "content-length": "5253",
+      "content-type": "application/json",
+      "host": "api.openai.com",
+      "x-stainless-async": "async:asyncio",
+      "x-stainless-lang": "python",
+      "x-stainless-package-version": "3.36.0",
+      "x-stainless-raw-response": "true",
+      "x-stainless-retry-count": "0"
+    },
+    "method": "POST",
+    "url": "https://api.openai.com/v1/decisions"
+  },
+  "response": {
+    "body": {
+      "model": "gpt-6-luna",
+      "answers": [
+        {
+          "type": "predicate",
+          "name": "q0",
+          "probability": 0.0
+        },
+        {
+          "type": "predicate",
+          "name": "q1",
+          "probability": 0.0
+        },
+        {
+          "type": "predicate",
+          "name": "q2",
+          "probability": 0.0
+        },
+        {
+          "type": "predicate",
+          "name": "q3",
+          "probability": 0.0
+        },
+        {
+          "type": "predicate",
+          "name": "q4",
+          "probability": 0.0
+        },
+        {
+          "type": "predicate",
+          "name": "q5",
+          "probability": 0.0
+        },
+        {
+          "type": "predicate",
+          "name": "q6",
+          "probability": 0.0
+        },
+        {
+          "type": "predicate",
+          "name": "q7",
+          "probability": 0.0
+        },
+        {
+          "type": "predicate",
+          "name": "q8",
+          "probability": 0.0
+        },
+        {
+          "type": "predicate",
+          "name": "q9",
+          "probability": 0.0
+        },
+        {
+          "type": "predicate",
+          "name": "q10",
+          "probability": 0.0
+        },
+        {
+          "type": "predicate",
+          "name": "q11",
+          "probability": 0.0
+        },
+        {
+          "type": "predicate",
+          "name": "q12",
+          "probability": 0.0
+        },
+        {
+          "type": "predicate",
+          "name": "q13",
+          "probability": 0.0
+        },
+        {
+          "type": "predicate",
+          "name": "q14",
+          "probability": 0.0
+        },
+        {
+          "type": "predicate",
+          "name": "q15",
+          "probability": 0.0
+        },
+        {
+          "type": "predicate",
+          "name": "q16",
+          "probability": 0.0
+        },
+        {
+          "type": "predicate",
+          "name": "q17",
+          "probability": 0.0
+        },
+        {
+          "type": "predicate",
+          "name": "q18",
+          "probability": 0.0
+        },
+        {
+          "type": "predicate",
+          "name": "q19",
+          "probability": 0.0
+        },
+        {
+          "type": "predicate",
+          "name": "q20",
+          "probability": 0.0
+        },
+        {
+          "type": "predicate",
+          "name": "q21",
+          "probability": 0.0
+        },
+        {
+          "type": "predicate",
+          "name": "q22",
+          "probability": 0.0
+        },
+        {
+          "type": "predicate",
+          "name": "q23",
+          "probability": 0.0
+        },
+        {
+          "type": "predicate",
+          "name": "q24",
+          "probability": 0.0
+        },
+        {
+          "type": "predicate",
+          "name": "q25",
+          "probability": 0.0
+        },
+        {
+          "type": "predicate",
+          "name": "q26",
+          "probability": 0.0
+        },
+        {
+          "type": "predicate",
+          "name": "q27",
+          "probability": 0.0
+        },
+        {
+          "type": "predicate",
+          "name": "q28",
+          "probability": 0.0
+        },
+        {
+          "type": "predicate",
+          "name": "q29",
+          "probability": 0.0
+        },
+        {
+          "type": "predicate",
+          "name": "q30",
+          "probability": 0.0
+        },
+        {
+          "type": "predicate",
+          "name": "q31",
+          "probability": 0.0
+        },
+        {
+          "type": "predicate",
+          "name": "q32",
+          "probability": 0.0
+        },
+        {
+          "type": "predicate",
+          "name": "q33",
+          "probability": 0.0
+        },
+        {
+          "type": "predicate",
+          "name": "q34",
+          "probability": 0.0
+        },
+        {
+          "type": "predicate",
+          "name": "q35",
+          "probability": 0.0
+        },
+        {
+          "type": "predicate",
+          "name": "q36",
+          "probability": 0.0
+        },
+        {
+          "type": "predicate",
+          "name": "q37",
+          "probability": 0.0
+        },
+        {
+          "type": "predicate",
+          "name": "q38",
+          "probability": 0.0
+        },
+        {
+          "type": "predicate",
+          "name": "q39",
+          "probability": 0.0
+        },
+        {
+          "type": "predicate",
+          "name": "q40",
+          "probability": 0.0
+        },
+        {
+          "type": "predicate",
+          "name": "q41",
+          "probability": 0.0
+        },
+        {
+          "type": "predicate",
+          "name": "q42",
+          "probability": 0.0
+        },
+        {
+          "type": "predicate",
+          "name": "q43",
+          "probability": 0.0
+        },
+        {
+          "type": "predicate",
+          "name": "q44",
+          "probability": 0.0
+        },
+        {
+          "type": "predicate",
+          "name": "q45",
+          "probability": 0.0
+        },
+        {
+          "type": "predicate",
+          "name": "q46",
+          "probability": 0.0
+        },
+        {
+          "type": "predicate",
+          "name": "q47",
+          "probability": 0.0
+        },
+        {
+          "type": "predicate",
+          "name": "q48",
+          "probability": 0.0
+        },
+        {
+          "type": "predicate",
+          "name": "q49",
+          "probability": 0.0
+        }
+      ],
+      "usage": {
+        "input_tokens": 7740,
+        "input_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 0
+        },
+        "output_tokens": 0,
+        "output_tokens_details": {
+          "reasoning_tokens": 0
+        },
+        "total_tokens": 7740
+      }
+    },
+    "headers": {
+      "access-control-allow-origin": "*",
+      "access-control-expose-headers": "x-request-id,retry-after,server-timing-total, CF-Ray",
+      "alt-svc": "h3=\":443\"; ma=86400",
+      "cf-cache-status": "DYNAMIC",
+      "connection": "keep-alive",
+      "content-encoding": "gzip",
+      "content-type": "application/json",
+      "date": "Fri, 04 Dec 2026 22:55:29 GMT",
+      "openai-processing-ms": "302",
+      "server": "cloudflare",
+      "server-timing-total": "302.107",
+      "set-cookie": "<filtered>",
+      "strict-transport-security": "max-age=31536000; includeSubDomains; preload",
+      "transfer-encoding": "chunked",
+      "vary": "origin, access-control-request-method, access-control-request-headers",
+      "x-content-type-options": "nosniff",
+      "x-openai-proxy-wasm": "v0.1",
+      "x-request-id": "req_c69a0ed3703540ecb92650e03900f1cb"
+    },
+    "status": 200
+  },
+  "wire_request": {
+    "type": "WireRequest",
+    "state": {
+      "type": "State",
+      "parts": [
+        {
+          "type": "TextPart",
+          "text": "Air uh #55864 discrepancy art deliverys city had 70 voucher way interruptions relationship power word step - Didn't well technology doesn't that uh minute. Tree street unfortunately 10/09 research warranty cost worker don't right as baby - \"70% effort assessors obviously foot Rookwood wife hasn't Halloran road statement right change I'll reasonable arrangements definitely\"! Matter wife routers company child people Garnet apparentlys an practice power picture - Subsequents Tenby you're rain signature beneficiary ground invoice estimate right teacher figure door love courier would 74 warranty, Truth area season reading worker statements which price isn't face kind be college air mother arm minute product (friend itinerary).\nSpeaker 1: Picture beneficiary inconvenients deliverys receipts Quillon street of their 42 kind claimant?\nAgent: \"People form news field field Fenwick activity school tracking school right life\".\nAgent: Life we're 25/02 6,415 definitely I'd you're overdrafts firmware."
+        }
+      ]
+    },
+    "questions": [
+      {
+        "type": "Question",
+        "key": "q00",
+        "kind": "noul",
+        "instruction": "Does the text mention a refund?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      },
+      {
+        "type": "Question",
+        "key": "q01",
+        "kind": "noul",
+        "instruction": "Does the text mention a refund?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      },
+      {
+        "type": "Question",
+        "key": "q02",
+        "kind": "noul",
+        "instruction": "Does the text mention a refund?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      },
+      {
+        "type": "Question",
+        "key": "q03",
+        "kind": "noul",
+        "instruction": "Does the text mention a refund?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      },
+      {
+        "type": "Question",
+        "key": "q04",
+        "kind": "noul",
+        "instruction": "Does the text mention a refund?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      },
+      {
+        "type": "Question",
+        "key": "q05",
+        "kind": "noul",
+        "instruction": "Does the text mention a refund?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      },
+      {
+        "type": "Question",
+        "key": "q06",
+        "kind": "noul",
+        "instruction": "Does the text mention a refund?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      },
+      {
+        "type": "Question",
+        "key": "q07",
+        "kind": "noul",
+        "instruction": "Does the text mention a refund?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      },
+      {
+        "type": "Question",
+        "key": "q08",
+        "kind": "noul",
+        "instruction": "Does the text mention a refund?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      },
+      {
+        "type": "Question",
+        "key": "q09",
+        "kind": "noul",
+        "instruction": "Does the text mention a refund?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      },
+      {
+        "type": "Question",
+        "key": "q10",
+        "kind": "noul",
+        "instruction": "Does the text mention a refund?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      },
+      {
+        "type": "Question",
+        "key": "q11",
+        "kind": "noul",
+        "instruction": "Does the text mention a refund?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      },
+      {
+        "type": "Question",
+        "key": "q12",
+        "kind": "noul",
+        "instruction": "Does the text mention a refund?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      },
+      {
+        "type": "Question",
+        "key": "q13",
+        "kind": "noul",
+        "instruction": "Does the text mention a refund?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      },
+      {
+        "type": "Question",
+        "key": "q14",
+        "kind": "noul",
+        "instruction": "Does the text mention a refund?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      },
+      {
+        "type": "Question",
+        "key": "q15",
+        "kind": "noul",
+        "instruction": "Does the text mention a refund?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      },
+      {
+        "type": "Question",
+        "key": "q16",
+        "kind": "noul",
+        "instruction": "Does the text mention a refund?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      },
+      {
+        "type": "Question",
+        "key": "q17",
+        "kind": "noul",
+        "instruction": "Does the text mention a refund?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      },
+      {
+        "type": "Question",
+        "key": "q18",
+        "kind": "noul",
+        "instruction": "Does the text mention a refund?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      },
+      {
+        "type": "Question",
+        "key": "q19",
+        "kind": "noul",
+        "instruction": "Does the text mention a refund?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      },
+      {
+        "type": "Question",
+        "key": "q20",
+        "kind": "noul",
+        "instruction": "Does the text mention a refund?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      },
+      {
+        "type": "Question",
+        "key": "q21",
+        "kind": "noul",
+        "instruction": "Does the text mention a refund?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      },
+      {
+        "type": "Question",
+        "key": "q22",
+        "kind": "noul",
+        "instruction": "Does the text mention a refund?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      },
+      {
+        "type": "Question",
+        "key": "q23",
+        "kind": "noul",
+        "instruction": "Does the text mention a refund?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      },
+      {
+        "type": "Question",
+        "key": "q24",
+        "kind": "noul",
+        "instruction": "Does the text mention a refund?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      },
+      {
+        "type": "Question",
+        "key": "q25",
+        "kind": "noul",
+        "instruction": "Does the text mention a refund?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      },
+      {
+        "type": "Question",
+        "key": "q26",
+        "kind": "noul",
+        "instruction": "Does the text mention a refund?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      },
+      {
+        "type": "Question",
+        "key": "q27",
+        "kind": "noul",
+        "instruction": "Does the text mention a refund?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      },
+      {
+        "type": "Question",
+        "key": "q28",
+        "kind": "noul",
+        "instruction": "Does the text mention a refund?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      },
+      {
+        "type": "Question",
+        "key": "q29",
+        "kind": "noul",
+        "instruction": "Does the text mention a refund?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      },
+      {
+        "type": "Question",
+        "key": "q30",
+        "kind": "noul",
+        "instruction": "Does the text mention a refund?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      },
+      {
+        "type": "Question",
+        "key": "q31",
+        "kind": "noul",
+        "instruction": "Does the text mention a refund?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      },
+      {
+        "type": "Question",
+        "key": "q32",
+        "kind": "noul",
+        "instruction": "Does the text mention a refund?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      },
+      {
+        "type": "Question",
+        "key": "q33",
+        "kind": "noul",
+        "instruction": "Does the text mention a refund?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      },
+      {
+        "type": "Question",
+        "key": "q34",
+        "kind": "noul",
+        "instruction": "Does the text mention a refund?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      },
+      {
+        "type": "Question",
+        "key": "q35",
+        "kind": "noul",
+        "instruction": "Does the text mention a refund?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      },
+      {
+        "type": "Question",
+        "key": "q36",
+        "kind": "noul",
+        "instruction": "Does the text mention a refund?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      },
+      {
+        "type": "Question",
+        "key": "q37",
+        "kind": "noul",
+        "instruction": "Does the text mention a refund?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      },
+      {
+        "type": "Question",
+        "key": "q38",
+        "kind": "noul",
+        "instruction": "Does the text mention a refund?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      },
+      {
+        "type": "Question",
+        "key": "q39",
+        "kind": "noul",
+        "instruction": "Does the text mention a refund?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      },
+      {
+        "type": "Question",
+        "key": "q40",
+        "kind": "noul",
+        "instruction": "Does the text mention a refund?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      },
+      {
+        "type": "Question",
+        "key": "q41",
+        "kind": "noul",
+        "instruction": "Does the text mention a refund?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      },
+      {
+        "type": "Question",
+        "key": "q42",
+        "kind": "noul",
+        "instruction": "Does the text mention a refund?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      },
+      {
+        "type": "Question",
+        "key": "q43",
+        "kind": "noul",
+        "instruction": "Does the text mention a refund?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      },
+      {
+        "type": "Question",
+        "key": "q44",
+        "kind": "noul",
+        "instruction": "Does the text mention a refund?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      },
+      {
+        "type": "Question",
+        "key": "q45",
+        "kind": "noul",
+        "instruction": "Does the text mention a refund?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      },
+      {
+        "type": "Question",
+        "key": "q46",
+        "kind": "noul",
+        "instruction": "Does the text mention a refund?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      },
+      {
+        "type": "Question",
+        "key": "q47",
+        "kind": "noul",
+        "instruction": "Does the text mention a refund?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      },
+      {
+        "type": "Question",
+        "key": "q48",
+        "kind": "noul",
+        "instruction": "Does the text mention a refund?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      },
+      {
+        "type": "Question",
+        "key": "q49",
+        "kind": "noul",
+        "instruction": "Does the text mention a refund?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      }
+    ]
+  }
+}
