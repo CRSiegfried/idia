@@ -56,11 +56,18 @@ from idia import (
 from idia import providers as registry
 from idia.cloudflare import _router, cloudflare
 from idia.conformance import Success
+from idia.fit import _part_bytes, _question_bytes, _state_bytes
 from idia.providers.cloudflare import (
     _CLEF_ID,  # pyright: ignore[reportPrivateUsage]
     Clairic,
     Clef,
     _building,
+    _clairic_body,
+    _clairic_body_bytes,
+    _clef_body,
+    _clef_body_bytes,
+    _encode,
+    _reference_date,
     _Shape,
     _share_client,
 )
@@ -109,7 +116,7 @@ from tests._http import (
     record_cassette,
     replay_headers,
 )
-from tests._support import json_state, past_build, surrogate_state
+from tests._support import json_state, past_build, png_header, surrogate_state
 from tests._system_one_cases import png
 from tests.test_cloudflare_live import _check, _keep_gone
 
@@ -773,6 +780,177 @@ def test_the_records_are_as_declared() -> None:
     custom = clef_record("clef")
     assert _clef(wire, capabilities=custom).capabilities is custom
     assert _clairic(wire, capabilities=custom).capabilities is custom
+
+
+# ----------------------------------------------------------------------------------------
+# The body limits
+# ----------------------------------------------------------------------------------------
+
+_DOCUMENTED: Final = {"clef": 13 * 1024 * 1024, "clef-flash": 13 * 1024 * 1024}
+_CLAIRIC_DOCUMENTED: Final = 16 * 1024 * 1024
+_DATE: Final = {"reference_date": "2026-01-01"}
+
+
+def test_each_body_limit_is_pinned_at_todays_estimators() -> None:
+    """Each record's ``max_body_bytes`` at the estimators' constants as they stand: the
+    documented limit less the bound on what a body the record admits adds to Fit's
+    measure. A change to an estimator's constants moves these figures."""
+    assert _clef_body_bytes("clef") == 13_394_178 == _DOCUMENTED["clef"] - 237_310
+    assert _clef_body_bytes("clef-flash") == 13_545_212 == _DOCUMENTED["clef-flash"] - 86_276
+    assert _clairic_body_bytes() == 15_889_118 == _CLAIRIC_DOCUMENTED - 888_098
+    assert clef_record("clef").max_body_bytes == 13_394_178
+    assert clairic_record().max_body_bytes == 15_889_118
+    assert router_record("clef-flash").max_body_bytes == 13_545_212
+
+
+def _measure(wire_request: WireRequest) -> int:
+    return _state_bytes(wire_request.state) + sum(map(_question_bytes, wire_request.questions))
+
+
+def _clef_sent(model: str, wire_request: WireRequest) -> int:
+    body, _ = _clef_body(model, wire_request, None)
+    return len(_encode(body))
+
+
+def _clairic_sent(wire_request: WireRequest) -> int:
+    body, _, _ = _clairic_body(wire_request, _reference_date(wire_request), None)
+    return len(_encode(body))
+
+
+def _plan(leaf: Clef | Clairic, build: Callable[[int], Request], n: int) -> WireRequest | None:
+    """The one wire request Fit plans for ``build(n)``, or ``None`` where it plans none or
+    several."""
+    try:
+        plan = Dispatcher(leaf).plan(build(n))
+    except DoesNotFit:
+        return None
+    return plan.wire_requests[0] if len(plan.wire_requests) == 1 else None
+
+
+def _largest(leaf: Clef | Clairic, build: Callable[[int], Request]) -> WireRequest:
+    """The wire request for the largest ``n`` whose ``build(n)`` Fit plans as one, found
+    by doubling and then bisection."""
+    low, high = 1, 2
+    assert _plan(leaf, build, low) is not None
+    while _plan(leaf, build, high) is not None:
+        low, high = high, 2 * high
+    while high - low > 1:
+        middle = (low + high) // 2
+        if _plan(leaf, build, middle) is None:
+            high = middle
+        else:
+            low = middle
+    found = _plan(leaf, build, low)
+    assert found is not None
+    return found
+
+
+def _asking(state: State, *questions: Question, options: Mapping[str, JsonValue] = {}) -> Request:
+    return Request(state=state, questions=questions, deadline=Deadline.after(5), options=options)
+
+
+_ODD: Final = Question(key=":", kind="noul", instruction="\x01")
+"""A ``noul`` under a key Clef does not take, so sent as ``q0``, asking a control character."""
+
+_CLEF_WORST: Final[Mapping[str, Callable[[int], Request]]] = {
+    "control-characters": lambda n: _asking(State(parts=(TextPart(text="\x01" * n),)), _ODD),
+    "quotes": lambda n: _asking(State(parts=(TextPart(text='"' * n),)), _ODD),
+    "one-character-parts": lambda n: _asking(
+        State(parts=tuple(TextPart(text="\x01") for _ in range(n))), _ODD
+    ),
+    "escaped-questions": lambda n: _asking(
+        State(parts=(TextPart(text="x"),)),
+        *(Question(key=f":{i}", kind="noul", instruction="\x01" * n) for i in range(64)),
+    ),
+}
+"""Each request heaviest in one thing Clef's body adds to Fit's measure, sized by ``n``."""
+
+
+@pytest.mark.parametrize("model", ["clef", "clef-flash"])
+@pytest.mark.parametrize("construction", list(_CLEF_WORST))
+def test_clef_adds_no_more_than_its_allowance_to_the_largest_body_it_admits(
+    model: str, construction: str
+) -> None:
+    leaf = _clef(_Wire(), model=model)
+    allowance = _DOCUMENTED[model] - _clef_body_bytes(model)
+    wire_request = _largest(leaf, _CLEF_WORST[construction])
+    added = _clef_sent(model, wire_request) - _measure(wire_request)
+    assert 0 < added <= allowance
+
+
+def _clairic_worst(n: int) -> Request:
+    """A duration field, the cheapest, under a name Clairic does not take, asking three
+    control characters, a token's worth, of a state of control characters, with a date."""
+    field = Question(key="-", kind="extraction", instruction="\x01" * 3, value_type="duration")
+    return _asking(State(parts=(TextPart(text="\x01" * n),)), field, options=_DATE)
+
+
+def test_clairic_adds_exactly_its_allowance_to_the_largest_worst_body_it_admits() -> None:
+    leaf = _clairic(_Wire())
+    wire_request = _largest(leaf, _clairic_worst)
+    added = _clairic_sent(wire_request) - _measure(wire_request)
+    assert added == _CLAIRIC_DOCUMENTED - _clairic_body_bytes()
+
+
+def _cassettes() -> Iterator[tuple[str, Path]]:
+    """Each Cloudflare cassette, with the model it was recorded on."""
+    root = Path(__file__).parent / "cassettes"
+    for leaf in ("cloudflare-clef", "cloudflare-clairic"):
+        for path in sorted((root / leaf).rglob("*.json")):
+            yield path.relative_to(root / leaf).parts[0], path
+
+
+def test_every_cassettes_body_is_within_its_measure_and_the_allowance() -> None:
+    checked = 0
+    for model, path in _cassettes():
+        wire_request = load_cassette(path).wire_request
+        try:
+            if model == "clairic":
+                sent = _clairic_sent(wire_request)
+                allowance = _CLAIRIC_DOCUMENTED - _clairic_body_bytes()
+            else:
+                sent = _clef_sent(model, wire_request)
+                allowance = _DOCUMENTED[model] - _clef_body_bytes(model)
+        except ProviderError:
+            continue  # a request the leaf refuses before sending
+        assert sent <= _measure(wire_request) + allowance, path
+        checked += 1
+    assert checked >= 40
+
+
+@pytest.mark.parametrize("size", [3 * 1_000, 3 * 1_000 + 1, 3 * 1_000 + 2])
+def test_an_images_base64_is_as_long_as_fit_measures_it(size: int) -> None:
+    image = ImagePart(data=png_header(320, 320, size=size))
+    wire_request = WireRequest(state=State(parts=(image,)), questions=CLEF_QUESTIONS["noul"][:1])
+    body, _ = _clef_body("clef", wire_request, None)
+    [entry] = cast(tuple[Mapping[str, str], ...], body["images"])
+    assert len(entry["base64"]) == _part_bytes(image)
+
+
+def _four_images(text: int) -> State:
+    """Four images of 2 MiB, the 8 MiB the records take in all, and ``text`` letters."""
+    image = ImagePart(data=png_header(1_024, 1_024, size=2 * 1024 * 1024))
+    return State(parts=(TextPart(text="a" * text), image, image, image, image))
+
+
+@pytest.mark.parametrize("model", ["clef", "clef-flash", "clairic"])
+def test_four_images_and_the_most_text_the_token_limit_admits_plan_within_the_body_limit(
+    model: str,
+) -> None:
+    if model == "clairic":
+        leaf: Clef | Clairic = _clairic(_Wire())
+        question = EXTRACTION.questions[0]
+        documented = _CLAIRIC_DOCUMENTED
+    else:
+        leaf = _clef(_Wire(), model=model)
+        question = CLEF_QUESTIONS["noul"][0]
+        documented = _DOCUMENTED[model]
+    wire_request = _largest(leaf, lambda n: _asking(_four_images(n), question))
+    limit = leaf.capabilities.max_body_bytes
+    assert isinstance(limit, int)
+    assert _measure(wire_request) <= limit
+    sent = _clairic_sent(wire_request) if model == "clairic" else _clef_sent(model, wire_request)
+    assert sent <= documented
 
 
 def test_names_models_and_repr() -> None:

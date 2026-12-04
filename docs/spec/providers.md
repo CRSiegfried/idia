@@ -266,7 +266,7 @@ A structured instruction, which Clairic's record does not carry and Fit refuses,
 |---|---|---|
 | `kinds`; `modalities`; `image_carriers` | `noul`, `choice`, `score`; text, JSON, image; `array` | `extraction`; text, image; `array` |
 | `max_input_tokens`, `max_question_tokens` | 65,536 for both on `clef`, 24,000 for both on `clef-flash` | 65,273 |
-| `max_body_bytes`; `max_questions` | 13,631,488; 64 | 16,777,216; `UNBOUNDED` |
+| `max_body_bytes`; `max_questions` | 13,394,178 on `clef` and 13,545,212 on `clef-flash`; 64 | 15,889,118; `UNBOUNDED` |
 | `max_text_parts` | `UNBOUNDED`: the state's text and JSON parts go as an array of any length | 1: the spans index the one text sent |
 | `value_types`; `list_value_types` | empty; empty | text, number, date, time, datetime, duration; text, number, date |
 | `max_images`, `max_images_per_question` | 4 | 4 |
@@ -281,6 +281,9 @@ A structured instruction, which Clairic's record does not carry and Fit refuses,
 
 **The estimators**, margin 0.1, fitted to the recorded usage: Clef's is 260 tokens of overhead, the state's JSON at 4 characters a token, the questions' at 4, and 1,024 tokens per image, the cap of the image formula, since an image part carries no size; Clairic's estimates one prompt holding the state once and every field, which is what the context limit bounds, though the wire may send the state again in further prompts: 10 tokens; text counted at a token per ASCII digit and 3 other characters a token, rounded up, for the state and for each field's instruction as sent; each field's schema by its value type, 220 tokens for text, 130 for a number, date, time, datetime or duration and 1,350 for a list of any item type; and each image by Clairic's rule where its PNG or JPEG header gives its size, one under 65,000 pixels scaled up to that area with its aspect kept and none scaled down, each side rounded up to whole 32-pixel patches, plus 2 markers, or 4,098 tokens, a 2,048-pixel square's, where its size cannot be read; a larger unreadable image can be under-counted, and the wire then refuses the prompt.
 The estimate is exactly additive: each field adds its own cost whatever its neighbours.
+Each `max_body_bytes` is Cloudflare's body limit, 13 MiB for Clef and 16 MiB for Clairic, less the most by which the JSON the leaf sends can exceed Fit's measure of it (keys and punctuation, quotes, escapes, replaced ids and `reference_date`), bounded through the token limit by the leaf's own estimator: 4 bytes a Clef token past its overhead, and 15 a Clairic token past its overhead and its cheapest field.
+A body within the declared figure is within Cloudflare's, and no request the token and image limits admit reaches it.
+With another estimator, a state of control characters or quotes can pass Fit and be refused by Cloudflare for its size.
 
 **What the wire did.** Clef and clef-flash, each on its own route, reported their short names and four-decimal probabilities, confidences and expected levels, `output_tokens` always 0, and counted a long state once whether asked one question or three (1,625 and 1,791 input tokens); 65 questions were refused with 422 and code 3030, and Fit packs them in two wire requests first.
 Clairic's spans are code points: a target after characters outside the BMP sliced exactly.

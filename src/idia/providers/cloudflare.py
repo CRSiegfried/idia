@@ -26,6 +26,7 @@ import math
 import os
 import re
 from collections.abc import Callable, Generator, Mapping, Sequence
+from fractions import Fraction
 from typing import Final, Literal, cast
 
 import httpx2
@@ -181,6 +182,51 @@ _CLAIRIC_LIST_TOKENS: Final = 1_350
 _CLAIRIC_IMAGE_TOKENS: Final = 4_098
 """An image whose size cannot be read: a 2,048-pixel square's patches and markers."""
 
+# The body limits. Workers AI documents a body limit of 13 MiB for Clef and 16 MiB for
+# Clairic. Fit measures the payload, not the JSON the leaf wraps around it, so each record
+# declares the limit less the most by which a body its token limit admits, under the leaf's
+# own estimator, can exceed Fit's measure. Clef's estimator counts the state's and the
+# questions' JSON as ASCII, a control character as its 6-character escape, at 4 characters a
+# token, and each counted character adds at most a byte to Fit's measure; an image's
+# 1,024 tokens would allow 4,096 such bytes, and its entry in the array adds no more than 54.
+# So a body adds at most 4 bytes for each token past the overhead, and the 32 bytes of
+# ``{"model":,"state":,"questions":}`` and the model's quoted name. Clairic's counts the
+# text unescaped at 3 characters a token, and a control character is sent as 6 bytes where
+# Fit measures 1, so at most 15 bytes a token past the overhead and the cheapest field, and
+# 113 bytes besides: the body's keys and its date, a field's keys and type and its name
+# replaced, as reached by a duration field asked of a state of control characters. An
+# image costs Clairic at least 66 tokens, which would allow more than its entry adds.
+_CLEF_BODY_LIMIT: Final = 13 * 1024 * 1024
+_CLAIRIC_BODY_LIMIT: Final = 16 * 1024 * 1024
+_CLEF_FRAME_BYTES: Final = len('{"model":,"state":,"questions":}')
+_ESCAPE_BYTES: Final = 5
+"""What a control character adds when sent: its 6-byte escape, such as ``\\u0001``, where
+Fit measures 1."""
+_CLAIRIC_FRAME_BYTES: Final = 113
+
+
+def _admitted_tokens(limit: int) -> int:
+    """The most tokens an estimate may hold, before the margin, and pass ``limit``."""
+    return math.floor(Fraction(limit) / (1 + Fraction(str(_MARGIN))))
+
+
+def _clef_body_bytes(model: str) -> int:
+    """The body limit a Clef record declares: the documented limit less the most a body it
+    admits adds to Fit's measure."""
+    chars = max(_CLEF_STATE_CHARS, _CLEF_QUESTION_CHARS)
+    added = chars * (_admitted_tokens(_CLEF_MODELS[model]) - _CLEF_OVERHEAD)
+    return _CLEF_BODY_LIMIT - added - _CLEF_FRAME_BYTES - len(json.dumps(model))
+
+
+def _clairic_body_bytes() -> int:
+    """The body limit Clairic's record declares: the documented limit less the most a body
+    it admits adds to Fit's measure."""
+    room = (
+        _admitted_tokens(_CLAIRIC_TOKENS) - _CLAIRIC_OVERHEAD - min(_CLAIRIC_FIELD_TOKENS.values())
+    )
+    added = _ESCAPE_BYTES * _CLAIRIC_TEXT_CHARS * room + _CLAIRIC_FRAME_BYTES
+    return _CLAIRIC_BODY_LIMIT - added
+
 
 def _clef_record(model: str) -> Capabilities:
     """The record a Clef leaf declares for ``model``."""
@@ -191,7 +237,7 @@ def _clef_record(model: str) -> Capabilities:
         image_carriers=frozenset({"array"}),
         max_input_tokens=tokens,
         max_question_tokens=tokens,
-        max_body_bytes=13_631_488,
+        max_body_bytes=_clef_body_bytes(model),
         max_questions=64,
         max_text_parts=UNBOUNDED,
         max_images=_MAX_IMAGES,
@@ -232,7 +278,7 @@ def _clairic_record() -> Capabilities:
         image_carriers=frozenset({"array"}),
         max_input_tokens=_CLAIRIC_TOKENS,
         max_question_tokens=_CLAIRIC_TOKENS,
-        max_body_bytes=16_777_216,
+        max_body_bytes=_clairic_body_bytes(),
         max_questions=UNBOUNDED,
         max_text_parts=1,
         max_images=_MAX_IMAGES,
@@ -428,15 +474,7 @@ class _CloudflareLeaf(HttpLeaf):
         self, path: str, body: Mapping[str, JsonValue], deadline: Deadline
     ) -> tuple[httpx2.Response, Mapping[str, JsonValue], Mapping[str, JsonValue]]:
         """Send the body once; return the response, the envelope and its result."""
-        try:
-            content = json.dumps(
-                body, ensure_ascii=False, separators=(",", ":"), allow_nan=False, default=_plain
-            ).encode()
-        except (ValueError, TypeError, RecursionError) as error:
-            raise ProviderError(
-                f"the state or an instruction cannot be sent as JSON: {error}"
-            ) from None
-        response, envelope = await self._post(path, content, deadline, headers=self._headers)
+        response, envelope = await self._post(path, _encode(body), deadline, headers=self._headers)
         if envelope.get("success") is not True:
             raise self._unreadable(response, "the envelope does not report success")
         result = envelope.get("result")
@@ -685,6 +723,19 @@ def _content_type(image: ImagePart, accepted: frozenset[str] | None) -> str:
     if judged is not None:
         return judged
     return image.media_type or "application/octet-stream"
+
+
+def _encode(body: Mapping[str, JsonValue]) -> bytes:
+    """The body as sent: compact JSON, text outside ASCII as it is, in UTF-8; a body that
+    cannot be sent as JSON is a non-retryable ``ProviderError``."""
+    try:
+        return json.dumps(
+            body, ensure_ascii=False, separators=(",", ":"), allow_nan=False, default=_plain
+        ).encode()
+    except (ValueError, TypeError, RecursionError) as error:
+        raise ProviderError(
+            f"the state or an instruction cannot be sent as JSON: {error}"
+        ) from None
 
 
 def _images(

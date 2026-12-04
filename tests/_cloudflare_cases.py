@@ -1,5 +1,7 @@
 """What the Cloudflare tests share: the states and questions each leaf is asked, the
 records the Cloudflare leaves declare, written out field by field, and the cassette paths.
+Each ``max_body_bytes`` is the leaf's own figure, derived from its estimator's constants,
+which one test pins.
 
 Clef's cassettes live under ``tests/cassettes/cloudflare-clef/<clef|clef-flash>/base/`` and
 Clairic's under ``tests/cassettes/cloudflare-clairic/clairic/base/``. Every cassette was
@@ -27,6 +29,10 @@ from idia import (
     State,
     TextPart,
     WireRequest,
+)
+from idia.providers.cloudflare import (
+    _clairic_body_bytes,  # pyright: ignore[reportPrivateUsage]
+    _clef_body_bytes,  # pyright: ignore[reportPrivateUsage]
 )
 from tests._system_one_cases import png
 
@@ -466,7 +472,7 @@ def clef_record(model: str) -> Capabilities:
         image_carriers=frozenset({"array"}),
         max_input_tokens=tokens,
         max_question_tokens=tokens,
-        max_body_bytes=13 * 1024 * 1024,
+        max_body_bytes=_clef_body_bytes(model),
         max_questions=64,
         max_text_parts=UNBOUNDED,
         max_images=4,
@@ -506,7 +512,7 @@ def clairic_record() -> Capabilities:
         image_carriers=frozenset({"array"}),
         max_input_tokens=CLAIRIC_TOKENS,
         max_question_tokens=CLAIRIC_TOKENS,
-        max_body_bytes=16 * 1024 * 1024,
+        max_body_bytes=_clairic_body_bytes(),
         max_questions=UNBOUNDED,
         max_text_parts=1,
         max_images=4,
@@ -549,7 +555,7 @@ def router_record(model: str) -> Capabilities:
         image_carriers=frozenset({"array"}),
         max_input_tokens=min(_CLEF_TOKENS[model], CLAIRIC_TOKENS),
         max_question_tokens=min(_CLEF_TOKENS[model], CLAIRIC_TOKENS),
-        max_body_bytes=13 * 1024 * 1024,
+        max_body_bytes=min(_clef_body_bytes(model), _clairic_body_bytes()),
         max_questions=64,
         max_text_parts=1,
         max_images=4,
