@@ -100,6 +100,9 @@ _DOES_NOT_FIT: Final[dict[str, Callable[[], DoesNotFit]]] = {
     "modalities": lambda: _does_not_fit(_image_request()),
     "max_input_tokens": lambda: _does_not_fit(request(noul()), max_input_tokens=5),
     "max_labels": lambda: _does_not_fit(request(choice()), max_labels=2),
+    "max_labels-several": lambda: _does_not_fit(
+        request(choice("a"), noul("n"), choice("b")), max_labels=2
+    ),
     "key_patterns": lambda: _does_not_fit(request(noul("Q")), key_patterns=(r"[a-z]+",)),
     "max_body_bytes": lambda: _does_not_fit(request(noul()), max_body_bytes=1),
 }
@@ -133,6 +136,7 @@ _ERRORS: Final[dict[str, Callable[[], BaseException]]] = {
         limit=2,
         state_overflow=True,
         off_features=frozenset({"long-context"}),
+        keys=("a", "b"),
     ),
     **{f"DoesNotFit-{name}": build for name, build in _DOES_NOT_FIT.items()},
     "RequestFailed": _request_failed,
@@ -495,6 +499,11 @@ def test_does_not_fit_pickles_every_argument_it_is_built_with() -> None:
     parameters = list(inspect.signature(DoesNotFit.__init__).parameters)
     assert parameters[0] == "self"
     assert list(core._DOES_NOT_FIT_ARGUMENTS) == parameters[1:]
+    assert "keys" in core._DOES_NOT_FIT_ARGUMENTS
+    several = _DOES_NOT_FIT["max_labels-several"]()
+    assert several.keys == ("a", "b")
+    copied = pickle.loads(pickle.dumps(several))
+    assert (copied.keys, str(copied)) == (several.keys, str(several))
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)

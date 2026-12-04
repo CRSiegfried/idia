@@ -351,6 +351,7 @@ _DOES_NOT_FIT_ARGUMENTS: Final = (
     "limit",
     "state_overflow",
     "off_features",
+    "keys",
 )
 """Every argument :class:`DoesNotFit` is built with, each held on it under the same name: a
 pickled one is built again from them."""
