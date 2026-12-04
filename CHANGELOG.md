@@ -17,6 +17,8 @@ All notable changes to idia are recorded here. The format follows [Keep a Change
 - `ExtractionAnswer.value` defaults to `None`, so a list answer is built from its `items` alone.
 - Clairic and GLiNER read a list as `items`, each with its value and its span. A Clairic list whose `spans` are not one per item is a `kind_shape` fault, and one whose value is not a list is a `kind_shape` fault observed `value on a list`, where it was a `value_type` fault.
 - A `Dispatcher` sends the wire requests of a split plan concurrently, where it sent them one after another; outcomes stay in plan order, and the re-asks go out together once the plan's have ended. `ConcurrencyLimit(n)` bounds how many are in a call at once, and `ConcurrencyLimit(1)` restores one at a time. After a credential error, only wire requests not yet called are left unsent; one already in a call runs to its end, so a bad key may cost one refused call per wire request in flight.
+- GLiNER gives each item of a list answer its span's score as `confidence`, the items in the order gliner2 returned them; the list's own `confidence`, every `p_null` and every `extras` stay `None` or empty, as gliner2 measures none of them.
+- **Breaking.** GLiNER's record names its `extraction` confidence formula `span_score`, where it was `top_span_score`, since it now covers each list item's score as well as a value's. A caller matching the formula's name reads the new one.
 - A GLiNER call cut by its deadline while queued behind another pass says the pass waited for the worker and will not run.
 - Conformance checks P20 and P21 accept any number of sent wire requests before the stop, each with one failed attempt, and fail a member that makes a call its outcomes do not list.
 

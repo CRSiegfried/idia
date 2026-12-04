@@ -45,8 +45,16 @@ EXPECTED: Final[Mapping[str, Answer]] = {
     ),
     "topics": ExtractionAnswer(
         items=(
-            ExtractionItem(value="Q3 budget", span=Span(part=0, start=46, end=55)),
-            ExtractionItem(value="hiring", span=Span(part=0, start=60, end=66)),
+            ExtractionItem(
+                value="Q3 budget",
+                span=Span(part=0, start=46, end=55),
+                confidence=OUTPUTS[ASKED[0]][0]["entities"]["the topics"][0]["confidence"],
+            ),
+            ExtractionItem(
+                value="hiring",
+                span=Span(part=0, start=60, end=66),
+                confidence=OUTPUTS[ASKED[0]][0]["entities"]["the topics"][1]["confidence"],
+            ),
         )
     ),
 }
