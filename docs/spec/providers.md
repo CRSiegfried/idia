@@ -287,8 +287,9 @@ The leaf reads no request option: any given draws one `unknown-option` warning n
 
 **Reading.** The spans under each label are read as `(text, start, end, confidence)`, `start` and `end` character offsets into the text.
 A value is the top span by score, with that score as `confidence` and its `Span(part=0, start, end)`; with no span the value is `None`.
-A list is `items`, one `ExtractionItem` per span in the order returned, each with its text and its `Span`, and the list's `confidence` `None`, since gliner2 scores each span and not the list.
-No answer has a `guess` or a `p_null`.
+A list is `items`, one `ExtractionItem` per span in the order returned, never sorted, merged or deduplicated, each with its text, its `Span` and its score as `confidence`; an empty list is `items` `()`.
+The list's own `confidence` is `None`, since gliner2 scores each span and not the list, and the leaf never derives one from its items' scores.
+No answer or item has a `guess` or a `p_null`, and every `extras` is empty: gliner2 reports nothing on a span beyond its text, offsets and score.
 gliner2 returns every label asked, an empty list where it found nothing, so a label missing from the output is a key the output left out: the leaf maps no answer for it, and validation makes that question's `Fault` with `Rule.missing_key`.
 Spans that cannot be read are that question's `Fault` with `Rule.kind_shape`; in either case its siblings stand.
 
@@ -305,7 +306,7 @@ The count is the length of the input ids gliner2's processor builds for the text
 | `max_images`, `max_images_per_question`, `max_image_bytes`, `max_total_image_bytes`, `min_image_side`; `image_media_types` | 0; none |
 | `max_labels`, `max_levels`, `min_levels`; `key_patterns` | 0; none |
 | `truncates_silently` | false: the leaf leaves gliner2's `max_len` unset, so no word of the text is dropped |
-| `confidence`; `rounding` | `top_span_score`; none |
+| `confidence`; `rounding` | `span_score`, the runtime's score for the span a value or an item stands on; none |
 | `calibrated`, `returns_refusal`, `recounts_state_per_question` | false |
 | `snapshot_pinnable` | true |
 | `carries_noul_descriptions`, `carries_structured_instructions` | false |

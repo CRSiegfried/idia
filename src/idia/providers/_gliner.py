@@ -162,7 +162,7 @@ _RECORD: Final = Capabilities(
     carries_noul_descriptions=False,
     carries_structured_instructions=False,
     truncates_silently=False,
-    confidence={"extraction": "top_span_score"},
+    confidence={"extraction": "span_score"},
     rounding=Rounding(probability_decimals=None, score_decimals=None),
     opt_in_features=frozenset(),
     enabled_features=frozenset(),
@@ -477,8 +477,15 @@ def _found(spans: object) -> list[tuple[str, int, int, float]] | None:
 
 
 def _answer(question: Question, spans: object) -> MappedAnswer:
-    """A list: every span, its ``confidence`` ``None``; a value: the top span by score,
-    with the score as ``confidence``, or ``None`` when no span was found."""
+    """A list: one item per span in the order the runtime returned them, never sorted,
+    merged or deduplicated, each with the span's text, offsets and score as ``confidence``,
+    and no items for an empty list; a value: the top span by score, the first in the
+    runtime's order at a tie, with the score as ``confidence``, or ``None`` when no span was
+    found.
+
+    gliner2 reports nothing on a span beyond its text, offsets and score, so the list's own
+    ``confidence``, every ``guess`` and ``p_null`` are ``None`` and every ``extras`` is empty:
+    no figure is derived from another."""
     found = _found(spans)
     if found is None:
         return Fault(
@@ -491,8 +498,10 @@ def _answer(question: Question, spans: object) -> MappedAnswer:
     if question.is_list:
         return ExtractionAnswer(
             items=tuple(
-                ExtractionItem(value=text, span=Span(part=0, start=start, end=end))
-                for text, start, end, _ in found
+                ExtractionItem(
+                    value=text, span=Span(part=0, start=start, end=end), confidence=score
+                )
+                for text, start, end, score in found
             )
         )
     if not found:

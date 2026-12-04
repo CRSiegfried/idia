@@ -671,7 +671,7 @@ def test_an_injected_model_with_no_revision_is_not_pinned() -> None:
     assert unpinned.claimed == {"model_reported"}
 
 
-def test_a_scalar_is_the_top_span_by_score_and_a_list_has_no_confidence() -> None:
+def test_a_scalar_is_the_top_span_by_score_and_a_list_keeps_each_span_score() -> None:
     spans = [
         {"text": "Dana", "confidence": 0.6, "start": 21, "end": 25},
         {"text": "Dana Whitfield", "confidence": 0.9, "start": 21, "end": 35},
@@ -684,10 +684,61 @@ def test_a_scalar_is_the_top_span_by_score_and_a_list_has_no_confidence() -> Non
     topics = answers["topics"]
     assert isinstance(topics, ExtractionAnswer)
     assert topics.items == (
-        ExtractionItem(value="Dana", span=Span(part=0, start=21, end=25)),
-        ExtractionItem(value="Dana Whitfield", span=Span(part=0, start=21, end=35)),
+        ExtractionItem(value="Dana", span=Span(part=0, start=21, end=25), confidence=0.6),
+        ExtractionItem(value="Dana Whitfield", span=Span(part=0, start=21, end=35), confidence=0.9),
     )
+
+
+def test_list_items_keep_the_runtime_order_and_repeated_text() -> None:
+    # Not sorted by score, and a text found twice is two items, each with its own score.
+    spans = [
+        {"text": "hiring", "confidence": 0.4, "start": 60, "end": 66},
+        {"text": "Q3 budget", "confidence": 0.8, "start": 46, "end": 55},
+        {"text": "hiring", "confidence": 0.7, "start": 70, "end": 76},
+    ]
+    model = Answering({"entities": {"the topics": spans}})
+    topics = _call(Gliner(revision=REVISION, runtime=model), _wire(TOPICS)).answers["topics"]
+    assert isinstance(topics, ExtractionAnswer)
+    assert topics.items == (
+        ExtractionItem(value="hiring", span=Span(part=0, start=60, end=66), confidence=0.4),
+        ExtractionItem(value="Q3 budget", span=Span(part=0, start=46, end=55), confidence=0.8),
+        ExtractionItem(value="hiring", span=Span(part=0, start=70, end=76), confidence=0.7),
+    )
+
+
+def test_a_scalar_tie_takes_the_first_span_in_runtime_order() -> None:
+    spans = [
+        {"text": "Dana", "confidence": 0.9, "start": 21, "end": 25},
+        {"text": "Dana Whitfield", "confidence": 0.9, "start": 21, "end": 35},
+    ]
+    model = Answering({"entities": {"the sender": spans}})
+    sender = _call(Gliner(revision=REVISION, runtime=model), _wire(SENDER)).answers["sender"]
+    assert sender == ExtractionAnswer(
+        value="Dana", confidence=0.9, span=Span(part=0, start=21, end=25)
+    )
+
+
+def test_no_figure_is_written_that_gliner2_did_not_measure() -> None:
+    # gliner2 scores each span and nothing else: no list confidence, no p_null, no guess
+    # and no extras, at the answer or at an item.
+    answers = _call(
+        Gliner(revision=REVISION, runtime=Playback([Success()])), _wire(SENDER, TOPICS)
+    ).answers
+    sender, topics = answers["sender"], answers["topics"]
+    assert isinstance(sender, ExtractionAnswer)
+    assert isinstance(topics, ExtractionAnswer)
+    for answer in (sender, topics):
+        assert (answer.guess, answer.p_null, dict(answer.extras)) == (None, None, {})
     assert topics.confidence is None
+    assert topics.items is not None
+    assert len(topics.items) == 2
+    for item in topics.items:
+        assert item.confidence is not None
+        assert (item.p_null, dict(item.extras)) == (None, {})
+
+
+def test_the_confidence_formula_is_the_span_score() -> None:
+    assert dict(_RECORD.confidence) == {"extraction": "span_score"}
 
 
 def test_no_span_is_a_null_value_and_an_empty_list() -> None:

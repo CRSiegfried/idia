@@ -260,6 +260,7 @@ def test_the_loaded_leaf_answers_through_a_dispatcher() -> None:
         assert isinstance(topics, ExtractionAnswer)
         assert topics.items is not None
         assert [item.value for item in topics.items] == ["Q3 budget", "hiring"]
+        assert all(item.confidence is not None for item in topics.items)
         assert topics.confidence is None
         outcome = response.outcomes[0]
         assert outcome.snapshot == _REVISION
