@@ -100,6 +100,7 @@ def _record() -> Capabilities:
         max_total_options=None,
         min_levels=None,
         min_image_side=None,
+        max_image_side=None,
         image_media_types=frozenset({"image/png", "image/jpeg"}),
         key_patterns=(),
         recounts_state_per_question=False,

@@ -153,6 +153,7 @@ _RECORD: Final = Capabilities(
     max_total_options=UNBOUNDED,
     min_levels=0,
     min_image_side=0,
+    max_image_side=0,
     image_media_types=frozenset(),
     key_patterns=(),
     recounts_state_per_question=False,

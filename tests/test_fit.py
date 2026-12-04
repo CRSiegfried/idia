@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import dataclasses
 from collections.abc import Sequence
@@ -17,6 +18,7 @@ from idia import (
     WARNING_OVERFLOW_POLICY,
     WARNING_UNCHECKED_LIMIT,
     Deadline,
+    Dispatcher,
     DoesNotFit,
     Fail,
     ImagePart,
@@ -179,6 +181,7 @@ def test_capability_failure_raises_before_any_call() -> None:
             {
                 "modalities": frozenset({"text", "image"}),
                 "image_carriers": frozenset({"parts"}),
+                "max_image_side": UNBOUNDED,
                 "max_images": 2,
                 "max_images_per_question": 5,
             },
@@ -189,6 +192,7 @@ def test_capability_failure_raises_before_any_call() -> None:
             {
                 "modalities": frozenset({"text", "image"}),
                 "image_carriers": frozenset({"parts"}),
+                "max_image_side": UNBOUNDED,
                 "max_images": 5,
                 "max_images_per_question": 2,
             },
@@ -218,6 +222,7 @@ def test_image_without_a_carrier_does_not_fit() -> None:
             modalities=frozenset({"text", "image"}),
             max_images=1,
             max_images_per_question=1,
+            max_image_side=UNBOUNDED,
         )
     assert raised.value.check == "image_carriers"
     assert raised.value.observed == 1
@@ -232,6 +237,7 @@ def test_image_with_a_carrier_fits() -> None:
         image_carriers=frozenset({"array"}),
         max_images=1,
         max_images_per_question=1,
+        max_image_side=UNBOUNDED,
     )
     assert _keys(plan) == [("q",)]
 
@@ -346,6 +352,7 @@ def test_limit_failure_still_names_every_off_feature() -> None:
         "modalities": frozenset({"text", "image"}),
         "max_images": UNBOUNDED,
         "max_images_per_question": UNBOUNDED,
+        "max_image_side": UNBOUNDED,
     }
     with pytest.raises(DoesNotFit) as raised:
         _plan(_request(noul(), state=State(parts=(ImagePart(data=b"x"),))), **images)
@@ -449,9 +456,10 @@ _IMAGES: dict[str, Any] = {
     "max_image_bytes": UNBOUNDED,
     "max_total_image_bytes": UNBOUNDED,
     "min_image_side": 0,
+    "max_image_side": UNBOUNDED,
     "image_media_types": frozenset({"image/png", "image/jpeg"}),
 }
-"""A record that takes images and checks none of the four image fields."""
+"""A record that takes images and checks no image cap or side, only the media types."""
 
 _WEBP: Final = b"RIFF\x00\x00\x00\x00WEBPVP8 "
 
@@ -496,6 +504,83 @@ def test_image_under_min_image_side_does_not_fit() -> None:
     assert refused.message == "image 0 is 320 by 279 px: min_image_side is 280"
 
 
+@pytest.mark.parametrize(("width", "height"), [(1569, 280), (280, 1569)])
+def test_an_image_side_past_max_image_side_does_not_fit_and_makes_no_call(
+    width: int, height: int
+) -> None:
+    record = capabilities(
+        **_record(max_image_side=1568, opt_in_features=frozenset({"long-context", "boxes"})),
+        max_question_tokens=UNBOUNDED,
+    )
+    leaf = Scripted(capabilities=record, script=[], estimator=Linear())
+    image = ImagePart(data=png_header(width, height))
+    with pytest.raises(DoesNotFit) as raised:
+        asyncio.run(Dispatcher(leaf).answer(_with(ImagePart(data=png_header(280, 280)), image)))
+    refused = raised.value
+    assert (refused.check, refused.observed, refused.limit) == ("max_image_side", 1569, 1568)
+    assert refused.message == f"image 1 is {width} by {height} px: max_image_side is 1568"
+    assert refused.off_features == frozenset({"long-context", "boxes"})
+    assert not refused.state_overflow
+    assert leaf.calls == []
+
+
+def test_an_image_at_max_image_side_fits() -> None:
+    plan = _plan(_with(ImagePart(data=png_header(1568, 1568))), **_record(max_image_side=1568))
+    assert plan.outcome_warnings == ((),)
+
+
+def test_an_image_past_both_sides_is_named_under_min_image_side() -> None:
+    refused = _refused(
+        _with(ImagePart(data=png_header(1569, 279))), min_image_side=280, max_image_side=1568
+    )
+    assert (refused.check, refused.observed, refused.limit) == ("min_image_side", 279, 280)
+    # Across images too: the minimum side is checked over every image first.
+    refused = _refused(
+        _with(ImagePart(data=png_header(1569, 280)), ImagePart(data=png_header(279, 280))),
+        min_image_side=280,
+        max_image_side=1568,
+    )
+    assert (refused.check, refused.observed) == ("min_image_side", 279)
+
+
+def test_an_image_past_max_image_side_is_named_before_the_token_estimate() -> None:
+    class ImageCost:
+        def estimate(self, state: State, questions: Sequence[Question]) -> TokenEstimate:
+            images = sum(isinstance(part, ImagePart) for part in state.parts)
+            return TokenEstimate(tokens=10**6 * images, margin=0.0)
+
+    with pytest.raises(DoesNotFit) as raised:
+        _plan(
+            _with(ImagePart(data=png_header(1569, 280))),
+            ImageCost(),
+            **_record(max_image_side=1568, max_input_tokens=100),
+        )
+    assert raised.value.check == "max_image_side"
+
+
+def test_an_unbounded_max_image_side_is_neither_checked_nor_warned() -> None:
+    plan = _plan(_with(ImagePart(data=png_header(100_000, 280))), **_IMAGES)
+    assert plan.outcome_warnings == ((),)
+    unreadable = ImagePart(data=b"\xff\xd8\xff\xda", media_type="image/jpeg")
+    assert _plan(_with(unreadable), **_IMAGES).outcome_warnings == ((),)
+
+
+def test_a_policys_state_is_held_to_max_image_side() -> None:
+    class AddsImage:
+        name = "adds-image"
+
+        def apply(self, state: State, limit: int, estimator: TokenEstimator) -> State:
+            return State(parts=(TextPart(text="x"), ImagePart(data=png_header(1569, 280))))
+
+    with pytest.raises(DoesNotFit) as raised:
+        _plan(
+            _request(noul(), state=text_state("x" * 200)),
+            overflow=AddsImage(),
+            **_record(max_image_side=1568, max_input_tokens=100),
+        )
+    assert (raised.value.check, raised.value.observed) == ("max_image_side", 1569)
+
+
 def test_unreadable_image_size_is_sent_with_an_unchecked_limit_warning() -> None:
     unreadable = ImagePart(data=b"\xff\xd8\xff\xda", media_type="image/jpeg")
     plan = _plan(_with(unreadable), **_record(min_image_side=280))
@@ -515,6 +600,25 @@ def test_unreadable_image_size_is_sent_with_an_unchecked_limit_warning() -> None
     )
     # With no minimum known above 0, nothing is checked and nothing is warned.
     assert _plan(_with(unreadable), **_IMAGES).outcome_warnings == ((),)
+    # A known maximum side alone: one warning, naming it.
+    most = _plan(_with(unreadable), **_record(max_image_side=1568))
+    [warning] = most.outcome_warnings[0]
+    assert (warning.code, warning.field) == (WARNING_UNCHECKED_LIMIT, "max_image_side")
+    assert (
+        warning.message
+        == "the size of image 0 could not be read, so max_image_side was not checked"
+    )
+    # Both known: one warning for each, the minimum first.
+    both = _plan(_with(unreadable, unreadable), **_record(min_image_side=280, max_image_side=1568))
+    assert [w.message for w in both.outcome_warnings[0]] == [
+        "the sizes of images 0 and 1 could not be read, so min_image_side was not checked",
+        "the sizes of images 0 and 1 could not be read, so max_image_side was not checked",
+    ]
+    # An unknown maximum side is warned as unknown, not as unread.
+    unknown = _plan(_with(unreadable), **_record(max_image_side=None))
+    assert [w.message for w in unknown.outcome_warnings[0]] == [
+        "max_image_side is unknown, so it was not checked"
+    ]
 
 
 def test_image_media_type_outside_the_set_does_not_fit() -> None:
@@ -545,6 +649,7 @@ def test_unknown_image_fields_pass_preflight_with_an_unchecked_limit_warning_onl
         "max_image_bytes": None,
         "max_total_image_bytes": None,
         "min_image_side": None,
+        "max_image_side": None,
         "image_media_types": None,
     }
     assert _plan(_request(noul()), **record).outcome_warnings == ((),)
@@ -556,6 +661,7 @@ def test_unknown_image_fields_pass_preflight_with_an_unchecked_limit_warning_onl
             "max_image_bytes",
             "max_total_image_bytes",
             "min_image_side",
+            "max_image_side",
             "image_media_types",
         ]
     ]
@@ -775,6 +881,7 @@ def test_body_bytes_are_measured_by_fit_including_the_questions() -> None:
         "image_carriers": frozenset({"parts"}),
         "max_images": 1,
         "max_images_per_question": 1,
+        "max_image_side": UNBOUNDED,
     }
     state_bytes = 6 + len('{"a":[1,"é"]}'.encode()) + len(base64.b64encode(image.data))
     question_bytes = 1 + 3 + 1 + 3 + 1
@@ -867,6 +974,16 @@ def test_each_half_carries_its_own_unchecked_limit_warnings() -> None:
     assert [w.field for w in first] == ["max_question_tokens"]
     assert [w.field for w in second] == ["max_question_tokens", "max_labels"]
     assert all(w.code == WARNING_UNCHECKED_LIMIT for w in (*first, *second))
+
+
+def test_each_half_carries_the_unread_image_side_warning() -> None:
+    record = capabilities(**_record(max_image_side=1568), max_question_tokens=UNBOUNDED)
+    unreadable = ImagePart(data=b"\xff\xd8\xff\xda", media_type="image/jpeg")
+    wire_request = WireRequest(state=State(parts=(unreadable,)), questions=(noul("a"), noul("b")))
+    for _, warnings in _halves(wire_request, record):
+        assert [(w.code, w.field) for w in warnings] == [
+            (WARNING_UNCHECKED_LIMIT, "max_image_side")
+        ]
 
 
 def test_a_one_question_wire_request_has_no_halves() -> None:

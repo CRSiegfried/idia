@@ -705,6 +705,7 @@ def test_composite_with_a_silently_truncating_member_and_an_unknown_limit_is_con
 
 
 def _imaging(name: str, **fields: Any) -> tuple[Scripted, Dispatcher]:
+    fields.setdefault("max_image_side", UNBOUNDED)
     return _member(
         name,
         modalities=frozenset({"text", "image"}),
@@ -721,6 +722,7 @@ def test_composite_image_fields_are_the_most_restrictive_known_member_values() -
         max_image_bytes=4_000,
         max_total_image_bytes=None,
         min_image_side=280,
+        max_image_side=1_568,
         image_media_types=frozenset({"image/png", "image/jpeg"}),
     )
     _, b = _imaging(
@@ -728,6 +730,7 @@ def test_composite_image_fields_are_the_most_restrictive_known_member_values() -
         max_image_bytes=UNBOUNDED,
         max_total_image_bytes=8_000,
         min_image_side=None,
+        max_image_side=2_000,
         image_media_types=frozenset({"image/png", "image/webp"}),
     )
     _, unknowing = _imaging(
@@ -735,11 +738,17 @@ def test_composite_image_fields_are_the_most_restrictive_known_member_values() -
         max_image_bytes=None,
         max_total_image_bytes=None,
         min_image_side=None,
+        max_image_side=None,
         image_media_types=None,
     )
-    # A member without images, its 0, 0, 0 and empty set, bears on none of the four.
+    # A member without images, its 0, 0, 0, a maximum side of 100 and empty set, bears on
+    # none of the five.
     _, text = _member(
-        "t", max_image_bytes=0, max_total_image_bytes=0, image_media_types=frozenset()
+        "t",
+        max_image_bytes=0,
+        max_total_image_bytes=0,
+        max_image_side=100,
+        image_media_types=frozenset(),
     )
     for composite in (
         Router({"noul": a, "choice": b, "score": text}),
@@ -749,15 +758,22 @@ def test_composite_image_fields_are_the_most_restrictive_known_member_values() -
         assert record.max_image_bytes == 4_000
         assert record.max_total_image_bytes == 8_000
         assert record.min_image_side == 280
+        assert record.max_image_side == 1_568
         assert record.image_media_types == frozenset({"image/png"})
     none_known = Router({"noul": unknowing, "choice": text}).capabilities
     assert (none_known.max_image_bytes, none_known.max_total_image_bytes) == (None, None)
     assert (none_known.min_image_side, none_known.image_media_types) == (None, None)
+    assert none_known.max_image_side is None
+    _, open_a = _imaging("oa")
+    _, open_b = _imaging("ob")
+    assert Router({"noul": open_a, "choice": open_b}).capabilities.max_image_side is UNBOUNDED
+    assert Fallback([open_a, open_b]).capabilities.max_image_side is UNBOUNDED
     # A fallback whose intersected modalities lack image still shows its image member's
     # values, beside no carrier.
     mixed = Fallback([a, text]).capabilities
     assert "image" not in mixed.modalities
     assert (mixed.max_image_bytes, mixed.image_carriers) == (4_000, frozenset())
+    assert mixed.max_image_side == 1_568
     no_images = Fallback([text, text]).capabilities
     assert (no_images.max_image_bytes, no_images.image_media_types) == (None, None)
     # Disjoint known sets derive the empty set, which the composite's own check never reads.
@@ -785,6 +801,7 @@ def test_composite_image_carriers_follow_the_derived_modalities() -> None:
         image_carriers=frozenset({"parts"}),
         max_images=UNBOUNDED,
         max_images_per_question=UNBOUNDED,
+        max_image_side=UNBOUNDED,
     )
     _, b = _member("b")
     assert Router({"noul": a, "choice": b}).capabilities.image_carriers == frozenset({"parts"})

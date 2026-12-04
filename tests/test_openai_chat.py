@@ -408,8 +408,10 @@ def test_a_logprob_above_zero_on_the_wire_is_that_questions_fault() -> None:
             "max_total_image_bytes": 1024,
             "max_images": 1,
             "max_images_per_question": 1,
+            "max_image_side": 1024,
         },
         {"max_image_bytes": 1024},
+        {"max_image_side": None},
         {"image_media_types": None},
     ],
     ids=[
@@ -421,6 +423,7 @@ def test_a_logprob_above_zero_on_the_wire_is_that_questions_fault() -> None:
         "max-levels",
         "image-modality",
         "image-bytes",
+        "image-side",
         "image-types",
     ],
 )

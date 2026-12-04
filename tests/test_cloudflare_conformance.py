@@ -291,9 +291,9 @@ def test_every_recorded_clairic_answer_carries_its_stored_figures_where_the_wire
     assert carried >= 5
 
 
-def test_each_recorded_success_plans_one_wire_request_warned_only_of_min_side() -> None:
-    """One wire request each, and no warning but the one a state with an image carries:
-    ``min_image_side`` is unknown on both leaves."""
+def test_each_recorded_success_plans_one_wire_request_warned_only_of_image_sides() -> None:
+    """One wire request each, and no warnings but the two a state with an image carries:
+    ``min_image_side`` and ``max_image_side`` are unknown on both leaves."""
     for leaf, cassettes in (
         (Clef(account_id=ACCOUNT, api_token=TOKEN), _successes(clef_dir("clef"))),
         (
@@ -312,7 +312,7 @@ def test_each_recorded_success_plans_one_wire_request_warned_only_of_min_side() 
             plan = dispatcher.plan(request)
             assert len(plan.wire_requests) == 1
             has_image = any(isinstance(part, ImagePart) for part in request.state.parts)
-            expected = ("min_image_side",) if has_image else ()
+            expected = ("min_image_side", "max_image_side") if has_image else ()
             [warnings] = plan.outcome_warnings
             assert tuple(w.field for w in warnings) == expected, warnings
             assert not plan.response_warnings

@@ -155,6 +155,7 @@ _WARNED: Final = (
     "max_image_bytes",
     "max_total_image_bytes",
     "min_image_side",
+    "max_image_side",
     "image_media_types",
     "max_labels",
     "max_levels",
@@ -405,9 +406,9 @@ class _Checker:
             self.images(_images(state))
 
     def images(self, images: Sequence[ImagePart]) -> None:
-        """Each image against the record's media types, byte caps and minimum side, the
-        images counted from 0 among the state's images; an unknown field is not checked,
-        and an image whose size cannot be read is not checked against the minimum side."""
+        """Each image against the record's media types, byte caps, minimum side and maximum
+        side, the images counted from 0 among the state's images; an unknown field is not
+        checked, and an image whose size cannot be read is not checked against either side."""
         record = self.capabilities
         accepted = record.image_media_types
         if accepted is not None:
@@ -441,6 +442,18 @@ class _Checker:
                         "min_image_side",
                         min(side),
                         least,
+                    )
+        most = _known(record.max_image_side)
+        if most is not None:
+            for index, image in enumerate(images):
+                side = _image_size(image.data)
+                if side is not None and max(side) > most:
+                    width, height = side
+                    raise self.fail(
+                        f"image {index} is {width} by {height} px: max_image_side is {most}",
+                        "max_image_side",
+                        max(side),
+                        most,
                     )
 
     def keys(self, questions: Sequence[Question]) -> None:
@@ -638,7 +651,7 @@ def _unchecked(
     unread: list[int] | None = None,
 ) -> tuple[Notice, ...]:
     """One ``unchecked-limit`` warning per unknown limit that bears on this wire request,
-    and one naming the images whose size could not be read against a known minimum side.
+    and one per known side field naming the images whose size could not be read.
     ``unread`` is those images' indexes when the caller has read them already."""
     kinds = {question.kind for question in chunk}
     images = _image_count(state) > 0
@@ -646,6 +659,7 @@ def _unchecked(
         "max_image_bytes": images,
         "max_total_image_bytes": images,
         "min_image_side": images,
+        "max_image_side": images,
         "image_media_types": images,
         "max_input_tokens": True,
         "max_question_tokens": True,
@@ -670,25 +684,37 @@ def _unchecked(
     if unread is None:
         unread = _unreadable_sizes(capabilities, state)
     if unread:
-        warnings.append(
-            Notice(
-                code=WARNING_UNCHECKED_LIMIT,
-                message=(
-                    f"the {'size' if len(unread) == 1 else 'sizes'} of "
-                    f"{'image' if len(unread) == 1 else 'images'} "
-                    f"{_joined([str(i) for i in unread], 'and')} could not be read, "
-                    "so min_image_side was not checked"
-                ),
-                field="min_image_side",
-            )
+        read = (
+            f"the {'size' if len(unread) == 1 else 'sizes'} of "
+            f"{'image' if len(unread) == 1 else 'images'} "
+            f"{_joined([str(i) for i in unread], 'and')} could not be read"
         )
+        for name in _unread_sides(capabilities):
+            warnings.append(
+                Notice(
+                    code=WARNING_UNCHECKED_LIMIT,
+                    message=f"{read}, so {name} was not checked",
+                    field=name,
+                )
+            )
     return tuple(warnings)
+
+
+def _unread_sides(capabilities: Capabilities) -> list[str]:
+    """The side fields an image whose size cannot be read is not checked against: a
+    minimum side above 0, then a known maximum side."""
+    sides: list[str] = []
+    if capabilities.min_image_side:
+        sides.append("min_image_side")
+    if _known(capabilities.max_image_side) is not None:
+        sides.append("max_image_side")
+    return sides
 
 
 def _unreadable_sizes(capabilities: Capabilities, state: State) -> list[int]:
     """The indexes, among the state's images, of those whose size cannot be read, when
-    the record knows a minimum side above 0; none otherwise."""
-    if not capabilities.min_image_side:
+    the record knows a minimum side above 0 or a maximum side; none otherwise."""
+    if not _unread_sides(capabilities):
         return []
     return [i for i, image in enumerate(_images(state)) if _image_size(image.data) is None]
 

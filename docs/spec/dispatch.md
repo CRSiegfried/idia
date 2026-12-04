@@ -150,7 +150,7 @@ Every other field takes the most restrictive value: a limit is the smallest know
 `carries_noul_descriptions` holds only when every member that answers a `noul` declares it, a router's from the members that route `noul`, and is false when none does; `carries_structured_instructions` holds only when every member's does.
 A router's `max_labels`, `max_levels`, `min_levels`, `max_total_options` and confidence map come from the members that route those kinds; a fallback's confidence map drops a kind any member lacks and names differing formulas `mixed`.
 `image_carriers` are the union when the derived modalities include `image`, otherwise empty.
-The four image fields come from the members that take images alone: `max_image_bytes` and `max_total_image_bytes` are the most restrictive of their values, as any limit is, `min_image_side` the largest known, and `image_media_types` the intersection of the known sets, which may be empty; each is `None` when no such member knows it or no member takes images.
-The composite's own check reads none of the four: each member's check does.
+The five image fields come from the members that take images alone: `max_image_bytes`, `max_total_image_bytes` and `max_image_side` are the most restrictive of their values, as any limit is, `min_image_side` the largest known, and `image_media_types` the intersection of the known sets, which may be empty; each is `None` when no such member knows it or no member takes images.
+The composite's own check reads none of the five: each member's check does, so a derived `min_image_side` above the derived `max_image_side`, or a derived cap of 0, is not refused on the composite's record.
 A composite has no opt-in features, and its `feature_kinds` and `feature_modalities` are empty; its members' records keep theirs.
 The record is marked `composite`, so the leaf-only refusal of silent truncation with an unknown token limit does not apply.

@@ -121,9 +121,10 @@ _MIN_IMAGE_SIDE: Final = 280
 # An image's cost, measured on jev-1.14.0 with PNGs at 25 sizes, squares from 280 to 1,568 a
 # side and wide, tall and thin shapes: 2 tokens for each 28 by 28 pixel tile, a part tile
 # counted whole, every count exactly so. The wire refuses a side past 1,568 ("Invalid image
-# dimensions"), recorded at 1,569 by 280 and 280 by 1,569. An image whose size cannot be
-# read costs as one at that largest size, since no image the wire answers costs more.
-# JPEG was not measured.
+# dimensions"), recorded at 1,569 by 280 and 280 by 1,569; the record declares it, and Fit
+# refuses a larger image before any call. An image whose size cannot be read, or whose
+# header reads a side of 0, costs as a square at that largest side, since no image the wire
+# answers costs more. JPEG was not measured.
 _TILE_SIDE: Final = 28
 _TILE_TOKENS: Final = 2
 _MAX_IMAGE_SIDE: Final = 1_568
@@ -175,6 +176,7 @@ def _record(model: str, *, long_context: bool, images: bool) -> Capabilities:
         max_total_options=UNBOUNDED,
         min_levels=1,
         min_image_side=_MIN_IMAGE_SIDE,
+        max_image_side=_MAX_IMAGE_SIDE,
         image_media_types=frozenset({"image/png", "image/jpeg"}),
         key_patterns=(),
         recounts_state_per_question=False,
@@ -268,8 +270,12 @@ _LETTERS: Final = re.compile(r"[A-Za-z ]")
 
 def _image_tokens(image: ImagePart) -> int:
     """An image's cost: 2 tokens a 28 by 28 tile, a part tile whole; an image whose size
-    cannot be read, the cost at the largest side the wire takes."""
-    width, height = _image_size(image.data) or (_MAX_IMAGE_SIDE, _MAX_IMAGE_SIDE)
+    cannot be read, or whose header reads a side of 0, the cost of a square at the record's
+    ``max_image_side``."""
+    size = _image_size(image.data)
+    if size is None or 0 in size:
+        size = (_MAX_IMAGE_SIDE, _MAX_IMAGE_SIDE)
+    width, height = size
     return _TILE_TOKENS * -(-width // _TILE_SIDE) * -(-height // _TILE_SIDE)
 
 

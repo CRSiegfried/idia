@@ -57,12 +57,14 @@ from idia import (
 from idia.fit import _preflight
 from idia.providers.http import HttpLeaf
 from idia.providers.system_one import (
+    _MAX_IMAGE_SIDE,
     _MIN_IMAGE_SIDE,
     SystemOne,
     SystemOneEstimator,
 )
 from tests import _system_one_calibration as calibration
 from tests._http import FILTERED, body_key, load_cassette, replay_headers
+from tests._support import png_header
 from tests._system_one_cases import (
     BOX_PROOF,
     BOX_PROOF_REQUEST,
@@ -824,6 +826,8 @@ def test_each_question_costs_its_text_and_its_criteria() -> None:
         pytest.param(png(640, 480), 2 * 23 * 18, id="640x480"),
         pytest.param(png(280, 1568), 2 * 10 * 56, id="280x1568"),
         pytest.param(b"not an image", 2 * 56 * 56, id="unreadable"),
+        pytest.param(png_header(0, 320), 2 * 56 * 56, id="0x320"),
+        pytest.param(png_header(320, 0), 2 * 56 * 56, id="320x0"),
     ],
 )
 def test_each_image_costs_two_tokens_a_tile_of_28_pixels(data: bytes, tokens: int) -> None:
@@ -831,6 +835,19 @@ def test_each_image_costs_two_tokens_a_tile_of_28_pixels(data: bytes, tokens: in
     estimate = SystemOneEstimator(margin=0.2).estimate(state, [])
     # ["abcd","<image-0>"]: 9 letters, 1.64, and 11 other characters, 11.55
     assert (estimate.tokens, estimate.margin) == (260 + 14 + tokens, 0.2)
+
+
+def test_an_unreadable_image_costs_a_square_at_the_records_max_image_side() -> None:
+    """No image Fit lets through costs more than a square at the record's largest side."""
+    largest = SystemOne(api_key="k", images=True).capabilities.max_image_side
+    assert isinstance(largest, int)
+    assert largest == _MAX_IMAGE_SIDE == 1568
+    tiles = -(-largest // 28)
+    unreadable = _estimate(ImagePart(data=b"not an image", media_type="image/png"))
+    assert unreadable == _estimate(ImagePart(data=png_header(largest, largest)))
+    # One tile costs 2, so the square's own cost is the difference plus 2: 6,272.
+    one_tile = _estimate(ImagePart(data=png_header(28, 28)))
+    assert unreadable - one_tile + 2 == 2 * tiles * tiles == 6272
 
 
 def test_every_measured_image_costs_exactly_its_tiles() -> None:
@@ -1178,6 +1195,32 @@ def test_an_image_with_a_side_past_1568_is_refused_by_the_wire_not_as_too_large(
         if m["family"] == "image-sizes"
     }
     assert {(1568, 280), (280, 1568), (1568, 1568)} <= sides
+    # Fit refuses the stored request before any call, and lets every size the run answered by.
+    refused = Wire(response["body"], status=response["status"])
+    _, outcome = _ask(WITH_IMAGES, request, refused)
+    assert isinstance(outcome, DoesNotFit)
+    assert (outcome.check, outcome.observed, outcome.limit) == ("max_image_side", 1569, 1568)
+    assert refused.sent == []
+    leaf = SystemOne(api_key="k", **WITH_IMAGES.options())
+    for width, height in sides:
+        answered = Request(
+            state=State(parts=(ImagePart(data=png_header(width, height)),)),
+            questions=(_NOUL,),
+            deadline=Deadline.after(5),
+        )
+        _preflight(answered, leaf.capabilities, leaf.estimator, Fail())
+
+
+@pytest.mark.parametrize(("width", "height"), [(1569, 280), (280, 1569)])
+def test_an_image_with_a_side_past_1568_does_not_fit_and_makes_no_call(
+    width: int, height: int
+) -> None:
+    wire_request = _one(_NOUL, State(parts=(ImagePart(data=png_header(width, height)),)))
+    wire, refused = _ask(WITH_IMAGES, wire_request)
+    assert isinstance(refused, DoesNotFit)
+    assert (refused.check, refused.observed, refused.limit) == ("max_image_side", 1569, 1568)
+    assert refused.message == f"image 0 is {width} by {height} px: max_image_side is 1568"
+    assert wire.sent == []
 
 
 _COMPARED: Final = json.loads(calibration.comparison_path(_CALIBRATED).read_text(encoding="utf-8"))
@@ -1521,6 +1564,7 @@ def test_preflight_refuses_what_the_wire_refused(
     ("image", "check"),
     [
         pytest.param(ImagePart(data=png(_MIN_IMAGE_SIDE - 1, 320)), "min_image_side", id="small"),
+        pytest.param(ImagePart(data=png(_MAX_IMAGE_SIDE + 1, 320)), "max_image_side", id="large"),
         pytest.param(
             ImagePart(data=b"GIF89a", media_type="image/gif"), "image_media_types", id="gif"
         ),

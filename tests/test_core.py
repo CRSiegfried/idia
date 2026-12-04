@@ -126,6 +126,7 @@ _TAKES_IMAGES: Final[dict[str, Any]] = {
     "image_carriers": frozenset({"parts"}),
     "max_images": UNBOUNDED,
     "max_images_per_question": UNBOUNDED,
+    "max_image_side": UNBOUNDED,
 }
 
 
@@ -163,18 +164,40 @@ def test_a_zero_max_images_with_the_image_modality_is_rejected_at_construction()
     assert derived.max_images == 0
 
 
-@pytest.mark.parametrize("name", ["max_image_bytes", "max_total_image_bytes"])
-def test_a_zero_image_byte_cap_with_the_image_modality_is_rejected_at_construction(
+@pytest.mark.parametrize("name", ["max_image_bytes", "max_total_image_bytes", "max_image_side"])
+def test_a_zero_image_byte_cap_or_side_with_the_image_modality_is_rejected_at_construction(
     name: str,
 ) -> None:
     with pytest.raises(ValueError, match="beside the image modality") as raised:
-        capabilities(**_TAKES_IMAGES, image_media_types=None, **{name: 0})
+        capabilities(**_TAKES_IMAGES | {name: 0}, image_media_types=None)
     assert str(raised.value) == (
         f"{name} is 0 beside the image modality; a cap of 0 refuses every image"
     )
     assert getattr(capabilities(**{name: 0}), name) == 0
-    derived = capabilities(**_TAKES_IMAGES, image_media_types=None, composite=True, **{name: 0})
+    derived = capabilities(**_TAKES_IMAGES | {name: 0}, image_media_types=None, composite=True)
     assert getattr(derived, name) == 0
+
+
+def test_capabilities_refuses_a_min_image_side_above_max_image_side() -> None:
+    with pytest.raises(
+        ValueError, match="min_image_side 281 is above max_image_side 280"
+    ) as raised:
+        capabilities(**_TAKES_IMAGES | {"max_image_side": 280}, min_image_side=281)
+    assert str(raised.value) == (
+        "min_image_side 281 is above max_image_side 280; the two would refuse every image"
+    )
+    # Without the image modality too: the two contradict each other whatever the record takes.
+    with pytest.raises(ValueError, match="above max_image_side"):
+        capabilities(min_image_side=1, max_image_side=0)
+    equal = capabilities(**_TAKES_IMAGES | {"max_image_side": 280}, min_image_side=280)
+    assert (equal.min_image_side, equal.max_image_side) == (280, 280)
+    assert capabilities(**_TAKES_IMAGES, min_image_side=10**6).max_image_side is UNBOUNDED
+    assert capabilities(**_TAKES_IMAGES | {"max_image_side": None}, min_image_side=280)
+    # A composite's derived fields may cross: the most restrictive of each over its members.
+    derived = capabilities(
+        **_TAKES_IMAGES | {"max_image_side": 1000}, min_image_side=1200, composite=True
+    )
+    assert (derived.min_image_side, derived.max_image_side) == (1200, 1000)
 
 
 @pytest.mark.parametrize(
@@ -204,6 +227,8 @@ def test_image_fields_are_checked_and_frozen_at_construction() -> None:
     for bad in (-1, True):
         with pytest.raises(ValueError, match="min_image_side"):
             capabilities(min_image_side=bad)
+        with pytest.raises(ValueError, match=r"Capabilities\.max_image_side"):
+            capabilities(max_image_side=bad)
 
 
 def test_enabled_features_must_be_offered() -> None:
@@ -257,6 +282,7 @@ def test_enabled_feature_whose_kinds_are_not_declared_is_rejected_at_constructio
         modalities=frozenset({"text", "image"}),
         max_images=UNBOUNDED,
         max_images_per_question=UNBOUNDED,
+        max_image_side=UNBOUNDED,
         enabled_features=on,
         feature_kinds={"long-context": frozenset({"box"})},
         feature_modalities={"long-context": frozenset({"image"})},
@@ -303,7 +329,9 @@ def test_token_estimate_refuses_a_field_of_the_wrong_type(
 
 
 @pytest.mark.parametrize("bad", [1.5, math.nan, -1.5, "8"])
-@pytest.mark.parametrize("field", ["max_questions", "min_levels", "min_image_side"])
+@pytest.mark.parametrize(
+    "field", ["max_questions", "min_levels", "min_image_side", "max_image_side"]
+)
 def test_a_limit_that_is_not_an_int_is_refused(field: str, bad: object) -> None:
     with pytest.raises(TypeError, match=rf"Capabilities\.{field}"):
         capabilities(**{field: bad})

@@ -1327,6 +1327,20 @@ def test_a_preferred_token_limit_lowers_the_record_and_packing_splits_on_it() ->
     assert set(response.answers) == {"a", "b", "c"}
 
 
+def test_a_lowered_record_keeps_the_leafs_max_image_side() -> None:
+    leaf = _counted(
+        [_yes()],
+        modalities=frozenset({"text", "image"}),
+        image_carriers=frozenset({"parts"}),
+        max_images=UNBOUNDED,
+        max_images_per_question=UNBOUNDED,
+        max_image_side=1_568,
+    )
+    dispatcher = Dispatcher(leaf, max_input_tokens=45)
+    assert dispatcher.capabilities.max_input_tokens == 45
+    assert dispatcher.capabilities.max_image_side == leaf.capabilities.max_image_side == 1_568
+
+
 def test_a_preferred_token_limit_above_the_declared_one_is_ignored() -> None:
     leaf = _counted([_yes()], declared=40)
     dispatcher = Dispatcher(leaf, max_input_tokens=100_000)

@@ -876,6 +876,7 @@ def _derived(
         max_images_per_question=_min_limit([record.max_images_per_question for record in records]),
         max_image_bytes=_min_limit([record.max_image_bytes for record in imaging]),
         max_total_image_bytes=_min_limit([record.max_total_image_bytes for record in imaging]),
+        max_image_side=_min_limit([record.max_image_side for record in imaging]),
         max_labels=_min_limit([record.max_labels for record in labels_from]),
         max_levels=_min_limit([record.max_levels for record in levels_from]),
         max_total_options=_min_limit([record.max_total_options for record in options_from]),

@@ -262,6 +262,7 @@ def _router() -> ScriptedProviders:
         max_image_bytes=None,
         max_total_image_bytes=None,
         min_image_side=None,
+        max_image_side=None,
         image_media_types=None,
         composite=True,
     )
@@ -289,6 +290,7 @@ def _fallback() -> ScriptedProviders:
         max_image_bytes=None,
         max_total_image_bytes=None,
         min_image_side=None,
+        max_image_side=None,
         image_media_types=None,
         composite=True,
     )
@@ -1208,6 +1210,7 @@ _IMAGES = replace(
     max_image_bytes=4096,
     max_total_image_bytes=8192,
     min_image_side=16,
+    max_image_side=64,
     image_media_types=frozenset({"image/png", "image/jpeg"}),
 )
 """The scripted record taking images, every image field known."""
@@ -1256,6 +1259,7 @@ class SkipsImageChecks(ScriptedProviders):
             "max_image_bytes": UNBOUNDED,
             "max_total_image_bytes": UNBOUNDED,
             "min_image_side": 0,
+            "max_image_side": UNBOUNDED,
             "image_media_types": None,
         }
         return super().make(exchanges, overrides=unchecked)
@@ -1278,6 +1282,7 @@ def test_p23_fails_a_provider_that_sends_an_image_past_its_record() -> None:
                 "max_image_bytes": None,
                 "max_total_image_bytes": None,
                 "min_image_side": None,
+                "max_image_side": None,
                 "image_media_types": None,
             },
             id="all-unknown",
@@ -1396,6 +1401,7 @@ _OPEN = replace(
     max_images_per_question=UNBOUNDED,
     max_image_bytes=UNBOUNDED,
     max_total_image_bytes=UNBOUNDED,
+    max_image_side=UNBOUNDED,
     image_media_types=None,
 )
 """Every kind, images too, no cap and no known size limit: nothing in it to exceed."""

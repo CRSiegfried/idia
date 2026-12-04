@@ -52,6 +52,7 @@ def capabilities(**overrides: Any) -> Capabilities:
         "max_total_options": UNBOUNDED,
         "min_levels": 2,
         "min_image_side": 0,
+        "max_image_side": 0,
         "image_media_types": None,
         "key_patterns": (),
         "recounts_state_per_question": False,

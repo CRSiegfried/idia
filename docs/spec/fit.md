@@ -40,7 +40,8 @@ A limit that is a number is checked.
 A limit bears on a wire request only where it has something to count: `max_labels` where the request carries a `choice`, `max_levels` and `min_levels` where it carries a `score`, the image limits where the state has an image, and `max_total_options` where the option count is above zero.
 The token, body and question-count limits bear on every wire request.
 `min_image_side` 0 is a documented absence of any minimum: it is neither checked nor warned.
-An image whose size cannot be read is not checked against a known `min_image_side`; each wire request then carries one `unchecked-limit` warning with field `min_image_side` naming every such image, as `the sizes of images 0 and 2 could not be read, so min_image_side was not checked`.
+An image whose size cannot be read is checked against neither a known `min_image_side` above 0 nor a known `max_image_side`; each wire request then carries one `unchecked-limit` warning for each such field, `min_image_side` first, naming every such image, as `the sizes of images 0 and 2 could not be read, so min_image_side was not checked` and `the sizes of images 0 and 2 could not be read, so max_image_side was not checked`.
+A field that is `None` gets its unknown-limit warning instead.
 Images are counted from 0 among the state's images, in state order.
 
 ## The checks
@@ -51,11 +52,13 @@ Each check runs against the dispatcher's record, the leaf's with any lowered `ma
   `observed` is the missing kinds, or the missing modalities, not every one asked, and `limit` the record's `kinds` or `modalities`.
 - A state with an image needs a non-empty `image_carriers` (check `image_carriers`).
   The image count is at most `max_images`, and at most `max_images_per_question`, since every question sees every image.
-- Each image, where the state has one, against the four image fields, in this order:
+- Each image, where the state has one, against the five image fields, in this order:
   its media type is in `image_media_types`, read as its declared `media_type` lower-cased with `image/jpg` read as `image/jpeg` when that is in the set, else as the type its signature shows (PNG, JPEG or WebP) when that is (check `image_media_types`, `observed` the declared type, else the signature's, else `"unknown"`, and `limit` the set);
   its raw bytes, not their encoding, are at most `max_image_bytes`, and all the images' raw bytes together at most `max_total_image_bytes`;
-  and its shorter side, read from its PNG or JPEG header, is at least `min_image_side` (`observed` the shorter side).
-  A failure on any of the four names every off feature.
+  its shorter side, read from its PNG or JPEG header, is at least `min_image_side` (`observed` the shorter side);
+  and its longer side is at most `max_image_side` (`observed` the longer side, `limit` the cap), as `image 0 is 1569 by 280 px: max_image_side is 1568`.
+  Each check runs over every image before the next, so an image too small on one side and too large on the other is refused on `min_image_side`.
+  A failure on any of the five names every off feature.
 - Every key matches every pattern in `key_patterns` in full (`re.fullmatch`).
   Every failing key is named, in question order, each with the first pattern it fails; `observed` is the tuple of failing keys and `limit` the record's `key_patterns`.
 - A `noul` with labels needs `carries_noul_descriptions`, and an instruction that is not a string needs `carries_structured_instructions` (`check` the field's name).

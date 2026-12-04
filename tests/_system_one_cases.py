@@ -294,6 +294,7 @@ def record(model: str, features: frozenset[str]) -> Capabilities:
         max_total_options=UNBOUNDED,
         min_levels=1,
         min_image_side=280,
+        max_image_side=1568,
         image_media_types=frozenset({"image/png", "image/jpeg"}),
         key_patterns=(),
         recounts_state_per_question=False,

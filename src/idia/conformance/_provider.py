@@ -713,7 +713,9 @@ async def _p19(harness: ProviderHarness) -> str | None:
                 )
             if label == "a size refusal and its halves":
                 held = recorded.response if isinstance(recorded, RequestFailed) else recorded
-                assert isinstance(held, Response)
+                if not isinstance(held, Response):
+                    expect(False, f"recording {label} ended with no response: {recorded!r}")
+                    continue
                 refused = [o for o in held.outcomes if o.error is not None and o.error.too_large]
                 if refused and all(len(o.keys) < 2 for o in refused):
                     skipped[label] = (
@@ -863,10 +865,11 @@ def _image_drivers(
     request already carries."""
     accepted = record.image_media_types
     build: Callable[..., bytes] | None = None
+    widest = 0
     if accepted is None or "image/png" in accepted:
-        build = _png
+        build, widest = _png, 0xFFFFFFFF
     elif "image/jpeg" in accepted:
-        build = _jpeg
+        build, widest = _jpeg, 0xFFFF
     least = record.min_image_side or 1
     room: dict[str, object] = {
         "max_body_bytes": UNBOUNDED,
@@ -885,6 +888,10 @@ def _image_drivers(
         drivers.append(("max_total_image_bytes", pair, caps))
     if build is not None and record.min_image_side:
         drivers.append(("min_image_side", (ImagePart(data=build(least, least - 1)),), room))
+    most = record.max_image_side
+    # A side past what the header's fields can hold cannot be written: no image breaks it.
+    if build is not None and isinstance(most, int) and most + 1 <= widest:
+        drivers.append(("max_image_side", (ImagePart(data=build(most + 1, least)),), room))
     if accepted is not None:
         if "image/gif" not in accepted:
             gif = (ImagePart(data=_GIF, media_type="image/gif"),)
@@ -1125,8 +1132,9 @@ _CHECKS: Final[tuple[tuple[str, str, _ProviderCheck], ...]] = (
     ),
     (
         "P23",
-        "An image over a known cap, under a known minimum side or of a type outside a known "
-        "set is refused before any wire request, on the field it breaks.",
+        "An image over a known cap, under a known minimum side, over a known maximum side or "
+        "of a type outside a known set is refused before any wire request, on the field it "
+        "breaks.",
         _p23,
     ),
     (

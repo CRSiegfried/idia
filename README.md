@@ -55,6 +55,7 @@ RECORD = Capabilities(
     max_total_options=UNBOUNDED,
     min_levels=None,
     min_image_side=None,
+    max_image_side=None,
     image_media_types=None,
     key_patterns=(),
     recounts_state_per_question=False,

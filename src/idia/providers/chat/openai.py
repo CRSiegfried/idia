@@ -104,6 +104,7 @@ def _record() -> Capabilities:
         max_total_options=TOP_LOGPROBS,
         min_levels=1,
         min_image_side=0,
+        max_image_side=0,
         image_media_types=frozenset(),
         key_patterns=(),
         recounts_state_per_question=False,
@@ -142,14 +143,15 @@ def _check_record(record: Capabilities) -> None:
             ("max_levels must be at most 20", _within_top_k(record.max_levels)),
             ("the modalities must not include image", "image" not in record.modalities),
             (
-                "the image fields must be 0, 0, 0 and no media types",
+                "the image fields must be 0, 0, 0, 0 and no media types",
                 (
                     record.max_image_bytes,
                     record.max_total_image_bytes,
                     record.min_image_side,
+                    record.max_image_side,
                     record.image_media_types,
                 )
-                == (0, 0, 0, frozenset()),
+                == (0, 0, 0, 0, frozenset()),
             ),
         )
         if not holds

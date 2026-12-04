@@ -817,6 +817,7 @@ _LIMIT_FIELDS: Final = (
     "max_images_per_question",
     "max_image_bytes",
     "max_total_image_bytes",
+    "max_image_side",
     "max_labels",
     "max_levels",
     "max_total_options",
@@ -851,10 +852,12 @@ class Capabilities:
     refuses a key outside ``opt_in_features``, a feature mapped to the empty set, and an
     enabled feature mapped to a kind not in ``kinds`` or a modality not in ``modalities``.
 
-    ``max_image_bytes``, ``max_total_image_bytes``, ``min_image_side`` and
-    ``image_media_types`` bear only on a state with an image. The media types are written
+    ``max_image_bytes``, ``max_total_image_bytes``, ``min_image_side``, ``max_image_side``
+    and ``image_media_types`` bear only on a state with an image. ``max_image_side`` is
+    held against each image's longer side in pixels. The media types are written
     lower-case and canonical, and a leaf's record may not leave them empty beside the image
-    modality.
+    modality. A leaf's record may not declare a known ``min_image_side`` above a known
+    ``max_image_side``, which would refuse every image.
 
     ``carries_noul_descriptions`` says whether the leaf sends a ``noul``'s ``yes`` and ``no``
     label descriptions, and ``carries_structured_instructions`` whether it sends an
@@ -883,6 +886,7 @@ class Capabilities:
     max_total_options: Limit
     min_levels: int | None
     min_image_side: int | None
+    max_image_side: Limit
     image_media_types: frozenset[str] | None
     key_patterns: tuple[str, ...]
     recounts_state_per_question: bool
@@ -963,16 +967,26 @@ def _check_media_types(record: Capabilities) -> None:
 
 
 def _check_image_caps(record: Capabilities) -> None:
-    """Refuse, on a leaf's record, an image count or byte cap of 0 beside the image
-    modality, which would refuse every image; a composite's derived cap may be 0, since its
-    own check never reads the image fields and a router's count is its members'."""
-    if record.composite or "image" not in record.modalities:
+    """Refuse, on a leaf's record, an image count, byte cap or maximum side of 0 beside the
+    image modality, and a known ``min_image_side`` above a known ``max_image_side``, each
+    of which would refuse every image; a composite's derived fields may do either, since
+    its own check never reads the image fields and a router's count is its members'."""
+    if record.composite:
+        return
+    least, most = record.min_image_side, record.max_image_side
+    if isinstance(least, int) and isinstance(most, int) and least > most:
+        raise ValueError(
+            f"min_image_side {least} is above max_image_side {most}; "
+            "the two would refuse every image"
+        )
+    if "image" not in record.modalities:
         return
     for name in (
         "max_images",
         "max_images_per_question",
         "max_image_bytes",
         "max_total_image_bytes",
+        "max_image_side",
     ):
         if getattr(record, name) == 0:
             raise ValueError(
