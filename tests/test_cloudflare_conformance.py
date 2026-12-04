@@ -60,8 +60,9 @@ _CLAIRIC_NOT_APPLICABLE = {"L18", "L20", "L32"}
 structured instruction whose order to keep (L32)."""
 _WRAPPED_NOT_APPLICABLE = {"P6", "P14", "P15", "P16", "P17", "P18"}
 """A wrapped leaf with no opt-in feature is no composite."""
-_WRAPPED_CLEF_NOT_APPLICABLE = {*_WRAPPED_NOT_APPLICABLE, "P24"}
-"""Clef has no recorded size refusal, so nothing it sends is split (P24)."""
+_WRAPPED_CLEF_NOT_APPLICABLE = {*_WRAPPED_NOT_APPLICABLE, "P24", "P25"}
+"""Clef has no recorded size refusal, so nothing it sends is split (P24), and caps no text
+part and answers no extraction (P25)."""
 _ROUTER_NOT_APPLICABLE = {"P6", "P18", "P19", "P24"}
 """No opt-in feature; a router is no fallback and has no one leaf to record; P24 refuses
 the first member, Clef, which has no recorded size refusal."""

@@ -88,11 +88,12 @@ SCRIPTED_NOT_APPLICABLE = frozenset({"L9", "L12", "L13", "L15", "L24", "L30"})
 """What a script cannot reach: no SDK, no status mapper, no body, no client, no candidate."""
 
 PROVIDER_NOT_APPLICABLE: Mapping[str, frozenset[str]] = {
-    "leaf": frozenset({"P14", "P15", "P16", "P17", "P18", "P23"}),
-    "router": frozenset({"P6", "P18", "P19", "P23"}),
-    "fallback": frozenset({"P6", "P17", "P19", "P23"}),
+    "leaf": frozenset({"P14", "P15", "P16", "P17", "P18", "P23", "P25"}),
+    "router": frozenset({"P6", "P18", "P19", "P23", "P25"}),
+    "fallback": frozenset({"P6", "P17", "P19", "P23", "P25"}),
 }
-"""What each scripted shape cannot reach; P23 because the scripted record takes no images."""
+"""What each scripted shape cannot reach: P23 because the scripted record takes no images,
+P25 because it caps no text part and takes every value type."""
 
 _ORDER: tuple[Kind, ...] = ("noul", "choice", "score", "extraction", "box")
 _ZERO_DELAY = RetryPolicy(base_delay=0.0, jitter=0.0)
@@ -416,7 +417,7 @@ def test_providers_pass_the_provider_half(shape: str, check: Check) -> None:
 @pytest.mark.parametrize("shape", list(_PROVIDERS))
 def test_provider_not_applicable_set_is_exact(shape: str) -> None:
     verdicts = _verdicts(provider_checks(_PROVIDERS[shape]))
-    assert list(verdicts) == [f"P{n}" for n in range(1, 25)]
+    assert list(verdicts) == [f"P{n}" for n in range(1, 26)]
     assert _ids(verdicts, "fail") == set()
     assert _ids(verdicts, "not_applicable") == PROVIDER_NOT_APPLICABLE[shape]
     reason = verdicts["P12"].reason
@@ -537,18 +538,42 @@ class _FallingAtTheStartHarness(_EstimatingHarness):
     estimator = _FallingAtTheStart()
 
 
+class _MarginFalling:
+    """Tokens that rise by one a question while the margin falls faster, so the figure
+    with its margin falls: 100 at 0.5 is 150, 101 at 0.4 is 142."""
+
+    def estimate(self, state: State, questions: Sequence[Question]) -> TokenEstimate:
+        count = len(questions)
+        return TokenEstimate(tokens=100 + count, margin=max(0.5 - count / 10, 0.0))
+
+
+class _MarginFallingHarness(_EstimatingHarness):
+    estimator = _MarginFalling()
+
+
 def test_l35_fails_an_estimator_that_falls_as_questions_are_added() -> None:
-    verdict = _verdicts(leaf_checks(_EstimatingHarness))["L35"]
-    assert verdict.result == "fail"
+    verdicts = _verdicts(leaf_checks(_EstimatingHarness))
+    assert _ids(verdicts, "fail") == {"L35"}
+    verdict = verdicts["L35"]
     assert verdict.reason == (
         "AssertionError: the estimate with its margin fell from 104 to 95 tokens as the "
         "prefix grew from 4 to 5 questions"
     )
-    verdict = _verdicts(leaf_checks(_FallingAtTheStartHarness))["L35"]
-    assert verdict.result == "fail"
+    verdicts = _verdicts(leaf_checks(_FallingAtTheStartHarness))
+    assert _ids(verdicts, "fail") == {"L35"}
+    verdict = verdicts["L35"]
     assert verdict.reason == (
         "AssertionError: the estimate with its margin fell from 101 to 2 tokens as the "
         "suffix grew from 1 to 2 questions"
+    )
+
+
+def test_l35_fails_an_estimator_whose_margin_falls_faster_than_its_tokens_rise() -> None:
+    verdicts = _verdicts(leaf_checks(_MarginFallingHarness))
+    assert _ids(verdicts, "fail") == {"L35"}
+    assert verdicts["L35"].reason == (
+        "AssertionError: the estimate with its margin fell from 150 to 142 tokens as the "
+        "prefix grew from 0 to 1 questions"
     )
 
 
@@ -829,7 +854,7 @@ class RecordedProviders(ScriptedProviders):
 def test_the_recorded_leaf_wrapped_passes_the_provider_half(tmp_path: Path) -> None:
     verdicts = _verdicts(provider_checks(lambda: RecordedProviders(tmp_path)))
     assert _ids(verdicts, "fail") == set()
-    assert _ids(verdicts, "not_applicable") == {"P14", "P15", "P16", "P17", "P18", "P23"}
+    assert _ids(verdicts, "not_applicable") == {"P14", "P15", "P16", "P17", "P18", "P23", "P25"}
 
 
 class _OwnRulesProvider(ScriptedProviders):
@@ -2427,3 +2452,78 @@ def test_p19_compares_a_replay_in_an_order_aware_rendering() -> None:
     assert _replayable(responses[0]) == _replayable(responses[1])
     assert _rendered(responses[0]) != _rendered(responses[1])
     assert _rendered(response) == _rendered(replace(response))
+
+
+# ----------------------------------------------------------------------------------------
+# P25: text parts and value types
+# ----------------------------------------------------------------------------------------
+
+_EXTRACTING = replace(
+    CAPABILITIES,
+    max_text_parts=1,
+    value_types=frozenset({"text", "number"}),
+    list_value_types=frozenset({"text"}),
+)
+"""The scripted record capping its text parts at one and leaving value types out."""
+
+_EXTRACTING_ROUTES: Mapping[Kind, int] = {
+    "extraction": 0,
+    "score": 0,
+    "noul": 1,
+    "choice": 1,
+    "box": 1,
+}
+
+
+@pytest.mark.parametrize(
+    "make",
+    [
+        pytest.param(lambda: ScriptedProviders("leaf", [_EXTRACTING], _EXTRACTING), id="leaf"),
+        pytest.param(
+            lambda: ScriptedProviders(
+                "router",
+                [_EXTRACTING, _EXTRACTING],
+                replace(_EXTRACTING, composite=True),
+                routes=_EXTRACTING_ROUTES,
+            ),
+            id="router",
+        ),
+        pytest.param(
+            lambda: ScriptedProviders(
+                "fallback", [_EXTRACTING, _EXTRACTING], replace(_EXTRACTING, composite=True)
+            ),
+            id="fallback",
+        ),
+    ],
+)
+def test_p25_refuses_each_text_part_and_value_type_past_the_record_on_every_shape(
+    make: Callable[[], ProviderHarness],
+) -> None:
+    [p25] = [check for check in provider_checks(make) if check.id == "P25"]
+    [verdict] = asyncio.run(run_checks([p25]))
+    assert verdict == Verdict("P25", "pass")
+
+
+@pytest.mark.parametrize("field", ["max_text_parts", "value_types", "list_value_types"])
+def test_p25_fails_a_provider_that_sends_what_one_field_refuses(field: str) -> None:
+    unchecked: dict[str, object] = {
+        "max_text_parts": UNBOUNDED,
+        "value_types": None,
+        "list_value_types": None,
+    }
+
+    class Unchecking(ScriptedProviders):
+        """Members whose records leave ``field`` unchecked, so a request past the declared
+        record reaches the leaf."""
+
+        def make(
+            self,
+            exchanges: Sequence[Sequence[Exchange]],
+            *,
+            overrides: Mapping[str, object] | None = None,
+        ) -> Provider:
+            return super().make(exchanges, overrides={**(overrides or {}), field: unchecked[field]})
+
+    verdicts = _verdicts(provider_checks(lambda: Unchecking("leaf", [_EXTRACTING], _EXTRACTING)))
+    assert _ids(verdicts, "fail") == {"P25"}
+    assert field in (verdicts["P25"].reason or "")

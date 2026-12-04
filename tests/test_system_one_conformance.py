@@ -38,8 +38,9 @@ _PROVIDERS: list[Callable[[], ProviderHarness]] = [
 _LEAF_NOT_APPLICABLE = {"L24", "L25"}
 """System One returns no candidate shape and has no extraction kind."""
 
-_PROVIDER_NOT_APPLICABLE = {"P14", "P15", "P16", "P17", "P18"}
-"""A wrapped leaf is no composite."""
+_PROVIDER_NOT_APPLICABLE = {"P14", "P15", "P16", "P17", "P18", "P25"}
+"""A wrapped leaf is no composite, and System One caps no text part and answers no
+extraction."""
 
 
 def _not_applicable(checks: Iterable[Check]) -> set[str]:

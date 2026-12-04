@@ -1,4 +1,4 @@
-"""The provider half: P1 to P24, run against a wrapped leaf or a composite."""
+"""The provider half: P1 to P25, run against a wrapped leaf or a composite."""
 
 from __future__ import annotations
 
@@ -51,6 +51,8 @@ from idia.core import (
     Response,
     Rule,
     State,
+    TextPart,
+    ValueType,
     WireRequest,
 )
 from idia.dispatch import Dispatcher
@@ -946,6 +948,83 @@ async def _p23(harness: ProviderHarness) -> str | None:
     return "; ".join(notes) or None
 
 
+_VALUE_TYPES: Final[tuple[ValueType, ...]] = (
+    "text",
+    "number",
+    "date",
+    "time",
+    "datetime",
+    "duration",
+)
+
+
+def _extraction_drivers(
+    record: Capabilities, request: Request
+) -> list[tuple[str, Request, tuple[str, ...]]]:
+    """For each of ``max_text_parts``, ``value_types`` and ``list_value_types`` the record
+    knows and some request can break, that request and the keys a refusal names: the
+    state with one text part past the cap, and the request's first key asking for a value,
+    or a list, of a type the field leaves out."""
+    drivers: list[tuple[str, Request, tuple[str, ...]]] = []
+    cap = record.max_text_parts
+    if isinstance(cap, int) and "text" in record.modalities:
+        held = sum(isinstance(part, TextPart) for part in request.state.parts)
+        extra = tuple(TextPart(text=f"p25 part {n}") for n in range(max(cap + 1 - held, 0)))
+        state = State(parts=(*request.state.parts, *extra))
+        drivers.append(("max_text_parts", dataclasses.replace(request, state=state), ()))
+    if "extraction" not in record.kinds:
+        return drivers
+    key = request.questions[0].key
+    for name, is_list in (("value_types", False), ("list_value_types", True)):
+        declared: frozenset[ValueType] | None = getattr(record, name)
+        if declared is None:
+            continue
+        outside: list[ValueType] = [
+            value_type for value_type in _VALUE_TYPES if value_type not in declared
+        ]
+        if not outside:
+            continue
+        question = Question(
+            key=key,
+            kind="extraction",
+            instruction="p25",
+            value_type=outside[0],
+            is_list=is_list,
+        )
+        drivers.append((name, dataclasses.replace(request, questions=(question,)), (key,)))
+    return drivers
+
+
+async def _p25(harness: ProviderHarness) -> str | None:
+    record = harness.expected_capabilities
+    drivers = _extraction_drivers(record, harness.request())
+    if not drivers:
+        raise CheckNotApplicable(
+            "the record knows no max_text_parts beside the text modality, and no value_types "
+            "or list_value_types beside the extraction kind that leaves a value type out"
+        )
+    room: dict[str, object] = {
+        "max_body_bytes": UNBOUNDED,
+        "max_input_tokens": UNBOUNDED,
+        "max_question_tokens": UNBOUNDED,
+    }
+    # A router hands every member the whole state, so a member that takes no text may
+    # refuse the parts on its modalities first: still before any call, but not on the field.
+    allowed = {"modalities"} if harness.shape == "router" else set[str]()
+    for check, past, keys in drivers:
+        label = f"a request past {check}"
+        refused = await _refused(harness, label, past, **room)
+        expect(
+            refused.check in {check, *allowed},
+            f"{label} was refused on {refused.check}",
+        )
+        if refused.check == check:
+            expect(refused.keys == keys, f"{label} named the keys {refused.keys}, not {keys}")
+        called = [i for i, log in enumerate(harness.member_calls()) if log]
+        expect(not called, f"{label} reached members {called}")
+    return None
+
+
 def _split(outcome: Outcome) -> bool:
     """Whether the outcome carries the warning of a refusal sent again as two halves."""
     return any(warning.code == WARNING_SPLIT_TOO_LARGE for warning in outcome.warnings)
@@ -1163,11 +1242,17 @@ _CHECKS: Final[tuple[tuple[str, str, _ProviderCheck], ...]] = (
         "two halves, unretried; a half or a one-question wire request is never split.",
         _p24,
     ),
+    (
+        "P25",
+        "A state past a known max_text_parts, and an extraction of a value type outside a "
+        "known value_types or list_value_types, are refused naming the field before any call.",
+        _p25,
+    ),
 )
 
 
 def provider_checks(make_provider: Callable[[], ProviderHarness]) -> tuple[Check, ...]:
-    """The provider half, P1 to P24, each run against a fresh harness."""
+    """The provider half, P1 to P25, each run against a fresh harness."""
 
     def bind(check: _ProviderCheck) -> Callable[[], Coroutine[Any, Any, str | None]]:
         async def run() -> str | None:

@@ -28,9 +28,9 @@ _CHAT_NOT_APPLICABLE = {"L18", "L19", "L20", "L24", "L25", "L34"}
 """Besides L24, L25 and L34: the chat read renormalizes over the labels and its wire carries no
 keys, so no perturbation can move a sum, a key or a noul's range."""
 
-_PROVIDER_NOT_APPLICABLE = {"P6", "P14", "P15", "P16", "P17", "P18", "P24"}
-"""Neither leaf has an opt-in feature or a recorded size refusal, and a wrapped leaf is no
-composite."""
+_PROVIDER_NOT_APPLICABLE = {"P6", "P14", "P15", "P16", "P17", "P18", "P24", "P25"}
+"""Neither leaf has an opt-in feature or a recorded size refusal, caps a text part or
+answers an extraction, and a wrapped leaf is no composite."""
 
 
 def _not_applicable(checks: Iterable[Check]) -> set[str]:
