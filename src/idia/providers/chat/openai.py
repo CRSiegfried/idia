@@ -80,7 +80,7 @@ _SNAPSHOT: Final = re.compile(r"-[0-9]{4}-[0-9]{2}-[0-9]{2}\Z")
 
 # The estimator: a chat tokenizer reads about 4 characters of English a token; the
 # overhead covers the system prompt, the message framing and the letter lines' letters.
-# On the recorded requests gpt-4.1 counted 58 to 70 prompt tokens, under the estimate.
+# On the recorded requests gpt-4.1 counted 58 to 79 prompt tokens, under the estimate.
 _OVERHEAD_TOKENS: Final = 30
 _CHARS_PER_TOKEN: Final = 4
 _MARGIN: Final = 0.1
