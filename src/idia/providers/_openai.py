@@ -271,7 +271,8 @@ class OpenAIEstimator:
 
     With ``image_tile`` an image also costs a token for each ``image_tile`` by
     ``image_tile`` tile of its size, a part tile whole; an image whose size cannot be read,
-    or reads a side of 0, is costed as a square of ``image_side``.
+    or reads a side of 0, is costed as a square of ``image_side``, which must then be
+    positive: building with ``image_tile`` and no ``image_side`` raises ``ValueError``.
 
     A text part is measured as its text, a JSON part as its JSON, and each question as its
     kind, instruction and labels written as JSON, so text outside ASCII is over-counted, on
@@ -290,6 +291,8 @@ class OpenAIEstimator:
         image_tile: int = 0,
         image_side: int = 0,
     ) -> None:
+        if image_tile > 0 and image_side <= 0:
+            raise ValueError("an estimator that costs images by their tiles needs an image_side")
         self.overhead = overhead
         self.per_question = per_question
         self.state_chars = state_chars

@@ -781,18 +781,41 @@ def test_the_estimate_covers_the_recorded_usage() -> None:
 
 
 _MEASURED: Final = calibration.load("decisions")
-_KEPT: Final = [m["cassette"] for m in _MEASURED if m["cassette"] is not None]
+_COUNTED: Final = {m["name"]: m["input_tokens"] for m in _MEASURED if m["input_tokens"]}
+_REFUSED_SIDE: Final = "png-8192"
+"""The card the wire refused as past its limit of 30,000 tiles of 32 pixels."""
+_KEPT: Final = [m["cassette"] for m in _MEASURED if m["cassette"] not in (None, _REFUSED_SIDE)]
 
 
 def test_the_estimate_covers_every_count_of_the_calibration_run() -> None:
     assert {m["family"] for m in _MEASURED} == {"text", "images", "questions", "labels"}
+    # Two hundred answered predicates of one word over a short state: the count that sets
+    # the question figure.
+    assert _COUNTED["predicates-200-english"] > 29_000
     estimator = Wire({}).leaf().estimator
     for measured in _MEASURED:
         request = calibration.wire_request(measured["parameters"])
         assert calibration.digest("decisions", request) == measured["sha256"], measured["name"]
-        estimate = estimator.estimate(request.state, request.questions)
         used = measured["input_tokens"]
+        if used is None:
+            assert measured["name"] == _REFUSED_SIDE
+            continue
+        estimate = estimator.estimate(request.state, request.questions)
         assert used <= estimate.tokens * (1 + estimate.margin), measured["name"]
+
+
+def test_predicates_do_not_recount_the_state() -> None:
+    """Fifty predicates over a state cost far less than fifty states, and over a state forty
+    times as long they cost what they cost over the short one: the state is counted once.
+    Two hundred refused predicates cost the short state alone."""
+    [short] = [m for m in _MEASURED if m["name"] == "nouls-50"]
+    chars = short["parameters"]["state"]["chars"] if "state" in short["parameters"] else 1_000
+    assert _COUNTED["nouls-50"] < 50 * (chars // 5)
+    over_long = _COUNTED["nouls-50-long"] - _COUNTED["prose-10k"]
+    over_short = _COUNTED["nouls-50"] - chars // 5
+    assert abs(over_long - over_short) < 300
+    assert _COUNTED["predicates-200-refund"] < 50
+    assert not Wire({}).leaf().capabilities.recounts_state_per_question
 
 
 @pytest.mark.parametrize("name", _KEPT)
@@ -812,12 +835,15 @@ def test_each_calibration_cassette_is_the_body_sent_and_its_count_covered(name: 
 
 def test_an_image_costs_a_token_a_32_pixel_tile_and_50_more() -> None:
     """The wire counted the test card a token a 32 by 32 tile beyond a fixed part, PNG and
-    JPEG alike; the estimate charges the same tiles and 50 tokens an image."""
-    counts = {m["name"]: m["input_tokens"] for m in _MEASURED if m["family"] == "images"}
+    JPEG alike, up to 4,096 pixels a side; the estimate charges the same tiles and 50 tokens
+    an image, and an image whose size cannot be read as the largest square the record lets
+    by."""
     for format in ("png", "jpeg"):
-        assert counts[f"{format}-1024"] - counts[f"{format}-256"] == 32 * 32 - 8 * 8
-        assert counts[f"{format}-2048"] - counts[f"{format}-1024"] == 64 * 64 - 32 * 32
-    estimator = Wire({}).leaf().estimator
+        assert _COUNTED[f"{format}-1024"] - _COUNTED[f"{format}-256"] == 32 * 32 - 8 * 8
+        assert _COUNTED[f"{format}-2048"] - _COUNTED[f"{format}-1024"] == 64 * 64 - 32 * 32
+    assert _COUNTED["png-4096"] - _COUNTED["png-2048"] == 128 * 128 - 64 * 64
+    leaf = Wire({}).leaf()
+    estimator = leaf.estimator
     alone = estimator.estimate(State(parts=()), ()).tokens
     for side in (256, 1024, 2048):
         for format in ("png", "jpeg"):
@@ -825,16 +851,40 @@ def test_an_image_costs_a_token_a_32_pixel_tile_and_50_more() -> None:
             tiles = (side // 32) ** 2
             assert estimator.estimate(pictured, ()).tokens == alone + 50 + tiles
     unread = State(parts=(ImagePart(data=b"\x89PNG", media_type="image/png"),))
-    assert estimator.estimate(unread, ()).tokens == alone + 50 + 64 * 64
+    side = 5_536
+    assert leaf.capabilities.max_image_side == side
+    assert (side // 32) ** 2 <= 30_000 < (side // 32 + 1) ** 2
+    assert estimator.estimate(unread, ()).tokens == alone + 50 + (side // 32) ** 2
+
+
+def test_a_card_past_30000_tiles_is_refused_by_the_wire_and_by_preflight_first() -> None:
+    """The wire refused the 8,192-pixel card with 400 ``image_patch_limit_exceeded``, a
+    failure no split mends; preflight refuses it on ``max_image_side`` before any call."""
+    wire, leaf, wire_request = _replay(f"calibration/{_REFUSED_SIDE}")
+    error = _raised(leaf, wire_request)
+    assert (error.status_code, error.is_retryable, error.too_large) == (400, False, False)
+    assert "image_patch_limit_exceeded" in error.message
+    assert body_key(wire.body_sent) == body_key(
+        load(DECISIONS_DIR, f"calibration/{_REFUSED_SIDE}")["request"]["body"]
+    )
+    request = Request(
+        state=wire_request.state, questions=wire_request.questions, deadline=Deadline.after(5)
+    )
+    with pytest.raises(DoesNotFit) as refused:
+        _preflight(request, leaf.capabilities, leaf.estimator, Fail())
+    assert refused.value.check == "max_image_side"
 
 
 def test_each_half_of_a_calibration_request_estimates_no_more_than_the_whole() -> None:
     estimator = Wire({}).leaf().estimator
-    [many] = [m for m in _MEASURED if m["name"] == "nouls-50"]
-    request = calibration.wire_request(many["parameters"])
-    whole = estimator.estimate(request.state, request.questions).tokens
-    for half in (request.questions[:25], request.questions[25:]):
-        assert estimator.estimate(request.state, half).tokens <= whole
+    for name in ("nouls-50", "predicates-200-english"):
+        [many] = [m for m in _MEASURED if m["name"] == name]
+        request = calibration.wire_request(many["parameters"])
+        questions = request.questions
+        whole = estimator.estimate(request.state, questions).tokens
+        middle = len(questions) // 2
+        for half in (questions[:middle], questions[middle:]):
+            assert estimator.estimate(request.state, half).tokens <= whole
 
 
 @pytest.mark.parametrize(("name", "asked"), _CASES, ids=[name for name, _ in _CASES])

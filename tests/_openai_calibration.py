@@ -6,12 +6,14 @@ rebuilds it from them the same on every run, its text drawn by the generators of
 
     {"state": {"kind": "prose" | "cjk" | "records" | "picture",
                "chars": n, "format": "png" | "jpeg", "side": n},
-     "questions": {"count": n, "kind": "noul" | "choice", "labels": n, "described": n}}
+     "questions": {"count": n, "kind": "noul" | "choice", "labels": n, "described": n,
+                   "instruction": text}}
 
 ``state.chars`` is the length of the text, or of the compact JSON of a ``records`` value;
 a ``picture`` is one line of text and the test card, :func:`card`, a square ``side``
 pixels a side in ``format``. Every question of a body is the same, under the keys ``q00``,
-``q01`` and so on: a ``noul`` asking whether the text mentions a refund, or a ``choice`` of
+``q01`` and so on: a ``noul`` asking whether the text mentions a refund, or ``instruction``
+when given, or a ``choice`` of
 ``labels`` labels, each described in ``described`` characters of prose. Absent members take
 these defaults: the ``prose`` state of 1,000 characters and one ``noul``.
 
@@ -200,7 +202,7 @@ def _state(spec: Parameters) -> State:
 def _question(spec: Parameters, i: int) -> Question:
     key = f"q{i:02d}"
     if spec.get("kind", "noul") == "noul":
-        return Question(key=key, kind="noul", instruction=_INSTRUCTION)
+        return Question(key=key, kind="noul", instruction=spec.get("instruction", _INSTRUCTION))
     described = int(spec.get("described", 0))
     labels = tuple(
         Label(

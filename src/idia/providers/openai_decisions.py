@@ -70,19 +70,24 @@ DEFAULT_MODEL: Final = "gpt-6-luna"
 
 _WIRE_TYPE: Final[Mapping[Kind, str]] = {"noul": "predicate", "choice": "choice", "score": "score"}
 
-# The estimator, set from the measured usage: on gpt-6-luna a state counted about 5
-# characters of English a token, 3.6 of JSON as the estimator measures it and 6 of CJK as
-# it measures it, escaped; a question 50 to 150 tokens beyond its text, a predicate the
-# most; and an image a token for each 32 by 32 tile of its size and about 20 tokens more,
-# measured from 256 to 2,048 pixels a side. The figures cover every count measured
-# within the margin; an image whose size cannot be read is costed as the largest measured.
+# The estimator, set from the measured usage, with no image ``detail`` sent: on gpt-6-luna
+# a state counted about 5 characters of English a token, 3.6 of JSON as the estimator
+# measures it and 6 of CJK as it measures it, escaped, once whatever the questions; an
+# answered predicate about 146 tokens, two hundred of them as fifty, and a refused one
+# nothing; and an image a token for each 32 by 32 tile of its size and about 20 tokens
+# more, measured from 256 to 4,096 pixels a side. The figures cover every count measured
+# within the margin; an image whose size cannot be read is costed as the largest square
+# the record lets by.
 _OVERHEAD_TOKENS: Final = 100
-_PER_QUESTION_TOKENS: Final = 125
+_PER_QUESTION_TOKENS: Final = 140
 _STATE_CHARS_PER_TOKEN: Final = 3.5
 _QUESTION_CHARS_PER_TOKEN: Final = 4
 _IMAGE_TOKENS: Final = 50
 _IMAGE_TILE: Final = 32
-_IMAGE_SIDE: Final = 2_048
+_MAX_IMAGE_SIDE: Final = 5_536
+"""The side of the largest square within the 30,000 tiles of 32 pixels the wire takes in
+an image: it refused an 8,192-pixel square as past that limit and counted a 4,096-pixel one
+whole."""
 _MARGIN: Final = 0.1
 
 
@@ -106,7 +111,7 @@ def _record() -> Capabilities:
         max_total_options=None,
         min_levels=None,
         min_image_side=None,
-        max_image_side=None,
+        max_image_side=_MAX_IMAGE_SIDE,
         image_media_types=frozenset({"image/png", "image/jpeg"}),
         value_types=frozenset(),
         list_value_types=frozenset(),
@@ -168,7 +173,7 @@ class OpenAIDecisions(OpenAILeafBase):
             image_tokens=_IMAGE_TOKENS,
             margin=_MARGIN,
             image_tile=_IMAGE_TILE,
-            image_side=_IMAGE_SIDE,
+            image_side=_MAX_IMAGE_SIDE,
         )
 
     @property

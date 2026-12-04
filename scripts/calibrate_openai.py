@@ -2,16 +2,19 @@
 
     IDIA_LIVE=1 OPENAI_API_KEY=... uv run python scripts/calibrate_openai.py --leaf decisions
 
-It needs ``IDIA_LIVE=1`` and ``OPENAI_API_KEY`` and makes its calls one at a time: about
-sixteen for the decisions leaf on ``gpt-6-luna`` and six for the chat leaf on ``gpt-4.1``,
-whose calls ask for one completion token. Each body is built from its parameters by
-``tests/_openai_calibration.py`` and sent through the leaf; the input tokens the wire
-counted are written as they come to ``tests/cassettes/<leaf>/<model>/calibration.json``,
-and a body of at most :data:`_KEPT_BYTES` is also kept whole as a cassette under
-``<model>/base/calibration/``. Any failure stops the run and is not stored, as does a count
-more than a quarter over the tokens the call was planned at; a rerun goes on where it
-stopped (``--fresh`` starts over, ``--family`` runs only the families named).
-``--budget-tokens`` stops a run before a call whose plan would pass that many input tokens.
+It needs ``IDIA_LIVE=1`` and ``OPENAI_API_KEY``, which :class:`Run` checks before anything
+can be sent, and makes its calls one at a time on the decisions leaf on ``gpt-6-luna`` and
+the chat leaf on ``gpt-4.1``, whose calls ask for one completion token. Each body is built
+from its parameters by ``tests/_openai_calibration.py`` and sent through the leaf; the input
+tokens the wire counted are written as they come to
+``tests/cassettes/<leaf>/<model>/calibration.json``, and a body of at most
+:data:`_KEPT_BYTES` is also kept whole as a cassette under ``<model>/base/calibration/``.
+Any failure stops the run and is not stored, its text shown with the key and every
+key-shaped value taken out, as does a count more than a quarter over the tokens the call
+was planned at; a rerun goes on where it stopped. ``--family`` runs only the families
+named; ``--fresh`` starts over, writing beside the stored measurements and replacing them
+only when the run completes. ``--budget-tokens``, 100,000 unless given, stops a run before
+a call whose plan would pass that many input tokens.
 
 The bodies come in families, sent in this order, the most telling first: ``text``,
 English prose, CJK and JSON records at about 10,000 tokens and prose at 1,000, one
@@ -19,7 +22,11 @@ question each; for decisions, ``images``, the test card as a PNG and as a JPEG 2
 and 2,048 pixels square, and ``questions``, fifty ``noul`` questions over a short state;
 ``labels``, one ``choice`` of many described labels, 255 for decisions and 20 for chat;
 and ``long``, about 100,000 tokens of text, sized by the rate measured at 10,000: each kind
-for decisions, prose for chat. The chat leaf's CJK and records go at 10,000 alone.
+for decisions, prose for chat. The chat leaf's CJK and records go at 10,000 alone. Two
+more families, for decisions alone, are sent only when named: ``recount``, two hundred
+one-word predicates over a short state, one word refused and one answered, and the fifty
+``noul`` questions over the 10,000-token prose state; and ``large-images``, the PNG card at
+4,096 pixels and, if the wire counted it whole, at 8,192, a 400 kept whole as a refusal.
 
 Last it prints every count against the leaf's estimate, their ratio, the least and greatest
 ratio of each family, and each kind of text's characters per token, for a person to weigh
@@ -46,7 +53,7 @@ from openai import AsyncOpenAI  # noqa: E402
 from tests import _openai_calibration as bodies  # noqa: E402
 from tests._http import KEY_SHAPES, RecordingTransport, write_cassette  # noqa: E402
 
-from idia import Deadline, JsonPart, ProviderError, TextPart  # noqa: E402
+from idia import Deadline, JsonPart, ProviderError, TextPart, WireRequest  # noqa: E402
 from idia.providers._openai import (  # noqa: E402
     OpenAIEstimator,
     _measured,  # pyright: ignore[reportPrivateUsage]
@@ -68,8 +75,21 @@ _OVERHEAD: Final = 150
 """Tokens planned for a body beyond its state."""
 
 
+_BUDGET: Final = 100_000
+"""The input tokens a run may spend unless ``--budget-tokens`` says otherwise."""
+
+
 class Stop(Exception):
     """A call failed or cost more than planned: nothing more is sent."""
+
+
+def _redacted(text: str, key: str) -> str:
+    """``text`` with the key and every value of a key shape taken out."""
+    if key:
+        text = text.replace(key, "<filtered>")
+    for shape in KEY_SHAPES:
+        text = shape.sub("<filtered>", text)
+    return text
 
 
 def _leaf(leaf: str, client: AsyncOpenAI | None = None) -> OpenAIDecisions | OpenAIChat:
@@ -85,15 +105,29 @@ class Run:
     """One calibration run for one leaf: the stored measurements, the calls made and the
     input tokens spent."""
 
-    def __init__(
-        self, leaf: str, key: str, measurements: list[Measurement], budget: int | None
-    ) -> None:
+    def __init__(self, leaf: str, *, fresh: bool = False, budget: int = _BUDGET) -> None:
+        key = os.environ.get("OPENAI_API_KEY")
+        if os.environ.get("IDIA_LIVE") != "1" or not key:
+            raise Stop("a calibration run makes live calls: set IDIA_LIVE=1 and OPENAI_API_KEY")
         self.leaf = leaf
         self.key = key
-        self.measurements = measurements
+        self.fresh = fresh
+        self.measurements = [] if fresh else bodies.load(leaf)
         self.budget = budget
         self.calls = 0
         self.spent = 0
+
+    @property
+    def path(self) -> Path:
+        """Where the measurements are written: beside the stored ones in a fresh run, until
+        :meth:`finish` replaces them."""
+        path = bodies.calibration_path(self.leaf)
+        return path.with_name("calibration.fresh.json") if self.fresh else path
+
+    def finish(self) -> None:
+        """A fresh run that completed replaces the stored measurements."""
+        if self.fresh and self.path.exists():
+            self.path.replace(bodies.calibration_path(self.leaf))
 
     def find(self, parameters: Parameters) -> Measurement | None:
         wanted = json.dumps(parameters, sort_keys=True)
@@ -115,18 +149,61 @@ class Run:
         text = json.dumps(document, indent=1, ensure_ascii=False) + "\n"
         if self.key in text or any(shape.search(text) for shape in KEY_SHAPES):
             raise Stop("the measurements would hold a key-shaped value; not written")
-        path = bodies.calibration_path(self.leaf)
+        path = self.path
         path.parent.mkdir(parents=True, exist_ok=True)
         temporary = path.with_suffix(".json.tmp")
         temporary.write_text(text, encoding="utf-8")
         temporary.replace(path)
 
-    async def measure(self, family: str, name: str, parameters: Parameters, planned: int) -> int:
-        """The count of one body, from the store or from one call through the leaf."""
+    def _refused(
+        self,
+        family: str,
+        name: str,
+        parameters: Parameters,
+        leaf: OpenAIDecisions | OpenAIChat,
+        request: WireRequest,
+        recorder: RecordingTransport,
+    ) -> None:
+        """Keep a body the wire refused: its cassette, and a measurement with no count."""
+        [(sent, received, content)] = recorder.exchanges
+        path = bodies.cassette_path(self.leaf, name)
+        write_cassette(
+            path,
+            leaf=leaf,
+            request=sent,
+            response=received,
+            content=content,
+            wire_request=request,
+            expected=None,
+        )
+        self.measurements.append(
+            {
+                "family": family,
+                "name": name,
+                "parameters": parameters,
+                "sha256": bodies.digest(self.leaf, request),
+                "input_tokens": None,
+                "cassette": name,
+            }
+        )
+        self.save()
+        print(f"  {name}: refused with {received.status_code}", flush=True)
+
+    async def measure(
+        self,
+        family: str,
+        name: str,
+        parameters: Parameters,
+        planned: int,
+        *,
+        refusable: bool = False,
+    ) -> int | None:
+        """The count of one body, from the store or from one call through the leaf; with
+        ``refusable``, a 400 is kept whole as a refusal and ``None`` returned."""
         found = self.find(parameters)
         if found is not None:
-            return int(found["input_tokens"])
-        if self.budget is not None and self.spent + planned > self.budget:
+            return found["input_tokens"]
+        if self.spent + planned > self.budget:
             raise Stop(f"budget: {self.spent} spent, {planned} planned, {self.budget} allowed")
         request = bodies.wire_request(parameters)
         recorder = RecordingTransport()
@@ -138,7 +215,11 @@ class Run:
             try:
                 response = await leaf.call(request, Deadline.after(_SECONDS))
             except ProviderError as error:
-                raise Stop(f"{name}: HTTP {error.status_code}: {error.message}") from None
+                if refusable and error.status_code == 400 and len(recorder.exchanges) == 1:
+                    self._refused(family, name, parameters, leaf, request, recorder)
+                    return None
+                shown = _redacted(f"{name}: HTTP {error.status_code}: {error.message}", self.key)
+                raise Stop(shown) from None
         took = time.monotonic() - started
         used = response.usage.input_tokens if response.usage is not None else None
         if used is None:
@@ -234,12 +315,46 @@ async def images(run: Run) -> None:
             await run.measure("images", f"{format}-{side}", {"state": state}, 4_000)
 
 
+async def recount(run: Run) -> None:
+    """Whether a predicate counts the state again: two hundred predicates of a one-word
+    instruction over a short state, and the fifty of ``questions`` over the state of the
+    10,000-token prose body."""
+    if run.leaf != "decisions":
+        return
+    short = {"kind": "prose", "chars": 120}
+    for word in ("Refund?", "English?"):
+        many = {"count": 200, "instruction": word}
+        name = f"predicates-200-{word.strip('?').lower()}"
+        await run.measure("questions", name, {"state": short, "questions": many}, 30_000)
+    state = {"kind": "prose", "chars": int(10_000 * _GUESS["prose"])}
+    over = {"state": state, "questions": {"count": 50}}
+    await run.measure("questions", "nouls-50-long", over, 16_000)
+
+
+async def large_images(run: Run) -> None:
+    """The PNG card at 4,096 pixels a side, and, if the wire counted it whole, at 8,192;
+    a refusal is kept."""
+    if run.leaf != "decisions":
+        return
+    for side, planned in ((4_096, 16_500), (8_192, 66_000)):
+        state = {"kind": "picture", "side": side, "format": "png"}
+        used = await run.measure("images", f"png-{side}", {"state": state}, planned, refusable=True)
+        if used is None or used < (side // 32) ** 2:
+            print(f"  png-{side}: not counted whole; no larger card sent", flush=True)
+            return
+
+
+_NAMED_ONLY: Final = ("recount", "large-images")
+"""The families a run sends only when ``--family`` names them."""
+
 FAMILIES: Final[dict[str, Callable[[Run], Awaitable[None]]]] = {
     "text": text,
     "images": images,
     "questions": questions,
     "labels": labels,
     "long": long,
+    "recount": recount,
+    "large-images": large_images,
 }
 
 
@@ -273,6 +388,9 @@ def summary(leaf: str, measurements: list[Measurement]) -> None:
     print(f"\n{len(measurements)} counts for {leaf}: count, estimate, count / estimate")
     ratios: dict[str, list[float]] = {}
     for measured in measurements:
+        if measured["input_tokens"] is None:
+            print(f"  {measured['name']:>14}: refused")
+            continue
         request = bodies.wire_request(measured["parameters"])
         estimate = estimator.estimate(request.state, request.questions).tokens
         ratio = measured["input_tokens"] / estimate
@@ -298,12 +416,12 @@ def summary(leaf: str, measurements: list[Measurement]) -> None:
             print(f"  {measured['name']}: {rate:.3f}")
 
 
-async def _main(leaf: str, families: list[str], fresh: bool, budget: int | None) -> int:
-    key = os.environ.get("OPENAI_API_KEY")
-    if os.environ.get("IDIA_LIVE") != "1" or not key:
-        print("a calibration run makes live calls: set IDIA_LIVE=1 and OPENAI_API_KEY")
+async def _main(leaf: str, families: list[str], fresh: bool, budget: int) -> int:
+    try:
+        run = Run(leaf, fresh=fresh, budget=budget)
+    except Stop as stop:
+        print(stop)
         return 2
-    run = Run(leaf, key, [] if fresh else bodies.load(leaf), budget)
     try:
         for name in families:
             print(f"{name}:", flush=True)
@@ -313,7 +431,8 @@ async def _main(leaf: str, families: list[str], fresh: bool, budget: int | None)
         return 1
     finally:
         print(f"{run.calls} calls made; {run.spent} input tokens spent")
-    summary(leaf, run.measurements)
+    run.finish()
+    summary(leaf, bodies.load(leaf))
     return 0
 
 
@@ -324,13 +443,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--fresh", action="store_true")
     parser.add_argument("--fit", action="store_true", help="print the summary and make no call")
     parser.add_argument(
-        "--budget-tokens", type=int, help="stop before a call would pass this many input tokens"
+        "--budget-tokens",
+        type=int,
+        default=_BUDGET,
+        help=f"stop before a call would pass this many input tokens (default {_BUDGET:,})",
     )
     args = parser.parse_args(argv)
     if args.fit:
         summary(args.leaf, bodies.load(args.leaf))
         return 0
-    families = args.family or list(FAMILIES)
+    families = args.family or [name for name in FAMILIES if name not in _NAMED_ONLY]
     return asyncio.run(_main(args.leaf, families, args.fresh, args.budget_tokens))
 
 

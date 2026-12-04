@@ -405,6 +405,21 @@ def test_the_estimate_costs_an_image_by_its_tiles_when_given_a_tile() -> None:
         assert estimator.estimate(state, ()).tokens == alone + 50 + 64 * 64
 
 
+@pytest.mark.parametrize("side", [0, -1])
+def test_an_estimator_costing_tiles_needs_a_side_for_an_unread_image(side: int) -> None:
+    with pytest.raises(ValueError, match="image_side"):
+        OpenAIEstimator(
+            overhead=0,
+            per_question=0,
+            state_chars=4,
+            question_chars=4,
+            image_tokens=0,
+            margin=0.1,
+            image_tile=32,
+            image_side=side,
+        )
+
+
 # ----------------------------------------------------------------------------------------
 # The client's own keys
 # ----------------------------------------------------------------------------------------

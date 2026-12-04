@@ -203,6 +203,84 @@
    "sha256": "4365e7a522894f0e0bfeb28f2c4138588c430766f4dd303c7ac0fe7afe66e2b7",
    "input_tokens": 99963,
    "cassette": null
+  },
+  {
+   "family": "questions",
+   "name": "predicates-200-refund",
+   "parameters": {
+    "state": {
+     "kind": "prose",
+     "chars": 120
+    },
+    "questions": {
+     "count": 200,
+     "instruction": "Refund?"
+    }
+   },
+   "sha256": "332135b3a39f951618f4c41a0cd613e2825f94482da87bbed64260f4f4823b2d",
+   "input_tokens": 27,
+   "cassette": "predicates-200-refund"
+  },
+  {
+   "family": "questions",
+   "name": "nouls-50-long",
+   "parameters": {
+    "state": {
+     "kind": "prose",
+     "chars": 40000
+    },
+    "questions": {
+     "count": 50
+    }
+   },
+   "sha256": "ce437b5c6106214bb127116b8601dcdb5583e398368abac788f5755bc81bfdc3",
+   "input_tokens": 15620,
+   "cassette": "nouls-50-long"
+  },
+  {
+   "family": "questions",
+   "name": "predicates-200-english",
+   "parameters": {
+    "state": {
+     "kind": "prose",
+     "chars": 120
+    },
+    "questions": {
+     "count": 200,
+     "instruction": "English?"
+    }
+   },
+   "sha256": "ef310ab0889c9f2771f4529e29f769a41386ba1f52823e83319d1174435de40d",
+   "input_tokens": 29227,
+   "cassette": "predicates-200-english"
+  },
+  {
+   "family": "images",
+   "name": "png-4096",
+   "parameters": {
+    "state": {
+     "kind": "picture",
+     "side": 4096,
+     "format": "png"
+    }
+   },
+   "sha256": "2807c340af1c7dbcc9bddd8b240befd9717b3e34333462fe03e1fbc2556506ce",
+   "input_tokens": 16552,
+   "cassette": "png-4096"
+  },
+  {
+   "family": "images",
+   "name": "png-8192",
+   "parameters": {
+    "state": {
+     "kind": "picture",
+     "side": 8192,
+     "format": "png"
+    }
+   },
+   "sha256": "878e8b124fb775fab6a96cdb7afdb0db8ed507e1e5f4b055bda80e08af568d9c",
+   "input_tokens": null,
+   "cassette": "png-8192"
   }
  ]
 }
