@@ -307,7 +307,13 @@ class _Checker:
         self._state_tokens: int | None = None
 
     def fail(
-        self, message: str, check: str, observed: object, limit: object, state: bool = False
+        self,
+        message: str,
+        check: str,
+        observed: object,
+        limit: object,
+        state: bool = False,
+        keys: tuple[str, ...] = (),
     ) -> DoesNotFit:
         off_features = self.off_features
         if check == "max_input_tokens" and self.lowered_from is not None:
@@ -328,6 +334,7 @@ class _Checker:
             limit=limit,
             state_overflow=state,
             off_features=off_features,
+            keys=keys,
         )
 
     def limit(self, name: str, observed: int, what: str, state: bool = False) -> None:
@@ -337,7 +344,9 @@ class _Checker:
 
     def kinds(self, questions: Sequence[Question]) -> None:
         asked = frozenset(question.kind for question in questions)
-        self.declared("kinds", asked, self.capabilities.kinds, self.capabilities.feature_kinds)
+        self.declared(
+            "kinds", asked, self.capabilities.kinds, self.capabilities.feature_kinds, questions
+        )
 
     def modalities(self, state: State) -> None:
         used = frozenset(_modality(part) for part in state.parts)
@@ -351,9 +360,11 @@ class _Checker:
         asked: frozenset[str],
         declared: frozenset[str],
         adds: Mapping[str, frozenset[str]],
+        questions: Sequence[Question] = (),
     ) -> None:
         """Raise when ``asked`` holds a value ``declared`` lacks, naming as off features only
-        those the record says add a missing one.
+        those the record says add a missing one, and as keys those of ``questions``, given
+        for the kinds, whose kind is missing.
 
         On a leaf, each value some feature adds has its own clause, and the values none adds
         share one, placed where the first of them falls. A composite has one clause."""
@@ -391,6 +402,7 @@ class _Checker:
             observed=frozenset(missing),
             limit=declared,
             off_features=frozenset(named),
+            keys=tuple(question.key for question in questions if question.kind in missing),
         )
 
     def state(self, state: State) -> None:
@@ -478,6 +490,7 @@ class _Checker:
                 "key_patterns",
                 tuple(key for key, _ in failures),
                 self.capabilities.key_patterns,
+                keys=tuple(key for key, _ in failures),
             )
 
     def wording(self, questions: Sequence[Question]) -> None:
@@ -512,20 +525,63 @@ class _Checker:
             named = ", ".join(repr(key) for key in failing)
             which, verb = ("question", "has") if len(failing) == 1 else ("questions", "have")
             raise self.fail(
-                f"{which} {named} {verb} {what}: {field} is False", field, failing, False
+                f"{which} {named} {verb} {what}: {field} is False",
+                field,
+                failing,
+                False,
+                keys=failing,
             )
 
     def options(self, questions: Sequence[Question]) -> None:
-        for question in questions:
-            count = len(question.labels)
-            if question.kind == "choice":
-                self.limit("max_labels", count, f"question {question.key!r} has {count} labels")
-            elif question.kind == "score":
-                what = f"question {question.key!r} has {count} levels"
-                self.limit("max_levels", count, what)
-                least = self.capabilities.min_levels
-                if least is not None and count < least:
-                    raise self.fail(f"{what}: min_levels is {least}", "min_levels", count, least)
+        """Every ``choice`` against ``max_labels``, then every ``score`` against
+        ``max_levels``, then against ``min_levels``; each check names every question it
+        fails, in question order."""
+        choices = [(q.key, len(q.labels)) for q in questions if q.kind == "choice"]
+        scores = [(q.key, len(q.labels)) for q in questions if q.kind == "score"]
+        record = self.capabilities
+        for name, counted, limit, over in (
+            ("max_labels", choices, _known(record.max_labels), True),
+            ("max_levels", scores, _known(record.max_levels), True),
+            ("min_levels", scores, record.min_levels, False),
+        ):
+            if limit is None:
+                continue
+            failing = [(key, n) for key, n in counted if (n > limit if over else n < limit)]
+            if failing:
+                noun = "labels" if name == "max_labels" else "levels"
+                raise self.each(
+                    failing,
+                    name,
+                    limit,
+                    worst=max if over else min,
+                    one=f"question {{keys}} has {{figures}} {noun}: {{name}} is {{limit}}",
+                    many=f"questions {{keys}} have {{figures}} {noun}: {{name}} is {{limit}}",
+                )
+
+    def each(
+        self,
+        failing: Sequence[tuple[str, int]],
+        name: str,
+        limit: int,
+        *,
+        worst: Callable[[Sequence[int]], int],
+        one: str,
+        many: str,
+    ) -> DoesNotFit:
+        """The failure of every question in ``failing``, each key with its figure, in
+        question order. ``one`` is the message for a single question and ``many`` for
+        several, each filled with the keys, the figures, the limit's name and the limit;
+        ``observed`` is the ``worst`` figure."""
+        figures = [figure for _, figure in failing]
+        message = (one if len(failing) == 1 else many).format(
+            keys=", ".join(repr(key) for key, _ in failing),
+            figures=", ".join(map(str, figures)),
+            name=name,
+            limit=limit,
+        )
+        return self.fail(
+            message, name, worst(figures), limit, keys=tuple(key for key, _ in failing)
+        )
 
     def value_types(self, questions: Sequence[Question]) -> None:
         """Each ``extraction`` asking for one value against ``value_types``, then each
@@ -567,6 +623,7 @@ class _Checker:
             field,
             frozenset(q.value_type for q in failing),
             declared,
+            keys=tuple(q.key for q in failing),
         )
 
     def state_overflow(
@@ -620,14 +677,24 @@ class _Checker:
     def question_tokens(
         self, state: State, questions: Sequence[Question], estimator: TokenEstimator
     ) -> None:
-        if _known(self.capabilities.max_question_tokens) is None:
+        limit = _known(self.capabilities.max_question_tokens)
+        if limit is None:
             return
+        failing: list[tuple[str, int]] = []
         for question in questions:
             tokens = _with_margin(estimator.estimate(state, (question,)))
-            self.limit(
+            if tokens > limit:
+                failing.append((question.key, tokens))
+        if failing:
+            raise self.each(
+                failing,
                 "max_question_tokens",
-                tokens,
-                f"question {question.key!r} with the state is estimated at {tokens} tokens",
+                limit,
+                worst=max,
+                one="question {keys} with the state is estimated at {figures} tokens: "
+                "{name} is {limit}",
+                many="questions {keys} with the state are estimated at {figures} tokens: "
+                "{name} is {limit}",
             )
 
     def input_tokens(
@@ -658,9 +725,10 @@ class _Checker:
         chunk: tuple[Question, ...],
         estimator: TokenEstimator,
         tally: _Tally,
-    ) -> DoesNotFit | None:
-        """The first packable limit ``chunk`` with the state breaks, or ``None``. ``tally``
-        is the chunk's running totals: its options, and its bytes with the state's."""
+    ) -> tuple[str, int, int] | None:
+        """The first packable limit ``chunk`` with the state breaks, with the chunk's figure
+        and the limit, or ``None``. ``tally`` is the chunk's running totals: its options,
+        and its bytes with the state's."""
         for name in _PACKABLE:
             limit = _known(getattr(self.capabilities, name))
             if limit is None:
@@ -674,15 +742,41 @@ class _Checker:
             else:
                 observed = self.input_tokens(state, chunk, estimator)
             if observed > limit:
-                keys = ", ".join(repr(question.key) for question in chunk)
-                return self.fail(
-                    f"question {keys} does not fit alone with the state: "
-                    f"{name} {observed} is over {limit}",
-                    name,
-                    observed,
-                    limit,
-                )
+                return name, observed, limit
         return None
+
+    def alone(
+        self,
+        state: State,
+        questions: Sequence[Question],
+        measures: Sequence[tuple[int, int]],
+        start: int,
+        estimator: TokenEstimator,
+        empty: _Tally,
+    ) -> DoesNotFit:
+        """The failure of question ``start``, which does not fit alone with the state,
+        naming with it every later question that does not fit alone on the same limit.
+        ``empty`` is the totals of a chunk of no question."""
+        first = self.packable_failure(
+            state, (questions[start],), estimator, empty.plus(measures[start])
+        )
+        assert first is not None, "the question does not fit alone"
+        name, observed, limit = first
+        failing = [(questions[start].key, observed)]
+        for question, measure in zip(questions[start + 1 :], measures[start + 1 :], strict=True):
+            over = self.packable_failure(state, (question,), estimator, empty.plus(measure))
+            if over is not None and over[0] == name:
+                failing.append((question.key, over[1]))
+        return self.each(
+            failing,
+            name,
+            limit,
+            worst=max,
+            one="question {keys} does not fit alone with the state: {name} {figures} is over "
+            "{limit}",
+            many="questions {keys} do not fit alone with the state: {name} {figures} are over "
+            "{limit}",
+        )
 
     def pack(
         self, state: State, questions: Sequence[Question], estimator: TokenEstimator
@@ -705,7 +799,7 @@ class _Checker:
         chunks: list[tuple[Question, ...]] = []
         current: tuple[Question, ...] = ()
         tally = empty
-        for question, measure in zip(questions, measures, strict=True):
+        for index, (question, measure) in enumerate(zip(questions, measures, strict=True)):
             grown = tally.plus(measure)
             if (
                 current
@@ -716,9 +810,8 @@ class _Checker:
             if current:
                 chunks.append(current)
             alone = empty.plus(measure)
-            failure = self.packable_failure(state, (question,), estimator, alone)
-            if failure is not None:
-                raise failure
+            if self.packable_failure(state, (question,), estimator, alone) is not None:
+                raise self.alone(state, questions, measures, index, estimator, empty)
             current, tally = (question,), alone
         chunks.append(current)
         return chunks

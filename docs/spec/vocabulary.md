@@ -203,7 +203,8 @@ Any other credential of another shape passes as written, and only the text is fi
 `RequestFailed(response)` carries the full response when no wire request answered.
 Its message names the first failed outcome in `response.outcomes`: `no wire request answered: <provider> <model_requested>: <error> (1 outcome failed)`, or with `(<n> outcomes failed; the first shown)` when several failed, `<error>` being the error's text, or its type name when the text is empty.
 A hand-built response with no failed outcome gives `no wire request answered (1 outcome)`, or `no wire request answered (<n> outcomes)` for any other count.
-`DoesNotFit(message, *, check, observed, limit, state_overflow=False, off_features=frozenset())` is raised before any call when a request does not fit; [Fit](fit.md) gives its fields.
+`DoesNotFit(message, *, check, observed, limit, state_overflow=False, off_features=frozenset(), keys=())` is raised before any call when a request does not fit; [Fit](fit.md) gives its fields.
+`keys` is a tuple of strings, refused otherwise with `TypeError` naming the field, as `DoesNotFit.keys[1] must be a str, got int`.
 `KindNotInRelease` and `ElicitationNotInRelease` are above.
 
 ## The two protocols

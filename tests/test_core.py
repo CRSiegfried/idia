@@ -30,6 +30,7 @@ from idia import (
     Capabilities,
     Deadline,
     DeadlineExceeded,
+    DoesNotFit,
     ElicitationNotInRelease,
     ExtractionAnswer,
     ExtractionItem,
@@ -177,6 +178,16 @@ def test_a_zero_image_byte_cap_or_side_with_the_image_modality_is_rejected_at_co
     assert getattr(capabilities(**{name: 0}), name) == 0
     derived = capabilities(**_TAKES_IMAGES | {name: 0}, image_media_types=None, composite=True)
     assert getattr(derived, name) == 0
+
+
+def test_does_not_fit_keys_default_empty_and_must_be_a_tuple_of_strings() -> None:
+    assert DoesNotFit("m", check="kinds", observed=None, limit=None).keys == ()
+    held = DoesNotFit("m", check="kinds", observed=None, limit=None, keys=("a", "b"))
+    assert held.keys == ("a", "b")
+    with pytest.raises(TypeError, match=r"DoesNotFit.keys must be a tuple, got list"):
+        DoesNotFit("m", check="kinds", observed=None, limit=None, keys=["a"])  # type: ignore[arg-type]
+    with pytest.raises(TypeError, match=r"DoesNotFit.keys\[1\] must be a str, got int"):
+        DoesNotFit("m", check="kinds", observed=None, limit=None, keys=("a", 1))  # type: ignore[arg-type]
 
 
 def test_a_zero_max_text_parts_with_the_text_modality_is_rejected_at_construction() -> None:

@@ -305,6 +305,9 @@ class DoesNotFit(IdiaError):
     turn on. For a missing kind or modality, ``observed`` is the missing values and
     ``off_features`` only the features the record says add one; for any other check, it is
     every feature not turned on, since no record says what a feature does to a limit.
+    ``keys`` names, in question order, every question the check failed on, a tuple of
+    strings: empty for a check of the state, such as a modality, an image or the state's
+    own size.
     """
 
     message: str
@@ -313,6 +316,7 @@ class DoesNotFit(IdiaError):
     limit: object
     state_overflow: bool
     off_features: frozenset[str]
+    keys: tuple[str, ...]
 
     def __init__(
         self,
@@ -323,7 +327,9 @@ class DoesNotFit(IdiaError):
         limit: object,
         state_overflow: bool = False,
         off_features: frozenset[str] = frozenset(),
+        keys: tuple[str, ...] = (),
     ) -> None:
+        _check_items("DoesNotFit", "keys", keys, str, "a str")
         super().__init__(message)
         self.message = message
         self.check = check
@@ -331,6 +337,7 @@ class DoesNotFit(IdiaError):
         self.limit = limit
         self.state_overflow = state_overflow
         self.off_features = off_features
+        self.keys = keys
 
     def __reduce__(self) -> tuple[object, ...]:
         arguments = {name: getattr(self, name) for name in _DOES_NOT_FIT_ARGUMENTS}

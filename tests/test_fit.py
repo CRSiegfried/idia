@@ -178,7 +178,25 @@ def test_capability_failure_raises_before_any_call() -> None:
     assert raised.value.limit == leaf.capabilities.kinds
     assert not raised.value.state_overflow
     assert str(raised.value) == "kinds not supported: extraction; no feature of this model adds it"
+    assert raised.value.keys == ("b",)
     assert leaf.calls == []
+
+
+def test_a_kind_failure_names_the_keys_of_that_kind() -> None:
+    request = _request(box("x"), noul("a"), extraction("e"), box("y"))
+    with pytest.raises(DoesNotFit) as raised:
+        _plan(request)
+    assert raised.value.observed == frozenset({"box", "extraction"})
+    assert raised.value.keys == ("x", "e", "y")
+    # A composite's own check, a router's included, names them too; a modality none.
+    composite = capabilities(composite=True)
+    for routed in (False, True):
+        with pytest.raises(DoesNotFit) as raised:
+            _check_composite(request, composite, routed_kinds=routed)
+        assert raised.value.keys == ("x", "e", "y")
+    with pytest.raises(DoesNotFit) as raised:
+        _plan(_request(noul("a"), state=State(parts=(JsonPart(value={"a": 1}),))))
+    assert (raised.value.check, raised.value.keys) == ("modalities", ())
 
 
 @pytest.mark.parametrize(
@@ -395,6 +413,7 @@ def test_every_key_failing_key_patterns_is_named_in_question_order() -> None:
         _preflight(request, leaf.capabilities, leaf.estimator, Fail())
     assert raised.value.check == "key_patterns"
     assert raised.value.observed == ("q:b", "Q1", "q:a")
+    assert raised.value.keys == ("q:b", "Q1", "q:a")
     assert raised.value.limit == patterns
     assert str(raised.value) == (
         "keys do not match key_patterns: 'q:b' does not match '[a-z]+', "
@@ -693,6 +712,7 @@ def test_a_state_over_max_text_parts_does_not_fit_and_makes_no_call() -> None:
         asyncio.run(Dispatcher(leaf).answer(_request(noul(), state=two)))
     refused = raised.value
     assert refused.message == "the state has 2 text parts: max_text_parts is 1"
+    assert refused.keys == ()
     assert (refused.check, refused.observed, refused.limit) == ("max_text_parts", 2, 1)
     assert not refused.state_overflow
     assert refused.off_features == frozenset({"long-context"})
@@ -759,6 +779,7 @@ def test_every_extraction_outside_value_types_is_named_in_question_order() -> No
     )
     assert refused.check == "value_types"
     assert refused.observed == frozenset({"time", "duration"})
+    assert refused.keys == ("when", "span", "again")
     assert refused.limit == frozenset({"text", "number", "date"})
     assert refused.off_features == frozenset({"long-context"})
     assert not refused.state_overflow
@@ -774,6 +795,7 @@ def test_a_list_extraction_is_held_to_list_value_types_only() -> None:
         "list_value_types is text"
     )
     assert (raised.value.check, raised.value.observed) == ("list_value_types", {"number"})
+    assert raised.value.keys == ("names",)
     # A list of text fits though value_types were empty.
     record: dict[str, Any] = {**_EXTRACTING, "value_types": frozenset()}
     assert _keys(_plan(_request(extraction("names", "text", is_list=True)), **record)) == [
@@ -956,7 +978,116 @@ def test_question_too_large_alone_raises_before_any_call() -> None:
     assert raised.value.check == "max_input_tokens"
     assert not raised.value.state_overflow
     assert "'big'" in str(raised.value)
+    assert raised.value.keys == ("big",)
     assert leaf.calls == []
+
+
+class _Weighted(Linear):
+    """``Linear`` plus a weight for each question whose key names one, as ``big:100``."""
+
+    def estimate(self, state: State, questions: Sequence[Question]) -> TokenEstimate:
+        base = super().estimate(state, questions)
+        extra = sum(int(q.key.partition(":")[2] or 0) for q in questions)
+        return TokenEstimate(tokens=base.tokens + extra, margin=0.0)
+
+
+def test_every_question_that_does_not_fit_alone_on_the_same_limit_is_named() -> None:
+    # The state is 9 tokens + 5 overhead; a question adds 10 and its weight.
+    request = _request(
+        noul("a"), noul("b:100"), noul("c"), noul("d:150"), choice("e"), noul("f:120")
+    )
+    with pytest.raises(DoesNotFit) as raised:
+        _plan(request, _Weighted(), max_input_tokens=100, max_total_options=2)
+    refused = raised.value
+    assert refused.message == (
+        "questions 'b:100', 'd:150', 'f:120' do not fit alone with the state: "
+        "max_input_tokens 124, 174, 144 are over 100"
+    )
+    assert (refused.check, refused.observed, refused.limit) == ("max_input_tokens", 174, 100)
+    # 'e' fails alone too, on max_total_options, and is not named with them.
+    assert refused.keys == ("b:100", "d:150", "f:120")
+    assert refused.off_features == frozenset({"long-context"})
+    # One failing question keeps the singular message.
+    with pytest.raises(DoesNotFit) as raised:
+        _plan(_request(noul("a"), noul("b:100")), _Weighted(), max_input_tokens=100)
+    assert raised.value.message == (
+        "question 'b:100' does not fit alone with the state: max_input_tokens 124 is over 100"
+    )
+    assert raised.value.keys == ("b:100",)
+
+
+def test_questions_that_do_not_fit_alone_under_a_dispatchers_limit_name_it() -> None:
+    record = capabilities(max_input_tokens=1_000, max_question_tokens=UNBOUNDED)
+    leaf = Scripted(capabilities=record, script=[], estimator=_Weighted())
+    dispatcher = Dispatcher(leaf, max_input_tokens=100)
+    with pytest.raises(DoesNotFit) as raised:
+        asyncio.run(dispatcher.answer(_request(noul("a"), noul("b:100"), noul("c:200"))))
+    assert raised.value.message == (
+        "questions 'b:100', 'c:200' do not fit alone with the state: "
+        "max_input_tokens 124, 224 are over 100; this limit is the Dispatcher's "
+        "max_input_tokens; the model declares 1000"
+    )
+    assert raised.value.keys == ("b:100", "c:200")
+    assert raised.value.off_features == frozenset()
+    assert leaf.calls == []
+
+
+def test_every_question_over_max_question_tokens_is_named() -> None:
+    request = _request(noul("a"), noul("b:100"), noul("c"), noul("d:110"))
+    with pytest.raises(DoesNotFit) as raised:
+        _plan(request, _Weighted(), max_question_tokens=100)
+    refused = raised.value
+    assert refused.message == (
+        "questions 'b:100', 'd:110' with the state are estimated at 124, 134 tokens: "
+        "max_question_tokens is 100"
+    )
+    assert (refused.check, refused.observed, refused.limit) == ("max_question_tokens", 134, 100)
+    assert refused.keys == ("b:100", "d:110")
+    with pytest.raises(DoesNotFit) as raised:
+        _plan(_request(noul("b:100")), _Weighted(), max_question_tokens=100)
+    assert raised.value.message == (
+        "question 'b:100' with the state is estimated at 124 tokens: max_question_tokens is 100"
+    )
+
+
+def test_every_question_over_max_labels_is_named_in_question_order() -> None:
+    request = _request(
+        choice("a", names=tuple("abcd")), choice("b"), noul("n"), choice("c", names=tuple("abcde"))
+    )
+    with pytest.raises(DoesNotFit) as raised:
+        _plan(request, max_labels=3)
+    refused = raised.value
+    assert refused.message == "questions 'a', 'c' have 4, 5 labels: max_labels is 3"
+    assert (refused.check, refused.observed, refused.limit) == ("max_labels", 5, 3)
+    assert refused.keys == ("a", "c")
+    with pytest.raises(DoesNotFit) as raised:
+        _plan(_request(choice("a", names=tuple("abcd"))), max_labels=3)
+    assert raised.value.message == "question 'a' has 4 labels: max_labels is 3"
+
+
+def test_every_question_over_max_levels_or_under_min_levels_is_named_in_question_order() -> None:
+    request = _request(score("a", levels=6), score("b", levels=3), score("c", levels=8))
+    with pytest.raises(DoesNotFit) as raised:
+        _plan(request, max_levels=5)
+    assert raised.value.message == "questions 'a', 'c' have 6, 8 levels: max_levels is 5"
+    assert (raised.value.observed, raised.value.keys) == (8, ("a", "c"))
+    request = _request(score("a", levels=2), score("b", levels=3), score("c", levels=1))
+    with pytest.raises(DoesNotFit) as raised:
+        _plan(request, min_levels=3)
+    assert raised.value.message == "questions 'a', 'c' have 2, 1 levels: min_levels is 3"
+    assert (raised.value.check, raised.value.observed) == ("min_levels", 1)
+    assert raised.value.keys == ("a", "c")
+
+
+def test_max_labels_is_checked_over_every_question_before_max_levels() -> None:
+    request = _request(score("s", levels=4), choice("c", names=tuple("abcd")))
+    with pytest.raises(DoesNotFit) as raised:
+        _plan(request, max_labels=3, max_levels=3)
+    assert (raised.value.check, raised.value.keys) == ("max_labels", ("c",))
+    request = _request(score("s", levels=1), score("t", levels=9))
+    with pytest.raises(DoesNotFit) as raised:
+        _plan(request, max_levels=5, min_levels=2)
+    assert (raised.value.check, raised.value.keys) == ("max_levels", ("t",))
 
 
 def test_recounted_state_multiplies_the_estimate() -> None:

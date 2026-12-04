@@ -6,6 +6,7 @@ A request that cannot be sent raises `DoesNotFit` before any call.
 `observed` is what the request had and `limit` what the field allows.
 `state_overflow` is true when the state alone is over a token or body limit.
 `off_features` lists opt-in features the provider offers that this instance has not turned on.
+`keys` names, in question order, every question the check failed on: the questions of a missing kind, every key a per-question check failed, as listed under each check below, and `()` for a check of the state, such as a modality, an image, the state's text parts or its own size.
 For a missing kind or modality it lists only those the record's `feature_kinds` or `feature_modalities` says add a missing value; for any other check it lists every one, since no record says what a feature does to a limit, except a failure against a token limit the dispatcher set, which lists none.
 
 ## A token limit the dispatcher set
@@ -49,7 +50,7 @@ Images are counted from 0 among the state's images, in state order.
 Each check runs against the dispatcher's record, the leaf's with any lowered `max_input_tokens`, in this order, the first failure raised:
 
 - Every question's kind is in `kinds`, and every state part's modality (text, JSON or image) is in `modalities`.
-  `observed` is the missing kinds, or the missing modalities, not every one asked, and `limit` the record's `kinds` or `modalities`.
+  `observed` is the missing kinds, or the missing modalities, not every one asked, and `limit` the record's `kinds` or `modalities`; for the kinds, `keys` is every question of a missing kind, also on a composite's own check.
 - A state with an image needs a non-empty `image_carriers` (check `image_carriers`).
   The state's text parts, JSON parts not counted, are at most `max_text_parts`, as `the state has 2 text parts: max_text_parts is 1`; this is a failure of the state, but not an overflow, so `state_overflow` is false.
   The image count is at most `max_images`, and at most `max_images_per_question`, since every question sees every image.
@@ -61,16 +62,19 @@ Each check runs against the dispatcher's record, the leaf's with any lowered `ma
   Each check runs over every image before the next, so an image too small on one side and too large on the other is refused on `min_image_side`.
   A failure on any of the five names every off feature.
 - Every key matches every pattern in `key_patterns` in full (`re.fullmatch`).
-  Every failing key is named, in question order, each with the first pattern it fails; `observed` is the tuple of failing keys and `limit` the record's `key_patterns`.
+  Every failing key is named, in question order, each with the first pattern it fails; `observed` and `keys` are the tuple of failing keys and `limit` the record's `key_patterns`.
 - A `choice` has at most `max_labels` labels.
   A `score` has at most `max_levels` levels and at least `min_levels`.
+  Each of the three runs over every question before the next, so a `score` over `max_levels` before a `choice` over `max_labels` is refused on `max_labels`.
+  Every failing question is named, in question order: one as `question 'a' has 12 labels: max_labels is 10`, several as `questions 'a', 'b' have 12, 15 labels: max_labels is 10`, levels likewise; `observed` is the worst count, the largest against a cap and the smallest against `min_levels`, and `keys` the failing keys.
 - Each `extraction` asking for one value declares a type in `value_types`, then each asking for a list declares one in `list_value_types`; a list is held to `list_value_types` alone.
   Every failing key is named, in question order, with the type it asks for, as `value types not in value_types: 'when' asks for time, 'span' asks for duration; value_types is date, number, text` and `list item types not in list_value_types: 'names' asks for a list of time; list_value_types is date, number, text`, an empty set printed as `none`.
-  `observed` is the set of types missing from the field and `limit` the field's set.
+  `observed` is the set of types missing from the field, `limit` the field's set and `keys` the failing keys.
 - A `noul` with labels needs `carries_noul_descriptions`, and an instruction that is not a string needs `carries_structured_instructions` (`check` the field's name).
-  Every failing key is named, in question order, as `questions 'a', 'b' have a structured instruction: carries_structured_instructions is False`; `observed` is the tuple of failing keys and `limit` is `False`.
+  Every failing key is named, in question order, as `questions 'a', 'b' have a structured instruction: carries_structured_instructions is False`; `observed` and `keys` are the tuple of failing keys and `limit` is `False`.
 - The state alone against the token and body limits ([State overflow](#state-overflow)).
 - With the state, each question is at most `max_question_tokens` by the estimate.
+  Every failing question is named, in question order: one as `question 'a' with the state is estimated at 120 tokens: max_question_tokens is 100`, several as `questions 'a', 'b' with the state are estimated at 120, 130 tokens: max_question_tokens is 100`; `observed` is the largest estimate.
 - Each wire request is within `max_questions`, `max_total_options`, `max_body_bytes` and `max_input_tokens`.
 
 **Tokens.** The estimator is the leaf's own unless the dispatcher names another.
@@ -97,7 +101,7 @@ Otherwise a new wire request starts.
 Each candidate is estimated whole, `estimate(state, chunk)`, never as a sum over its questions.
 Every wire request repeats the state, and every key lands in exactly one, in question order.
 The state, each question and the options are carried as given, a JSON part's or a structured instruction's keys in the order built at every depth.
-A question that does not fit alone with the state raises `DoesNotFit` naming the field.
+A question that does not fit alone with the state raises `DoesNotFit` naming the field, and names with it every later question that does not fit alone on the same field, in question order: one as `question 'a' does not fit alone with the state: max_input_tokens 900 is over 800`, several as `questions 'a', 'b' do not fit alone with the state: max_input_tokens 900, 950 are over 800`; `observed` is the largest figure and `keys` the failing keys, and a token limit the dispatcher set is named after them as above.
 The plan is deterministic, the same questions in the same order always packing the same way, but which questions share a wire request depends on their order and on where a limit splits them, so adding, removing or reordering a question can move others into a different wire request, and on a provider whose answers depend on the other questions sent with them, change those answers.
 
 ## State overflow
