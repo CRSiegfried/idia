@@ -13,12 +13,14 @@ the wire reported, the neurons it charged (``cf-ai-neurons``), or its refusal of
 ``tests/cassettes/cloudflare-clef/<model>/calibration.json`` or
 ``tests/cassettes/cloudflare-clairic/clairic/calibration.json``. A 5xx is retried twice,
 then stops the run. A rerun goes on where it stopped; ``--family`` runs only the families
-named, in the order given. ``--fresh`` starts over, writing each model's measurements to
-``calibration.fresh.json`` beside its file and putting it in that file's place only once
-every family named has finished, so a stopped fresh run leaves the stored measurements as
-they were. ``--max-calls`` (default 90) and ``--max-neurons`` (default 9,000, under the
-free daily allowance of 10,000) stop the run before a call past either. A few bodies are also kept
-whole as cassettes under ``<model>/base/calibration/``.
+named, in the order given. ``--fresh`` starts over with every family, and is refused
+beside ``--family``, since it replaces each model's stored measurements whole: it writes
+them to ``calibration.fresh.json`` beside the stored file and puts that in the file's place
+only once every family has finished, so a stopped fresh run leaves the stored measurements
+as they were. ``--max-calls`` (default 90) stops the run before a call past it, and
+``--max-neurons`` (default 9,000, under the free daily allowance of 10,000) once that many
+are charged: a call is not started once the cap is reached; its own charge may pass it. A
+few bodies are also kept whole as cassettes under ``<model>/base/calibration/``.
 
 The families, in the order a full run sends them, the most telling first:
 
@@ -659,10 +661,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--fresh", action="store_true")
     parser.add_argument("--max-calls", type=int, default=90, help="stop before more calls")
     parser.add_argument(
-        "--max-neurons", type=float, default=9_000.0, help="stop once this many are charged"
+        "--max-neurons",
+        type=float,
+        default=9_000.0,
+        help="start no call once this many are charged; a call's own charge may pass it",
     )
     parser.add_argument("--fit", action="store_true", help="print the summary and make no call")
     args = parser.parse_args(argv)
+    if args.fresh and args.family:
+        parser.error(
+            "--fresh replaces every model's stored measurements, so it runs every family: "
+            "drop --family, or drop --fresh to add to what is stored"
+        )
     if args.fit:
         summary()
         return 0

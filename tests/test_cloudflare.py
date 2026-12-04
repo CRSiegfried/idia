@@ -896,10 +896,12 @@ def _asking(state: State, *questions: Question, options: Mapping[str, JsonValue]
 
 
 _ODD: Final = Question(key=":", kind="noul", instruction="\x01")
+"""A ``noul`` under a key Clef does not take, so sent as ``q0``, asking a control character."""
 _CLAIRIC_ODD: Final = Question(
     key="-", kind="extraction", instruction="\x01", value_type="datetime"
 )
-"""A ``noul`` under a key Clef does not take, so sent as ``q0``, asking a control character."""
+"""A datetime field under a name Clairic does not take, so sent as ``f0``, asking a control
+character."""
 
 _CLEF_WORST: Final[Mapping[str, Callable[[int], Request]]] = {
     "control-characters": lambda n: _asking(State(parts=(TextPart(text="\x01" * n),)), _ODD),
