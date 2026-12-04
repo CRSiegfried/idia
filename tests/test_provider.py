@@ -132,6 +132,10 @@ def test_a_type_error_the_leaf_raises_about_a_value_passes_through_unchanged(
 
 _LIMITS = {"retry", "concurrency", "rate", "max_input_tokens"}
 
+_REQUIRED_TO_WRAP = {("gliner", "runtime"): "GlinerRuntime"}
+"""A keyword the leaf may go without but ``idia.provider`` needs, since a dispatcher cannot
+load the leaf: its ``provider`` overload takes it required, typed without ``None``."""
+
 
 def _overloads(function_name: str = "provider") -> list[ast.FunctionDef]:
     tree = ast.parse(Path(_provider.__file__).read_text(encoding="utf-8"))
@@ -199,8 +203,12 @@ def test_each_overload_takes_its_leafs_keywords_as_the_leaf_types_them(name: str
         if keyword == "client":
             assert "httpx2" in expected or "AsyncOpenAI" in expected, expected
             expected = "object | None"  # no SDK type in an overload
-        assert ast.unparse(annotation) == expected, keyword
         has_default = parameter.default is not inspect.Parameter.empty
+        if (name, keyword) in _REQUIRED_TO_WRAP:
+            assert expected == f"{_REQUIRED_TO_WRAP[name, keyword]} | None", keyword
+            expected = _REQUIRED_TO_WRAP[name, keyword]
+            has_default = False
+        assert ast.unparse(annotation) == expected, keyword
         assert (defaults[keyword] is not None) == has_default, keyword
 
 
@@ -252,6 +260,13 @@ def test_the_leaf_overloads_are_the_provider_overloads_without_the_dispatcher_ke
         assert _literal_names(built) == _literal_names(given)
         assert built.returns is not None
         assert ast.unparse(built.returns) == "Leaf"
+        names = _literal_names(given)
+        name = names.pop() if names is not None and len(names) == 1 else None
         expected = [a for a in given.args.kwonlyargs if a.arg not in _LIMITS]
-        assert [ast.dump(a) for a in built.args.kwonlyargs] == [ast.dump(a) for a in expected]
+        built_args = [a for a in built.args.kwonlyargs if (name, a.arg) not in _REQUIRED_TO_WRAP]
+        expected = [a for a in expected if (name, a.arg) not in _REQUIRED_TO_WRAP]
+        assert [ast.dump(a) for a in built_args] == [ast.dump(a) for a in expected]
+        assert [a.arg for a in built.args.kwonlyargs] == [
+            a.arg for a in given.args.kwonlyargs if a.arg not in _LIMITS
+        ]
         assert (built.args.kwarg is None) == (given.args.kwarg is None)

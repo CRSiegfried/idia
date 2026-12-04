@@ -147,11 +147,13 @@ Add the name, too, to the `Literal` of each deprecated overload, the one that ca
 registered name given a keyword its leaf does not take. `tests/test_provider.py` reads the
 overloads from the source and checks each against the leaf's constructor.
 
-A leaf with a `load()` step is not ready after `idia.provider(name)` unless it was given a
-loaded model: a `Dispatcher` has no load step, and every call through it fails with a
-non-retryable `ProviderError`. A caller builds it with `idia.leaf(name)`, awaits `load()`,
-then wraps it in a `Dispatcher`. Whether `idia.provider` should load such a leaf, refuse
-it, or take one already loaded is still open.
+A leaf with a `load()` step is not ready after it is built unless it was given a loaded
+model, and a `Dispatcher` has no load step. Give such a leaf a public `loaded` property
+beside `load()`: `idia.provider(name)` raises `ValueError` for a leaf that has both and is
+not loaded, so a caller builds it with `idia.leaf(name)`, awaits `load()`, then wraps it in
+a `Dispatcher`. Make the keyword that hands the leaf a loaded model required in its
+`provider` overload, as `gliner`'s `runtime` is, and list the pair in the overload test's
+`_REQUIRED_TO_WRAP`.
 
 ## The extra
 

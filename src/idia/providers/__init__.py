@@ -14,7 +14,7 @@ import importlib
 import inspect
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Final
+from typing import Final, Protocol, runtime_checkable
 
 from idia.core import IdiaError, Leaf
 
@@ -62,6 +62,17 @@ _EXTRAS: Final[dict[str, tuple[str, ...]]] = {
     "gliner": ("gliner2", "torch", "transformers", "huggingface_hub", "google", "sentencepiece"),
 }
 """Extra name to the top-level modules its dependencies install, for the import guard."""
+
+
+@runtime_checkable
+class _Loads(Protocol):
+    """A leaf with a load step of its own: until ``loaded`` is true its calls are refused,
+    and a dispatcher, which has no load step, cannot make it true."""
+
+    @property
+    def loaded(self) -> bool: ...
+
+    async def load(self) -> None: ...
 
 
 def _registered() -> tuple[str, ...]:  # pyright: ignore[reportUnusedFunction]

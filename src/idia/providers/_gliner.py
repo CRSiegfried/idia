@@ -198,19 +198,21 @@ class Gliner:
     """A leaf for ``fastino/gliner2.5-small-v1``, run in this process with gliner2.
 
     It answers ``extraction`` of text, a value or a list, from one text part: each
-    question's instruction is sent as its label, as it is. ``revision`` pins the weights,
-    by default the commit the record was measured on; ``None`` loads the hub's ``main``
-    and every response warns ``no-snapshot``. ``threshold`` is gliner2's: a span scored
-    below it is not returned.
+    question's instruction is sent as its label, as it is. The record asks one label per
+    pass, since a label's answer depends on the other labels in its pass. ``revision`` pins
+    the weights, by default the commit the record was measured on; ``None`` loads the hub's
+    ``main`` and every response warns ``no-snapshot``. ``threshold`` is gliner2's: a span
+    scored below it is not returned.
 
     Await :meth:`load` before the first call: it resolves the revision to its commit and
     loads the weights from that snapshot, the only step that may reach the network. A call
-    before it raises a non-retryable ``ProviderError``. ``runtime`` is a model already
-    loaded, which needs no load. Its weights are the caller's to name: the leaf reports a
-    ``revision`` the caller passed as the snapshot, as the caller's claim, and with none
-    passed reports no snapshot and warns ``no-snapshot``. Loading and every pass run on
-    one worker the leaf owns, one at a time. ``capabilities`` replaces the declared
-    record, for a caller who knows better.
+    before it raises a non-retryable ``ProviderError``; :attr:`loaded` says whether the
+    model is there. ``runtime`` is a model already loaded, which needs no load. Its weights
+    are the caller's to name: the leaf reports a ``revision`` the caller passed as the
+    snapshot, as the caller's claim, and with none passed reports no snapshot and warns
+    ``no-snapshot``. Loading and every pass run on one worker the leaf owns, one at a time.
+    ``capabilities`` replaces the declared record, for a caller who knows better, such as
+    one with a higher ``max_questions`` to ask several labels in a pass.
     """
 
     def __init__(
@@ -261,6 +263,13 @@ class Gliner:
     @property
     def estimator(self) -> TokenEstimator:
         return self._estimator
+
+    @property
+    def loaded(self) -> bool:
+        """Whether the leaf holds a model to call: true once :meth:`load` has finished or
+        when a ``runtime`` was given, false before, and false again once :meth:`aclose`
+        drops a model the leaf loaded."""
+        return self._runtime is not None
 
     def __repr__(self) -> str:
         revision = None if self._revision is None else str(self._revision)

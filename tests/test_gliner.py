@@ -255,6 +255,75 @@ def test_load_reports_the_commit_the_revision_resolved_to(
     assert model.calls == 4  # per leaf, one warm-up and one call
 
 
+def test_loaded_is_true_after_load_or_with_a_runtime_and_false_once_a_loaded_model_is_dropped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    model = Answering(OUTPUTS[ASKED[0]][0])
+
+    def load(name: str, revision: str | None) -> tuple[Answering, str]:
+        return model, "c0ffee"
+
+    monkeypatch.setattr(_gliner, "_load_model", load)
+
+    async def run() -> list[bool]:
+        seen: list[bool] = []
+        leaf = Gliner()
+        seen.append(leaf.loaded)
+        # A leaf not loaded holds no thread, so one refused unwrapped needs no close.
+        assert not leaf._worker._threads
+        await leaf.load()
+        seen.append(leaf.loaded)
+        await leaf.aclose()
+        seen.append(leaf.loaded)
+        given = Gliner(runtime=model)
+        seen.append(given.loaded)
+        await given.aclose()
+        seen.append(given.loaded)
+        return seen
+
+    assert asyncio.run(run()) == [False, True, False, True, True]
+
+
+def _registered_without_the_extra(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Register the leaf's own module under ``gliner``, so that ``idia.provider`` builds it
+    with no runtime installed."""
+    from idia import providers
+
+    entry = providers._Entry(target="idia.providers._gliner:Gliner", extra="gliner")
+    monkeypatch.setitem(providers._REGISTRY, "gliner", entry)
+
+
+def test_provider_refuses_a_leaf_whose_model_is_not_loaded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import idia
+
+    _registered_without_the_extra(monkeypatch)
+    with pytest.raises(ValueError, match="not loaded") as raised:
+        idia.provider("gliner")  # pyright: ignore[reportDeprecated]  # no runtime
+    assert str(raised.value) == (
+        "provider('gliner') cannot wrap this leaf: its model is not loaded and a Dispatcher "
+        "has no load step; build it with idia.leaf('gliner', ...), await leaf.load(), then "
+        "wrap it in Dispatcher(leaf, ...)"
+    )
+
+
+def test_provider_wraps_a_leaf_given_a_runtime(monkeypatch: pytest.MonkeyPatch) -> None:
+    import idia
+
+    _registered_without_the_extra(monkeypatch)
+    model = Playback([Success()])
+
+    async def ask() -> Response:
+        async with idia.provider("gliner", runtime=model, revision=REVISION) as provider:
+            return await provider.answer(
+                Request(state=STATE, questions=(SENDER,), deadline=Deadline.after(5))
+            )
+
+    response = asyncio.run(ask())
+    assert response.answers == {"sender": EXPECTED_ALONE["sender"]}
+
+
 def test_after_aclose_a_call_and_a_load_are_refused_and_closing_twice_is_harmless() -> None:
     model = Playback([Success("extraction")])
     leaf = Gliner(revision=REVISION, runtime=model)

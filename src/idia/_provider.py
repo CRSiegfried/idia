@@ -16,6 +16,7 @@ from idia.dispatch import Dispatcher, _check_token_limit  # pyright: ignore[repo
 from idia.limits import ConcurrencyLimit, RateLimiter
 from idia.providers import (  # pyright: ignore[reportPrivateUsage]
     _load_leaf,  # pyright: ignore[reportPrivateUsage]
+    _Loads,  # pyright: ignore[reportPrivateUsage]
     _registered,  # pyright: ignore[reportPrivateUsage]
 )
 from idia.retry import RetryPolicy
@@ -117,7 +118,7 @@ if TYPE_CHECKING:
         model: Literal["fastino/gliner2.5-small-v1"] = ...,
         revision: str | None = ...,
         threshold: float = ...,
-        runtime: GlinerRuntime | None = ...,
+        runtime: GlinerRuntime,
         capabilities: Capabilities | None = ...,
         retry: RetryPolicy = ...,
         concurrency: ConcurrencyLimit | None = ...,
@@ -267,11 +268,19 @@ def provider(
 
     The re-ask after a fault stays off; build a ``Dispatcher`` by hand to turn it on. A
     keyword the leaf does not take raises ``TypeError`` naming this call and the registered
-    name.
+    name. A leaf with a load step that is not loaded, such as ``gliner`` built without a
+    ``runtime``, raises ``ValueError``: build it with ``idia.leaf``, await its ``load()``,
+    then wrap it in a ``Dispatcher``.
     """
     # Refused before the leaf is built, so no client the leaf would create is left open.
     _check_token_limit(max_input_tokens)
     built = _load_leaf(name, "provider", **options)
+    if isinstance(built, _Loads) and not built.loaded:
+        raise ValueError(
+            f"provider({name!r}) cannot wrap this leaf: its model is not loaded and a "
+            f"Dispatcher has no load step; build it with idia.leaf({name!r}, ...), await "
+            "leaf.load(), then wrap it in Dispatcher(leaf, ...)"
+        )
     return Dispatcher(
         built, retry=retry, concurrency=concurrency, rate=rate, max_input_tokens=max_input_tokens
     )

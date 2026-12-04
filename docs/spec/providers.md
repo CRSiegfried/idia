@@ -301,7 +301,8 @@ It is the one leaf idia ships that makes no wire call: what this section calls t
   Loading again, or a leaf given a `runtime`, does nothing.
   A load made while another runs, on the same loop or a later one, waits for it and shares its result, and a caller cancelled while it waits leaves the load running, its model taken by the next `load()`; a load that failed is tried again by the next.
   A call before the model is loaded raises a non-retryable `ProviderError`, `the model is not loaded: await leaf.load() first`, and runs nothing.
-  `idia.provider("gliner")` returns a dispatcher over a leaf not loaded, so a caller builds the leaf with `idia.leaf("gliner")`, awaits `load()`, and wraps it in a `Dispatcher`.
+  `loaded` is true once `load()` has finished or when a `runtime` was given, false before, and false again once `aclose` drops a model the leaf loaded.
+  A dispatcher has no load step, so `idia.provider("gliner")` refuses a leaf not loaded with `ValueError`, as [the dispatcher spec](dispatch.md) says, and wraps only one given a `runtime`; a caller builds the leaf with `idia.leaf("gliner")`, awaits `load()`, and wraps it in a `Dispatcher`.
   `idia.leaf("gliner")` imports the leaf's module, and with it torch, synchronously, which takes seconds: a caller builds the leaf before its event loop runs, or accepts that one import blocks the loop.
 - **Installing.** The extra names torch so that uv takes it from the CPU-only index that idia's `[tool.uv.sources]` names; that table affects uv alone, so `pip install "idia[gliner]"` takes torch from PyPI, with whatever accelerator support its default wheel carries.
   The module imports gliner2, torch, transformers, huggingface_hub, protobuf and sentencepiece at its top, so a missing one is reported by the guard with the extra to install.
