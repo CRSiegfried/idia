@@ -65,6 +65,7 @@ from idia.core import (
     UnreportedReason,
     WireRequest,
     WireResponse,
+    _check_int,  # pyright: ignore[reportPrivateUsage]
 )
 from idia.fit import (
     Fail,
@@ -569,12 +570,7 @@ def _check_token_limit(value: object) -> None:
     """Refuse a ``max_input_tokens`` that is not a positive int or ``None``."""
     if value is None:
         return
-    if not isinstance(value, int):
-        raise TypeError(
-            "Dispatcher.max_input_tokens must be a positive int or None, "
-            f"got {type(value).__name__}"
-        )
-    if isinstance(value, bool) or value < 1:
+    if _check_int("Dispatcher", "max_input_tokens", value) < 1:
         raise ValueError(f"Dispatcher.max_input_tokens must be a positive int, got {value!r}")
 
 

@@ -217,7 +217,8 @@ def _label_form(answer: LabelAnswer) -> list[RuleFailure]:
     field and its type: ``probabilities`` that is not a tuple, an entry that is not a pair,
     a name that is not a string, an ``echo`` that is not ``None`` or a tuple of strings, a
     ``chosen`` that is not ``None`` or a string. A probability that is not a number is left
-    to ``not_finite``."""
+    to ``not_finite``. On any such failure only the answer's ``confidence`` is judged
+    beside it."""
     failures: list[RuleFailure] = []
     probabilities = cast(object, answer.probabilities)
     if not isinstance(probabilities, tuple):
@@ -259,7 +260,8 @@ def _label_failures(
 ) -> list[RuleFailure]:
     form = _label_form(answer)
     if form:
-        return form
+        # No rule that reads a field out of form runs; the confidence is still judged.
+        return form + _confidence(answer.confidence)
     failures: list[RuleFailure] = []
     asked = tuple(label.name for label in question.labels)
     names = tuple(name for name, _ in answer.probabilities)
@@ -408,7 +410,10 @@ def _items_failures(question: Question, items: object) -> list[RuleFailure]:
 def _box_failures(answer: BoxAnswer) -> list[RuleFailure]:
     region = cast(object, answer.region)
     if not isinstance(region, Box):
-        return [_form(f"BoxAnswer.region: {type(region).__name__}")]
+        return [
+            _form(f"BoxAnswer.region: {type(region).__name__}"),
+            *_confidence(answer.confidence),
+        ]
     failures: list[RuleFailure] = []
     for edge in (region.top, region.left, region.bottom, region.right):
         failures.extend(_unit_interval(edge, Rule.box_range))

@@ -425,6 +425,20 @@ def test_a_malformed_label_answer_is_a_kind_shape_fault_not_a_raise(
     )
 
 
+def test_a_malformed_label_answer_still_has_its_confidence_judged() -> None:
+    answer = LabelAnswer(probabilities=cast(Any, (("red", 0.2), 1)), confidence=-0.5)
+    assert validate(choice(), answer, UNROUNDED) == Fault(
+        key="q",
+        failures=(
+            RuleFailure(
+                rule=Rule.kind_shape, observed="LabelAnswer.probabilities[1]: int", bound=None
+            ),
+            RuleFailure(rule=Rule.confidence_range, observed=-0.5, bound=0.0),
+        ),
+        mapped=answer,
+    )
+
+
 def test_a_probability_that_is_not_a_number_stays_not_finite_beside_a_good_form() -> None:
     answer = LabelAnswer(probabilities=cast(Any, (("red", True), ("green", "a"), ("blue", 0.5))))
     assert _rules(validate(choice(), answer, UNROUNDED)) == [Rule.not_finite, Rule.not_finite]
@@ -740,7 +754,10 @@ def test_a_box_answer_whose_region_is_no_box_is_a_kind_shape_fault_not_a_raise(
     answer = BoxAnswer(region=cast(Box, region), confidence=5.0)
     assert validate(box(), answer, UNROUNDED) == Fault(
         key="q",
-        failures=(RuleFailure(rule=Rule.kind_shape, observed=observed, bound=None),),
+        failures=(
+            RuleFailure(rule=Rule.kind_shape, observed=observed, bound=None),
+            RuleFailure(rule=Rule.confidence_range, observed=5.0, bound=1.0),
+        ),
         mapped=answer,
     )
 

@@ -1355,17 +1355,17 @@ def test_a_preferred_token_limit_above_the_declared_one_is_ignored() -> None:
     assert "the Dispatcher's max_input_tokens" not in raised.value.message
 
 
-@pytest.mark.parametrize("value", ["100", 1.5, UNBOUNDED])
+@pytest.mark.parametrize("value", ["100", 1.5, UNBOUNDED, True, False])
 def test_a_preferred_token_limit_not_an_int_is_a_type_error(value: object) -> None:
     with pytest.raises(TypeError) as raised:
         Dispatcher(_leaf([]), max_input_tokens=value)  # pyright: ignore[reportArgumentType]
     assert str(raised.value) == (
-        f"Dispatcher.max_input_tokens must be a positive int or None, got {type(value).__name__}"
+        f"Dispatcher.max_input_tokens must be an int, got {type(value).__name__}"
     )
 
 
-@pytest.mark.parametrize("value", [True, False, 0, -1])
-def test_a_preferred_token_limit_below_one_or_a_bool_is_a_value_error(value: int) -> None:
+@pytest.mark.parametrize("value", [0, -1])
+def test_a_preferred_token_limit_below_one_is_a_value_error(value: int) -> None:
     with pytest.raises(ValueError, match=r"Dispatcher\.max_input_tokens must be a positive int"):
         Dispatcher(_leaf([]), max_input_tokens=value)
 

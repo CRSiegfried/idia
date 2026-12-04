@@ -54,7 +54,9 @@ def test_no_leaf_takes_a_max_input_tokens_keyword() -> None:
         assert "max_input_tokens" not in inspect.signature(leaf_class).parameters, name
 
 
-@pytest.mark.parametrize(("value", "error"), [(0, ValueError), ("10", TypeError)])
+@pytest.mark.parametrize(
+    ("value", "error"), [(0, ValueError), ("10", TypeError), (True, TypeError)]
+)
 def test_an_invalid_max_input_tokens_builds_no_leaf(
     monkeypatch: pytest.MonkeyPatch, value: object, error: type[Exception]
 ) -> None:

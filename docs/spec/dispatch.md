@@ -5,7 +5,7 @@ A leaf answers one wire request in one call and is not a provider until wrapped.
 Its `capabilities` are the record it checks against, fixed at build: the leaf's, with `max_input_tokens` lowered to the dispatcher's `max_input_tokens` wherever that is tighter, a known number beating `None` and `UNBOUNDED`.
 The dispatcher's limit only ever lowers the leaf's: one above the declared limit has no effect and raises no warning, so one value holds whatever features the leaf was built with, and `max_question_tokens` stays as the leaf declares it.
 Where the leaf declares `max_input_tokens` unknown, the dispatcher's limit makes it known, so its `unchecked-limit` warning goes, though the wire's own limit stays unknown and the check rests on the leaf's estimator.
-A `max_input_tokens` that is not an `int`, `UNBOUNDED` among them, raises `TypeError` (`Dispatcher.max_input_tokens must be a positive int or None, got str`), and a `bool` or a number below 1 raises `ValueError`.
+A `max_input_tokens` that is not an `int`, a `bool` and `UNBOUNDED` among them, raises `TypeError` (`Dispatcher.max_input_tokens must be an int, got str`), and a number below 1 raises `ValueError`.
 `reask`, `overflow` and `max_input_tokens` are read-only properties, what the dispatcher was built with; `max_input_tokens` is the value as given, whether or not it lowered the record.
 Given a `Dispatcher`, `Router` or `Fallback`, or anything that is not a `Leaf`, it raises `TypeError` at build, naming the type.
 `idia.provider(name, *, retry, concurrency, rate, max_input_tokens, **options)` builds the leaf registered as `name` and returns it wrapped the same way, typed as the `Dispatcher` it is: `retry`, `concurrency`, `rate` and `max_input_tokens` go to the dispatcher and every other keyword to the leaf.
@@ -83,7 +83,7 @@ A value of the wrong type, a `bool` given for a number included, is refused with
 
 `ConcurrencyLimit(limit)` allows `limit` calls in flight at once.
 `RateLimiter(rate, per=1.0)` is a token bucket of `rate` calls per `per` seconds, holding at most `rate` tokens and starting full, one token per attempt; with a `rate` below 1 the bucket never holds a whole token, so even the first attempt waits for one, whereas `RateLimiter(1, 2.0)` is one call every two seconds with no first wait.
-`limit` is an `int` of at least 1, and `rate` and `per` are finite numbers above 0, infinity refused; a value of the wrong type, a `bool` included, raises `TypeError` naming the field, and one out of range or not finite `ValueError`.
+`limit` is an `int` of at least 1, and `rate` and `per` are finite numbers above 0; a value of the wrong type, a `bool` included, raises `TypeError` naming the field, and one out of range or not finite `ValueError`.
 One instance may be shared by two dispatchers whose leaves share one vendor limit.
 A `ConcurrencyLimit` follows the running event loop: its semaphore is made for the loop it is first used on and made again on another, so one `Dispatcher` serves successive `asyncio.run` calls, the limit holding within each loop.
 

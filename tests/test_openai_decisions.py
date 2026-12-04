@@ -414,8 +414,9 @@ def test_a_repeated_choice_value_reaches_validation_and_faults_with_siblings_sta
     response = _call(_answering([repeated, sibling]).leaf(), wire_request)
     fault = response.answers[_CHOICE.key]
     assert isinstance(fault, Fault)
-    assert fault.failures[0] == RuleFailure(
-        rule=Rule.labels_mismatch, observed="rain,rain,sun,snow", bound=None
+    assert fault.failures == (
+        RuleFailure(rule=Rule.labels_mismatch, observed="rain,rain,sun,snow", bound=None),
+        RuleFailure(rule=Rule.chosen_not_max, observed=0.4, bound=0.45),
     )
     assert isinstance(fault.mapped, LabelAnswer)
     assert fault.mapped.probabilities == (

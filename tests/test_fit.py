@@ -1104,13 +1104,20 @@ def _random_questions(rng: random.Random, count: int) -> tuple[Question, ...]:
 
 
 def _reference_chunks(
-    state: State, questions: Sequence[Question], max_questions: int, options: int, body: int
+    state: State,
+    questions: Sequence[Question],
+    max_questions: int,
+    options: int,
+    body: int,
+    tokens: int | None = None,
 ) -> list[tuple[str, ...]]:
-    """The greedy packing measured afresh over every candidate chunk, as a reference."""
+    """The greedy packing measured afresh over every candidate chunk, as a reference;
+    ``tokens``, where given, is a limit on the ``Linear`` estimate of each chunk."""
 
     def fits(chunk: Sequence[Question]) -> bool:
         return (
-            len(chunk) <= max_questions
+            (tokens is None or Linear().estimate(state, chunk).tokens <= tokens)
+            and len(chunk) <= max_questions
             and sum(idia.fit._options(q) for q in chunk) <= options
             and idia.fit._state_bytes(state) + sum(idia.fit._question_bytes(q) for q in chunk)
             <= body
@@ -1148,6 +1155,24 @@ def test_packing_by_running_totals_plans_as_measuring_each_chunk_afresh(seed: in
         kinds=frozenset({"noul", "choice", "extraction"}),
     )
     assert _keys(plan) == _reference_chunks(state, questions, max_questions, options, body)
+
+
+def test_packing_by_running_totals_with_a_token_limit_plans_as_the_reference() -> None:
+    rng = random.Random(7)
+    questions = _random_questions(rng, 90)
+    state = text_state("s" * 30)
+    body = idia.fit._state_bytes(state) + 1500
+    plan = _plan(
+        _request(*questions, state=state),
+        max_questions=30,
+        max_total_options=50,
+        max_body_bytes=body,
+        max_input_tokens=150,
+        kinds=frozenset({"noul", "choice", "extraction"}),
+    )
+    expected = _reference_chunks(state, questions, 30, 50, body, tokens=150)
+    assert _keys(plan) == expected
+    assert len(expected) > 1
 
 
 def test_packing_measures_each_questions_bytes_once(monkeypatch: pytest.MonkeyPatch) -> None:

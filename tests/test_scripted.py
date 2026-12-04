@@ -54,7 +54,9 @@ def _call(
     leaf: Scripted, wire_request: WireRequest, deadline: Deadline | None = None
 ) -> WireResponse:
     """Call the leaf once, under ``deadline`` or a fresh minute from now."""
-    return asyncio.run(leaf.call(wire_request, deadline or Deadline.after(60.0)))
+    return asyncio.run(
+        leaf.call(wire_request, deadline if deadline is not None else Deadline.after(60.0))
+    )
 
 
 def _yes(p: float = 0.7) -> dict[str, MappedAnswer]:
@@ -353,6 +355,19 @@ def test_async_script_that_stalls_past_the_deadline_raises_a_retryable_provider_
     assert raised.value.status_code is None
     assert raised.value.request_id == "scripted-1"
     assert leaf.calls == [ScriptedCall(wire_request=wire_request, deadline=deadline)]
+
+
+def test_an_async_script_past_its_deadline_stalls_and_a_fresh_deadline_answers() -> None:
+    async def answer(wire_request: WireRequest, deadline: Deadline) -> Reply:
+        await asyncio.sleep(0.01)
+        return Reply(answers=_yes())
+
+    leaf = Scripted(capabilities=capabilities(), script=answer)
+    with pytest.raises(ProviderError) as raised:
+        _call(leaf, _wire(), Deadline.after(0.0))
+    assert raised.value.is_retryable
+    assert "stalled past the deadline" in raised.value.message
+    assert set(_call(leaf, _wire()).answers) == {"q"}
 
 
 def test_overlapping_calls_get_distinct_request_ids() -> None:
