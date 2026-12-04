@@ -301,7 +301,7 @@ It is the one leaf idia ships that makes no wire call: what this section calls t
   Loading again, or a leaf given a `runtime`, does nothing.
   A load made while another runs, on the same loop or a later one, waits for it and shares its result, and a caller cancelled while it waits leaves the load running, its model taken by the next `load()`; a load that failed is tried again by the next.
   A call before the model is loaded raises a non-retryable `ProviderError`, `the model is not loaded: await leaf.load() first`, and runs nothing.
-  `loaded` is true once `load()` has finished or when a `runtime` was given, false before, and false again once `aclose` drops a model the leaf loaded.
+  `loaded` is true once `load()` has finished or when a `runtime` was given, false before, and false again once `aclose` drops a model the leaf loaded; a given model stays, so a closed leaf refuses calls whatever `loaded` says.
   A dispatcher has no load step, so `idia.provider("gliner")` refuses a leaf not loaded with `ValueError`, as [the dispatcher spec](dispatch.md) says, and wraps only one given a `runtime`; a caller builds the leaf with `idia.leaf("gliner")`, awaits `load()`, and wraps it in a `Dispatcher`.
   `idia.leaf("gliner")` imports the leaf's module, and with it torch, synchronously, which takes seconds: a caller builds the leaf before its event loop runs, or accepts that one import blocks the loop.
 - **Installing.** The extra names torch so that uv takes it from the CPU-only index that idia's `[tool.uv.sources]` names; that table affects uv alone, so `pip install "idia[gliner]"` takes torch from PyPI, with whatever accelerator support its default wheel carries.
@@ -319,7 +319,7 @@ A text is never split into windows: one longer than the record's window does not
 The leaf reads no request option: any given draws one `unknown-option` warning naming them all.
 
 - **The deadline.** A deadline already passed raises a retryable `ProviderError` before the pass.
-  The n passes of a request run one after another on the one worker, each about 0.08 to 0.09 s for a short text whatever its label count and up to about 0.65 s near the window, so a request of n questions takes about n times one pass, and its deadline is sized for that.
+  The n passes of a request run one after another on the one worker, each a median of about 0.08 to 0.09 s over texts of 56 to 1,516 tokens whatever its label count, and up to about 0.65 s near the window, so a request of n questions takes about n times one pass, and its deadline is sized for that.
   A deadline that passes before every pass has run cuts the passes not yet run: the dispatcher returns a `Response` with the keys already answered and an outcome failed with `DeadlineExceeded` for each later key, and raises `RequestFailed` only when no pass answered.
   The leaf waits for the worker until the deadline and then raises a retryable `ProviderError`; a pass already running cannot be stopped and runs to its end, and a call waiting behind it waits within its own deadline; at that call's cut its pass is withdrawn from the queue and never runs, its error saying the pass waited for the worker.
 - **A failure of the model** in the pass raises a non-retryable `ProviderError` naming the error's class; so does an output with no `entities` map.

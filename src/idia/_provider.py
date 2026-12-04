@@ -130,7 +130,8 @@ if TYPE_CHECKING:
     @deprecated(
         "a registered provider takes its leaf's keywords, each of its type and every required "
         "one given, and retry, concurrency, rate and max_input_tokens; an unknown or missing "
-        "keyword raises TypeError"
+        "keyword raises TypeError, and a leaf whose model is not loaded, as gliner without "
+        "runtime, raises ValueError"
     )
     def provider(
         name: Literal[
@@ -268,14 +269,16 @@ def provider(
 
     The re-ask after a fault stays off; build a ``Dispatcher`` by hand to turn it on. A
     keyword the leaf does not take raises ``TypeError`` naming this call and the registered
-    name. A leaf with a load step that is not loaded, such as ``gliner`` built without a
-    ``runtime``, raises ``ValueError``: build it with ``idia.leaf``, await its ``load()``,
-    then wrap it in a ``Dispatcher``.
+    name. A leaf with a load step whose ``loaded`` is ``False``, such as ``gliner`` built
+    without a ``runtime``, raises ``ValueError`` and is dropped unclosed: build it with
+    ``idia.leaf``, await its ``load()``, then wrap it in a ``Dispatcher``.
     """
     # Refused before the leaf is built, so no client the leaf would create is left open.
     _check_token_limit(max_input_tokens)
     built = _load_leaf(name, "provider", **options)
-    if isinstance(built, _Loads) and not built.loaded:
+    # Refused only for a leaf that says outright it is not loaded. The leaf is dropped
+    # unclosed, so a leaf with a load step holds nothing needing close before load().
+    if isinstance(built, _Loads) and built.loaded is False:
         raise ValueError(
             f"provider({name!r}) cannot wrap this leaf: its model is not loaded and a "
             f"Dispatcher has no load step; build it with idia.leaf({name!r}, ...), await "

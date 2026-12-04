@@ -67,7 +67,9 @@ _EXTRAS: Final[dict[str, tuple[str, ...]]] = {
 @runtime_checkable
 class _Loads(Protocol):
     """A leaf with a load step of its own: until ``loaded`` is true its calls are refused,
-    and a dispatcher, which has no load step, cannot make it true."""
+    and a dispatcher, which has no load step, cannot make it true. ``idia.provider`` drops
+    such a leaf unclosed when ``loaded`` is ``False``, so it must hold nothing needing close
+    before :meth:`load`."""
 
     @property
     def loaded(self) -> bool: ...

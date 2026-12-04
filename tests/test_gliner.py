@@ -109,12 +109,16 @@ class _Logged(Playback):
     def __init__(self, exchanges: Sequence[Success | Stall]) -> None:
         super().__init__(exchanges)
         self.passes: list[tuple[str, ...]] = []
+        self.ended = threading.Semaphore(0)
 
     def extract_entities(
         self, text: str, labels: Sequence[str], threshold: float
     ) -> Mapping[str, Any]:
         self.passes.append(tuple(labels))
-        return super().extract_entities(text, labels, threshold)
+        try:
+            return super().extract_entities(text, labels, threshold)
+        finally:
+            self.ended.release()
 
 
 def _both(deadline: float = 5.0) -> Request:
@@ -169,7 +173,8 @@ def test_a_deadline_cut_after_the_first_pass_fails_only_the_later_key() -> None:
     assert (first.keys, first.error) == (("sender",), None)
     assert second.keys == ("topics",)
     assert isinstance(second.error, DeadlineExceeded)
-    time.sleep(1.0)  # The stalled pass ends on the worker.
+    # Both passes end on the worker, the stalled one too, before the next test runs.
+    assert all(model.ended.acquire(timeout=10) for _ in range(2))
 
 
 @pytest.mark.parametrize(
@@ -712,6 +717,7 @@ def test_a_deadline_cut_is_retryable() -> None:
     with pytest.raises(ProviderError, match="deadline passed during the pass") as raised:
         _call(Gliner(revision=REVISION, runtime=model), _wire(SENDER), seconds=0.05)
     assert raised.value.is_retryable
+    assert raised.value.status_code is None
 
 
 def test_a_pass_queued_behind_a_stalled_one_is_withdrawn_at_its_cut() -> None:

@@ -268,7 +268,8 @@ class Gliner:
     def loaded(self) -> bool:
         """Whether the leaf holds a model to call: true once :meth:`load` has finished or
         when a ``runtime`` was given, false before, and false again once :meth:`aclose`
-        drops a model the leaf loaded."""
+        drops a model the leaf loaded; a given model stays, so a closed leaf refuses calls
+        whatever ``loaded`` says."""
         return self._runtime is not None
 
     def __repr__(self) -> str:
