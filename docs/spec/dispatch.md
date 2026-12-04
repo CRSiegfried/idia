@@ -158,8 +158,9 @@ A router's `max_labels`, `max_levels`, `min_levels`, `max_total_options` and con
 `image_carriers` are the union when the derived modalities include `image`, otherwise empty.
 The five image fields come from the members that take images alone: `max_image_bytes`, `max_total_image_bytes` and `max_image_side` are the most restrictive of their values, as any limit is, `min_image_side` the largest known, and `image_media_types` the intersection of the known sets, which may be empty; each is `None` when no such member knows it or no member takes images.
 The composite's own check reads none of the five: each member's check does, so a derived `min_image_side` above the derived `max_image_side`, or a derived cap of 0, is not refused on the composite's record.
-`max_text_parts` comes from the members that take text alone, the most restrictive of their values.
-`value_types` and `list_value_types` come from the members that answer the composite's `extraction`, a router's member for it and every member of a fallback that has the kind: each is the intersection of those members' known sets, `None` when none of them knows it, and the empty set when the composite has no `extraction`.
+`max_text_parts` comes from the members that take text alone, the most restrictive of their values, `None` when no member takes text.
+`value_types` and `list_value_types` come from the members that answer the composite's `extraction`: the member a router routes it to, or every member of a fallback whose kinds include it.
+Each is the intersection of those members' known sets, `None` when none of them knows it, and the empty set when the composite has no `extraction`.
 These three are shown and never checked on the composite's record either, so a derived 0 or a derived pair of empty sets is not refused there.
 A composite has no opt-in features, and its `feature_kinds` and `feature_modalities` are empty; its members' records keep theirs.
 The record is marked `composite`, so the leaf-only refusal of silent truncation with an unknown token limit does not apply.

@@ -47,6 +47,7 @@ from tests._support import (
     box,
     capabilities,
     choice,
+    extraction,
     noul,
     request,
     score,
@@ -831,6 +832,49 @@ def test_composite_extraction_fields_come_from_the_members_that_extract() -> Non
         frozenset(),
     )
     assert Fallback([a, deciding]).capabilities.value_types == frozenset()
+    assert Fallback([unknowing, unknowing]).capabilities.value_types is None
+    _, unknown_parts = _member("p", max_text_parts=None)
+    _, open_parts = _member("o", max_text_parts=UNBOUNDED)
+    assert Fallback([unknown_parts, open_parts]).capabilities.max_text_parts is None
+    assert Router({"noul": unknown_parts, "choice": open_parts}).capabilities.max_text_parts is None
+    _, seeing_too = _member(
+        "s2",
+        modalities=frozenset({"image"}),
+        image_carriers=frozenset({"parts"}),
+        max_images=UNBOUNDED,
+        max_images_per_question=UNBOUNDED,
+        max_image_side=UNBOUNDED,
+        max_text_parts=0,
+    )
+    assert Router({"noul": seeing, "choice": seeing_too}).capabilities.max_text_parts is None
+
+
+def test_a_router_members_refusal_names_only_its_share_of_the_keys_in_request_order() -> None:
+    extracting, a = _member(
+        "a",
+        kinds=frozenset({"extraction"}),
+        value_types=frozenset({"text"}),
+        list_value_types=frozenset({"text"}),
+    )
+    deciding, b = _member("b")
+    router = Router({"extraction": a, "noul": b})
+    asked = request(
+        noul("n1"),
+        extraction("e1", "time"),
+        noul("n2"),
+        extraction("e2", "text"),
+        extraction("e3", "date"),
+    )
+    with pytest.raises(DoesNotFit) as raised:
+        asyncio.run(router.answer(asked))
+    assert raised.value.check == "value_types"
+    assert raised.value.keys == ("e1", "e3")
+    assert raised.value.message == (
+        "value types not in value_types: 'e1' asks for time, 'e3' asks for date; "
+        "value_types is text"
+    )
+    assert extracting.calls == []
+    assert deciding.calls == []
 
 
 def test_composite_image_sides_may_cross_and_still_build() -> None:
