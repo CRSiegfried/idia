@@ -817,11 +817,33 @@ def test_each_question_costs_its_text_and_its_criteria() -> None:
     assert ask("noul", instruction={"a": 1}) == 260 + 19
 
 
-def test_each_image_costs_its_figure() -> None:
-    state = State(parts=(TextPart(text="abcd"), ImagePart(data=png())))
-    estimate = SystemOneEstimator(image_tokens=700, margin=0.2).estimate(state, [])
+@pytest.mark.parametrize(
+    ("data", "tokens"),
+    [
+        pytest.param(png(), 2 * 12 * 12, id="320x320"),
+        pytest.param(png(640, 480), 2 * 23 * 18, id="640x480"),
+        pytest.param(png(280, 1568), 2 * 10 * 56, id="280x1568"),
+        pytest.param(b"not an image", 2 * 56 * 56, id="unreadable"),
+    ],
+)
+def test_each_image_costs_two_tokens_a_tile_of_28_pixels(data: bytes, tokens: int) -> None:
+    state = State(parts=(TextPart(text="abcd"), ImagePart(data=data, media_type="image/png")))
+    estimate = SystemOneEstimator(margin=0.2).estimate(state, [])
     # ["abcd","<image-0>"]: 9 letters, 1.64, and 11 other characters, 11.55
-    assert (estimate.tokens, estimate.margin) == (260 + 14 + 700, 0.2)
+    assert (estimate.tokens, estimate.margin) == (260 + 14 + tokens, 0.2)
+
+
+def test_every_measured_image_costs_exactly_its_tiles() -> None:
+    """Every picture of the image-size run was counted at the same text plus 2 tokens a
+    tile, so the tile cost is the wire's, not merely a cover for it."""
+    measured = [m for m in _MEASURED if m["family"] == "image-sizes"]
+    assert len(measured) >= 25
+    texts = set[int]()
+    for m in measured:
+        state = m["parameters"]["state"]
+        tiles = -(-state["width"] // 28) * -(-state["height"] // 28)
+        texts.add(m["input_tokens"] - 2 * tiles)
+    assert len(texts) == 1, texts
 
 
 def test_a_json_state_is_measured_as_its_json_as_sent() -> None:
@@ -1155,16 +1177,12 @@ def _order(run: Mapping[str, Any]) -> int:
 
 def test_the_long_context_header_changes_no_count_and_no_model_reported() -> None:
     """Each compared body was counted the same and answered by the same model on all six
-    sends; the estimate covers each count but that of a picture larger than the one the
-    image figure was measured at, 320 by 320."""
+    sends, and the estimate covers each count."""
     estimator = SystemOneEstimator()
     for body in _COMPARED["bodies"]:
         request = calibration.wire_request(body["parameters"])
         [used] = {run["input_tokens"] for run in body["runs"]}
         assert {run["model"] for run in body["runs"]} == {_CALIBRATED}
-        state = body["parameters"]["state"]
-        if state["kind"] == "picture" and (state["width"], state["height"]) != (320, 320):
-            continue
         estimate = estimator.estimate(request.state, request.questions)
         assert used <= estimate.tokens, body["parameters"]
 

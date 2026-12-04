@@ -55,6 +55,7 @@ from idia.core import (
     WireRequest,
     WireResponse,
     _image_media_type,  # pyright: ignore[reportPrivateUsage]
+    _image_size,  # pyright: ignore[reportPrivateUsage]
     unknown_options,
 )
 from idia.providers.http import HttpLeaf, client_versions, wire_unreported
@@ -101,8 +102,7 @@ _MODELS: Final[Mapping[str, _Model]] = {
 # count came out at or under the estimate before its margin, and at least 0.85 of it. Box
 # questions were not measured. Text is counted by the characters sent: an ASCII letter or space is
 # cheap, any other ASCII character, a digit or a mark, costs about a token, and text outside
-# ASCII costs by its UTF-8 bytes. A 320 by 320 PNG cost 302 tokens against the same
-# request without it; how the cost grows with size is unknown.
+# ASCII costs by its UTF-8 bytes.
 _OVERHEAD_TOKENS: Final = 260
 _LETTERS_PER_TOKEN: Final = 5.5
 _SYMBOL_TOKENS: Final = 1.05
@@ -110,7 +110,6 @@ _BYTES_PER_TOKEN: Final = 2.75
 _QUESTION_TOKENS: Final = 8
 _CRITERION_TOKENS: Final = 7
 _DESCRIBED_LABEL_TOKENS: Final = 6
-_IMAGE_TOKENS: Final = 320
 _MARGIN: Final = 0.1
 
 # The smallest side the wire takes, measured on jev-1.14.0 with PNGs: 280 by 280 and 280 by
@@ -118,6 +117,15 @@ _MARGIN: Final = 0.1
 # The rule is per side, not by area. JPEG was not measured.
 # The record declares it, and Fit refuses a smaller image before any call.
 _MIN_IMAGE_SIDE: Final = 280
+
+# An image's cost, measured on jev-1.14.0 with PNGs at 25 sizes, squares from 280 to 1,568 a
+# side and wide, tall and thin shapes: 2 tokens for each 28 by 28 pixel tile, a part tile
+# counted whole, every count exactly so. The wire refuses a side past 1,568 ("Invalid image
+# dimensions"), measured at 1,569 by 280 and 280 by 1,569 either way. An image whose size
+# cannot be read costs as one at that largest size. JPEG was not measured.
+_TILE_SIDE: Final = 28
+_TILE_TOKENS: Final = 2
+_MAX_IMAGE_SIDE: Final = 1_568
 
 
 # The token limits, each the round figure the largest count answered reached, measured on
@@ -192,17 +200,18 @@ class SystemOneEstimator:
     ASCII character at 1.05 tokens, and text outside ASCII at 2.75 UTF-8 bytes to a token;
     8 tokens a question, 7 for each criterion sent, a ``choice`` label, a ``score`` level or
     a described side of a ``noul``, and 6 more for a ``choice`` label sent with its
-    description; and a fixed figure per image.
+    description; and 2 tokens for each 28 by 28 pixel tile of an image, a part tile counted
+    whole, an image whose size cannot be read costed as one of 1,568 by 1,568, the largest
+    the wire takes.
 
-    ``image_tokens`` is the figure per image; ``margin`` the fraction preflight adds.
-    Measured on jev-1.14.0 over 77 answered counts of 268 to 65,744 input tokens, the
-    estimate before its margin covered every count, each at least 0.85 of it; ``noul``,
-    ``choice`` and ``score`` were measured, ``box`` was not. The image figure was measured
-    at one size, 320 by 320 pixels; a larger image was not.
+    ``margin`` is the fraction preflight adds. Measured on jev-1.14.0 over 77 answered
+    counts of 268 to 65,744 input tokens, the estimate before its margin covered every
+    count, each at least 0.85 of it; ``noul``, ``choice`` and ``score`` were measured, ``box``
+    was not. The image cost was measured on PNGs at 25 sizes from 280 to 1,568 a side; it is
+    applied to any image by its size in pixels, JPEG unmeasured.
     """
 
-    def __init__(self, *, image_tokens: int = _IMAGE_TOKENS, margin: float = _MARGIN) -> None:
-        self.image_tokens = image_tokens
+    def __init__(self, *, margin: float = _MARGIN) -> None:
         self.margin = margin
 
     def estimate(self, state: State, questions: Sequence[Question]) -> TokenEstimate:
@@ -216,7 +225,7 @@ class SystemOneEstimator:
             _DESCRIBED_LABEL_TOKENS,
         )
         text = math.ceil(sum(w * n for w, n in zip(weights, counts.figures(), strict=True)))
-        tokens = _OVERHEAD_TOKENS + text + counts.images * self.image_tokens
+        tokens = _OVERHEAD_TOKENS + text + counts.image_tokens
         return TokenEstimate(tokens=tokens, margin=self.margin)
 
 
@@ -224,7 +233,7 @@ class SystemOneEstimator:
 class _Counts:
     """What the estimate counts in a body: the text's ASCII letters and spaces, its other
     ASCII characters and its UTF-8 bytes outside ASCII; the questions, the criteria sent
-    and the ``choice`` labels sent with a description; and the images."""
+    and the ``choice`` labels sent with a description; and the images' tokens."""
 
     letters: int = 0
     symbols: int = 0
@@ -232,7 +241,7 @@ class _Counts:
     questions: int = 0
     criteria: int = 0
     described: int = 0
-    images: int = 0
+    image_tokens: int = 0
 
     def figures(self) -> tuple[int, int, int, int, int, int]:
         """Each count the estimate weighs, the images aside, in the weights' order."""
@@ -256,6 +265,13 @@ class _Counts:
 _LETTERS: Final = re.compile(r"[A-Za-z ]")
 
 
+def _image_tokens(image: ImagePart) -> int:
+    """An image's cost: 2 tokens a 28 by 28 tile, a part tile whole; an image whose size
+    cannot be read, the cost at the largest side the wire takes."""
+    width, height = _image_size(image.data) or (_MAX_IMAGE_SIDE, _MAX_IMAGE_SIDE)
+    return _TILE_TOKENS * -(-width // _TILE_SIDE) * -(-height // _TILE_SIDE)
+
+
 def _sent(value: JsonValue) -> str:
     """A JSON value as the body carries it: compact, text outside ASCII as it is."""
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=_plain)
@@ -267,7 +283,7 @@ def _counts(state: State, questions: Sequence[Question]) -> _Counts:
     criterion the wire is sent: a ``choice`` label's name and description, a ``score``
     level's description or else its name, and a ``noul`` side's description."""
     wire_state, assets = _state(state)
-    counts = _Counts(images=len(assets))
+    counts = _Counts(image_tokens=sum(map(_image_tokens, assets.values())))
     counts.add_text(_sent(wire_state))
     for question in questions:
         instruction = question.instruction

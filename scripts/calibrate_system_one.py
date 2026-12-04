@@ -36,6 +36,9 @@ without calling, how the two settings differ against how one setting differs fro
 tokens, an answered call counted at its count and any other at its estimate, and
 ``--ledger`` keeps the running total in a file across runs.
 
+``image-sizes`` sends the test card at 25 sizes, none past the 1,568 a side the wire takes,
+with the images feature on, for the image cost.
+
 Last it prints the figures fitted to every measurement stored, by least squares and raised
 to cover every count, how far each family's counts fall under the estimate, and where the
 wire began refusing, for a person to weigh and copy into ``SystemOneEstimator``; it never
@@ -607,6 +610,36 @@ async def long_state(run: Run) -> None:
     await run.measure("long-state", _long({**_state("prose", 42_000), "questions": many}))
 
 
+_IMAGE_SIDES: Final = (
+    *(
+        (side, side)
+        for side in (280, 320, 384, 448, 512, 560, 640, 768, 896, 1024, 1280, 1536, 1568)
+    ),
+    (640, 480),
+    (480, 640),
+    (1024, 768),
+    (1000, 750),
+    (1280, 720),
+    (1568, 882),
+    (882, 1568),
+    (300, 1000),
+    (280, 1400),
+    (1400, 280),
+    (280, 1568),
+    (1568, 280),
+)
+"""Each picture's width and height: squares from the smallest side the wire takes to the
+largest, and wide, tall and thin shapes, none past 1,568 a side, which the wire refuses."""
+
+
+async def image_sizes(run: Run) -> None:
+    """The test card at each of :data:`_IMAGE_SIDES` with the images feature, one ``noul``
+    asking ``"?"``: the same text, so the counts differ by the image alone."""
+    for width, height in _IMAGE_SIDES:
+        body = {"state": {"kind": "picture", "width": width, "height": height}}
+        await run.measure("image-sizes", {"features": ["images"], **body})
+
+
 FAMILIES: Final = {
     "overhead": overhead,
     "state": state,
@@ -620,6 +653,7 @@ FAMILIES: Final = {
     "long-context-request-limit": long_context_request_limit,
     "long-context-question-limit": long_context_question_limit,
     "long-state": long_state,
+    "image-sizes": image_sizes,
 }
 BASE_FAMILIES: Final = tuple(FAMILIES)[:8]
 """The families a run without ``--family`` sends: none with a feature on."""
@@ -935,7 +969,8 @@ def _shown(weights: list[float]) -> str:
 
 
 def fit(model: str, measurements: list[Measurement]) -> None:
-    """Print the figures fitted to the measurements, and how each estimate compares."""
+    """Print the figures fitted to the measurements, each count less its images' cost by
+    the estimator's tiles, and how each estimate compares."""
     from idia.providers.system_one import (
         SystemOneEstimator,
         _counts,  # pyright: ignore[reportPrivateUsage]
@@ -948,8 +983,10 @@ def fit(model: str, measurements: list[Measurement]) -> None:
             refused += 1
             continue
         request = bodies.wire_request(measured["parameters"])
-        figures = [float(n) for n in _counts(request.state, request.questions).figures()]
-        rows.append((measured["family"], figures, float(measured["input_tokens"])))
+        counts = _counts(request.state, request.questions)
+        figures = [float(n) for n in counts.figures()]
+        text_tokens = measured["input_tokens"] - counts.image_tokens
+        rows.append((measured["family"], figures, float(text_tokens)))
     if not rows:
         print("no measurements")
         return
