@@ -196,6 +196,8 @@ Install the extra for the provider you call:
 pip install "idia[cloudflare] @ git+https://github.com/CRSiegfried/idia@v0.4.0"
 ```
 
+System One sends its long-context header by default, so a request may run to 262,144 input tokens, and one question with the state to the same; pass `long_context=False` for the smaller limits, 65,536 and 32,768. Answers are least steady near the long-context limit: to keep requests smaller, give the dispatcher a lower limit, `idia.provider("system-one", max_input_tokens=64_000)`.
+
 Each provider reads its credentials from the environment unless you pass them. System One, TypeSafe's judgement-model API, reads `TYPESAFE_API_KEY`. OpenAI reads `OPENAI_API_KEY`. Cloudflare reads `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`. idia reads no `.env` file.
 
 `openai-chat` reads label probabilities from a chat model's logprobs. It needs `model=` and takes one question per call, so it gains nothing from packing. `gliner` runs GLiNER2 in your process on torch and must load its weights before its first call. The [providers spec](docs/spec/providers.md) has each provider's options, limits and models.

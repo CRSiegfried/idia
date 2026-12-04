@@ -51,7 +51,7 @@ Inheriting it is a convenience: satisfying `Leaf` is structural.
 
 ## System One
 
-`SystemOne(*, model="jev-1.14.0", api_key=None, base_url="https://api.typesafe.ai", client=None, long_context=False, images=False, capabilities=None)`, registered as `system-one`, speaks TypeSafe's System One API for one Jev model.
+`SystemOne(*, model="jev-1.14.0", api_key=None, base_url="https://api.typesafe.ai", client=None, long_context=True, images=False, capabilities=None)`, registered as `system-one`, speaks TypeSafe's System One API for one Jev model.
 Its `name` is `system-one` and its `model` the one it was built for.
 
 - **Construction refuses** an unknown model and a missing key (`api_key`, else `TYPESAFE_API_KEY`), each with `ValueError`.
@@ -59,7 +59,8 @@ Its `name` is `system-one` and its `model` the one it was built for.
   `jev-latest` is a moving alias, offered without `box` since the version it names may change; the response's `model` names the version that answered, and a caller who needs `box` pins `jev-1.14.0`.
   `capabilities` replaces the declared record for a caller who knows better; it must agree with the feature flags, which alone decide the headers sent.
 - **The request** is `POST /v1/systemone` with `Authorization: Bearer <key>`, uncompressed JSON whose keys are `model`, `state`, `questions` and, with an image, `assets`, in that order, built the same way every time.
-  `long_context` adds `TypeSafe-Danger-Zone-Long-Context: true`; `images` adds `TypeSafe-Danger-Zone-Images: true`.
+  `long_context`, on unless `False` is passed, adds `TypeSafe-Danger-Zone-Long-Context: true`; `images`, off unless `True` is passed, adds `TypeSafe-Danger-Zone-Images: true`.
+  Answers are least steady near the long-context limit; a caller wanting smaller requests passes the `Dispatcher` its `max_input_tokens` ([Dispatch](dispatch.md#dispatch-the-deadline-retries-limits-and-outcomes)), and one wanting the header off passes `long_context=False`.
 - **The state**: one part is its own value (text as a string, JSON as its value); several are an array in order. A JSON part is sent with its keys in the value's own order, at every depth, so two equal values whose keys stand in different orders send different bodies.
   An image becomes the text `<image-N>`, numbered from 0, and `assets` maps that text to `{type: "image", format, data_base64}`.
   The format is `png` or `jpeg`, the type Fit judged: the declared media type, lower-cased with `image/jpg` read as `image/jpeg`, when PNG or JPEG, else the type the bytes show; a leaf called directly with another image sends its declared type with `image/` removed, else the type its bytes show, else an empty format, and the wire refuses it.
@@ -94,7 +95,7 @@ Each answer is mapped to its kind's shape, then `validate_answers` runs over the
 | `modalities`, `image_carriers` | text and JSON; with `images`, image too, carried by `placeholder` |
 | `opt_in_features` | `long_context` and `images`, on every model |
 | `feature_kinds`, `feature_modalities` | `images` adds the image modality on every model, and `box` on `jev-1.14.0` and `jev-preview`; there is no `feature_kinds` entry on the others, and `long_context` is in neither map. The maps are the same whatever is enabled |
-| `max_input_tokens`, `max_question_tokens` | 64,000 and 32,000; with `long_context`, 262,000 and still 32,000. These are conservative readings of the documented "64K" and "262K"; the per-question limit under long context is not confirmed |
+| `max_input_tokens`, `max_question_tokens` | 262,144 each with `long_context`, the default; 65,536 and 32,768 without. Each is the round figure the largest count the wire answered reached (below), on every model |
 | `max_body_bytes` | 33,554,432 |
 | `max_images`, `max_images_per_question` | `UNBOUNDED` with `images`; 0 without |
 | `max_image_bytes`, `max_total_image_bytes` | 16,777,216 and 33,554,432, with or without `images` |
@@ -115,10 +116,17 @@ Every count fell at or under the estimate before its margin, and at least 0.85 o
 `box` questions were not measured, nor any image larger than 320 by 320.
 `scripts/calibrate_system_one.py` repeats the measurement for a model and prints the figures it fits.
 The image figure was measured at one size: a 320 by 320 PNG cost about 300 tokens; the probes of the minimum side, at 280 by 280 and 280 by 320, used 498 and 538 input tokens in all, within the estimate and its margin.
+The fixed figure under-counts a larger image: a 640 by 480 PNG cost about 840 tokens, and a request holding it, counted at 1,137, was estimated at 635, under the count even with its margin.
+With the long-context header, 12 states of 100,000 to 254,609 tokens of English, CJK and records, and 400 questions over a short state, each counted between 0.949 and 0.980 of the estimate before its margin.
 
 **What the wire does past a limit.** Eleven score levels are refused with 422 and a `detail` list naming the field; a request over the token limit with 400 and `{"detail": {"error_type": "max_tokens_exceeded"}}`.
 The same body refuses a single question over its own limit, the state and that question, though the request is far under its limit; it names neither the question nor a count.
-On `jev-1.14.0` a question was answered at 33,012 input tokens and refused at about 33,030, and a request of 20 questions answered at 65,744 and refused at about 65,830: about 32,768 and 65,536 tokens beyond the 260 of overhead, so the record's 32,000 and 64,000, checked against the estimate with its margin, stay under both.
+The limits were measured on `jev-1.14.0`.
+Without the long-context header a question was answered at 33,012 input tokens and refused at about 33,030, and a request of 20 questions answered at 65,744 and refused at about 65,830.
+With it the header lifts the per-question limit to the request's: one question was answered at 262,400 and refused at about 262,401, and a request of 40 questions over the same kind of state answered at 262,364 and refused at about 262,379.
+The record declares the round figure each largest answered count reaches, 32,768 and 65,536 without the header and 262,144 for both with it; preflight checks them against the estimate with its margin, which stays under every refusal.
+On `jev-1.13.0` only a request of about 100,000 tokens with the header was sent, and answered; the same limits are declared for every model.
+Sending the same 31 bodies with the header off and on by turns, at 600 to 50,000 tokens, of every kind and over pictures, changed no count, no model reported and no response header, and moved answers no more, on average, than sending the same body again did.
 Neither is retried.
 System One's `map_status` marks a 400 whose body's `detail.error_type` is exactly `max_tokens_exceeded` too large, so Dispatch sends a refused wire request of more than one question again as [two halves](dispatch.md#a-wire-request-refused-as-too-large); a wire request of one question refused so is not split, and a half holding a question over its own limit is refused again; every other status takes the table as it stands, a 413 marked too large among it.
 Every 429 takes the table's default and is retryable, a quota exhausted included, since no recorded response shows how the wire marks one; the retries end at the deadline.

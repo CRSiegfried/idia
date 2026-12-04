@@ -25,8 +25,10 @@ from idia import (
 from idia.conformance import Exchange
 from idia.providers.system_one import SystemOne
 from tests._http import HttpLeafHarness
+from tests._system_one_calibration import cassette_path
 from tests._system_one_cases import (
     FAILURE,
+    IMAGES_BY_DEFAULT,
     PROVIDER_KIND,
     TEXT_ONLY,
     WITH_IMAGES,
@@ -106,6 +108,17 @@ class SystemOneHarness(HttpLeafHarness):
 class WithImagesHarness(SystemOneHarness):
     configuration: ClassVar[Configuration] = WITH_IMAGES
     cassette_dir = WITH_IMAGES.directory
+
+
+class ImagesByDefaultHarness(SystemOneHarness):
+    """What ``SystemOne(images=True)`` sends, the long-context header on by default; its size
+    refusal is the long-context request the wire refused."""
+
+    configuration: ClassVar[Configuration] = IMAGES_BY_DEFAULT
+    cassette_dir = IMAGES_BY_DEFAULT.directory
+    too_large_cassette = cassette_path(
+        IMAGES_BY_DEFAULT.model, "request-refused", frozenset({"long_context"})
+    )
 
 
 class WrappedSystemOne:

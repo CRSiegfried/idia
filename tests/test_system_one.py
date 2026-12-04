@@ -182,7 +182,7 @@ def test_the_record_per_model_and_long_context(model: str, long_context: bool) -
 
 @pytest.mark.parametrize("model", ["jev-1.14.0", "jev-preview"])
 def test_images_add_box_the_image_modality_and_the_placeholder(model: str) -> None:
-    leaf = SystemOne(model=model, api_key="k", images=True)
+    leaf = SystemOne(model=model, api_key="k", images=True, long_context=False)
     record_ = leaf.capabilities
     assert record_ == record(model, frozenset({"images"}))
     assert record_.kinds == {"noul", "choice", "score", "box"}
@@ -193,11 +193,11 @@ def test_images_add_box_the_image_modality_and_the_placeholder(model: str) -> No
     assert record_.enabled_features == {"images"}
 
 
-def test_enabling_long_context_raises_max_input_tokens() -> None:
-    short = SystemOne(api_key="k").capabilities
+def test_enabling_long_context_raises_both_token_limits() -> None:
+    short = SystemOne(api_key="k", long_context=False).capabilities
     long = SystemOne(api_key="k", long_context=True).capabilities
-    assert (short.max_input_tokens, short.max_question_tokens) == (64_000, 32_000)
-    assert (long.max_input_tokens, long.max_question_tokens) == (262_000, 32_000)
+    assert (short.max_input_tokens, short.max_question_tokens) == (65_536, 32_768)
+    assert (long.max_input_tokens, long.max_question_tokens) == (262_144, 262_144)
     assert long.enabled_features == {"long_context"}
     assert short.enabled_features == frozenset()
 
@@ -227,7 +227,7 @@ def test_an_unknown_model_is_refused_at_construction() -> None:
 
 @pytest.mark.parametrize("model", ["jev-1.13.0", "jev-latest"])
 def test_images_on_1_13_add_the_image_modality_but_not_box(model: str) -> None:
-    capabilities = SystemOne(model=model, api_key="k", images=True).capabilities
+    capabilities = SystemOne(model=model, api_key="k", images=True, long_context=False).capabilities
     assert capabilities == record(model, frozenset({"images"}))
     assert capabilities.kinds == {"noul", "choice", "score"}
     assert capabilities.modalities == {"text", "json", "image"}
@@ -380,9 +380,20 @@ def test_the_body_per_kind() -> None:
     assert list(body["questions"]["choice_weather"]["criteria"]) == ["rain", "sun", "snow"]
 
 
+def test_a_leaf_built_with_no_flag_sends_the_long_context_header_and_its_record() -> None:
+    wire = _answering({})
+    leaf = SystemOne(api_key="test-key", client=wire.client)
+    _call(leaf, _one(_NOUL))
+    headers = wire.sent[0].headers
+    assert headers["typesafe-danger-zone-long-context"] == "true"
+    assert "typesafe-danger-zone-images" not in headers
+    assert leaf.capabilities == record("jev-1.14.0", frozenset({"long_context"}))
+    assert leaf.capabilities.max_input_tokens == 262_144
+
+
 def test_the_request_line_and_headers() -> None:
     wire = _answering({})
-    _call(wire.leaf(), _one(_NOUL))
+    _call(wire.leaf(long_context=False), _one(_NOUL))
     [request] = wire.sent
     assert request.method == "POST"
     assert str(request.url) == "https://api.typesafe.ai/v1/systemone"
@@ -848,7 +859,7 @@ def _replay(configuration: Configuration, name: str) -> tuple[Wire, SystemOne, W
 
 
 _CASES = [
-    pytest.param(configuration, name, wire_request, id=f"{configuration.model}-{name}")
+    pytest.param(configuration, name, wire_request, id=f"{configuration.id}-{name}")
     for configuration in CONFIGURATIONS
     for name, wire_request in [
         *((kind, configuration.wire_request(kind)) for kind in configuration.kinds),
@@ -872,7 +883,7 @@ def test_each_cassette_is_the_body_sent_and_its_answers_as_recorded(
     assert cassette["request"]["headers"].get("authorization", FILTERED) == FILTERED
 
 
-@pytest.mark.parametrize("configuration", CONFIGURATIONS, ids=lambda c: c.model)
+@pytest.mark.parametrize("configuration", CONFIGURATIONS, ids=lambda c: c.id)
 def test_the_wording_cassette_sends_criteria_and_the_structured_instruction(
     configuration: Configuration,
 ) -> None:
@@ -1158,7 +1169,7 @@ def test_the_long_context_header_changes_no_count_and_no_model_reported() -> Non
         assert used <= estimate.tokens, body["parameters"]
 
 
-@pytest.mark.parametrize("configuration", CONFIGURATIONS, ids=lambda c: c.model)
+@pytest.mark.parametrize("configuration", CONFIGURATIONS, ids=lambda c: c.id)
 def test_eleven_levels_are_refused_by_the_wire(configuration: Configuration) -> None:
     _, leaf, wire_request = _replay(configuration, FAILURE)
     assert len(wire_request.questions[0].labels) == 11
@@ -1323,7 +1334,12 @@ def test_box_is_answered_through_the_provider_as_recorded() -> None:
     wire = Wire(response["body"], status=response["status"], headers=response["headers"])
     assert decode(cassette["wire_request"]) == BOX_PROOF_REQUEST
     provider = idia.provider(
-        "system-one", model="jev-1.14.0", images=True, api_key="k", client=wire.client
+        "system-one",
+        model="jev-1.14.0",
+        images=True,
+        long_context=False,
+        api_key="k",
+        client=wire.client,
     )
     request = Request(
         state=BOX_PROOF_REQUEST.state,
@@ -1445,7 +1461,7 @@ def _ask(
 @pytest.mark.parametrize(
     ("configuration", "name", "check"),
     [
-        *(pytest.param(c, FAILURE, "max_levels", id=f"{c.model}-levels") for c in CONFIGURATIONS),
+        *(pytest.param(c, FAILURE, "max_levels", id=f"{c.id}-levels") for c in CONFIGURATIONS),
         pytest.param(CONFIGURATIONS[0], "over-limit", "max_question_tokens", id="tokens"),
     ],
 )

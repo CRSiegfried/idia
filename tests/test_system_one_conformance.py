@@ -18,15 +18,21 @@ from idia.conformance import (
 )
 from tests._conformance import params, run
 from tests._system_one_harness import (
+    ImagesByDefaultHarness,
     SystemOneHarness,
     WithImagesHarness,
     WrappedSystemOne,
 )
 
-_HARNESSES: list[Callable[[], LeafHarness]] = [SystemOneHarness, WithImagesHarness]
+_HARNESSES: list[Callable[[], LeafHarness]] = [
+    SystemOneHarness,
+    WithImagesHarness,
+    ImagesByDefaultHarness,
+]
 _PROVIDERS: list[Callable[[], ProviderHarness]] = [
     WrappedSystemOne,
     lambda: WrappedSystemOne(WithImagesHarness),
+    lambda: WrappedSystemOne(ImagesByDefaultHarness),
 ]
 
 _LEAF_NOT_APPLICABLE = {"L24", "L25"}
@@ -56,18 +62,27 @@ def test_leaf_half_with_images(check: Check) -> None:
     run(check)
 
 
+@pytest.mark.parametrize("check", params(leaf_checks(ImagesByDefaultHarness)))
+def test_leaf_half_with_images_and_long_context(check: Check) -> None:
+    run(check)
+
+
 @pytest.mark.parametrize(
     ("make", "extra"),
     [
         pytest.param(_PROVIDERS[0], {"P23"}, id="text-only"),
         pytest.param(_PROVIDERS[1], set[str](), id="with-images"),
+        pytest.param(_PROVIDERS[2], {"P6"}, id="images-and-long-context"),
     ],
 )
 def test_provider_half(make: Callable[[], ProviderHarness], extra: set[str]) -> None:
-    """Without the images feature the leaf takes no images, so P23 has nothing to send."""
+    """Without the images feature the leaf takes no images, so P23 has nothing to send; with
+    both features on, no feature is left off for P6 to ask past."""
     assert _not_applicable(provider_checks(make)) == _PROVIDER_NOT_APPLICABLE | extra
 
 
-@pytest.mark.parametrize("make", _HARNESSES, ids=["text-only", "with-images"])
+@pytest.mark.parametrize(
+    "make", _HARNESSES, ids=["text-only", "with-images", "images-and-long-context"]
+)
 def test_the_leaf_halfs_not_applicable_set(make: Callable[[], LeafHarness]) -> None:
     assert _not_applicable(leaf_checks(make)) == _LEAF_NOT_APPLICABLE

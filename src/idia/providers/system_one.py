@@ -7,8 +7,9 @@ them with the record's rounding. It is registered as ``system-one``, installed b
 
 The record depends on the model and on the two opt-in features. Every model takes
 ``noul``, ``choice`` and ``score`` over text and JSON. ``images`` adds the image modality,
-and on ``jev-1.14.0`` and ``jev-preview`` the ``box`` kind with it; ``long_context`` raises
-the per-request token limit.
+and on ``jev-1.14.0`` and ``jev-preview`` the ``box`` kind with it. ``long_context``, on
+by default, raises the request and per-question token limits from 65,536 and 32,768 to
+262,144 each; ``long_context=False`` turns its header off.
 """
 
 from __future__ import annotations
@@ -119,6 +120,17 @@ _MARGIN: Final = 0.1
 _MIN_IMAGE_SIDE: Final = 280
 
 
+# The token limits, each the round figure the largest count answered reached, measured on
+# jev-1.14.0. Without the long-context header a request was answered at 65,744 input tokens
+# and refused at about 65,830, a question at 33,012 and about 33,030; with it a request of
+# 40 questions was answered at 262,364 and refused at about 262,379, and one question at
+# 262,400 and about 262,401: the header lifts the per-question limit to the request's.
+# jev-1.13.0 answered 98,364 tokens with the header; its limits were not searched.
+_REQUEST_LIMIT: Final = 65_536
+_QUESTION_LIMIT: Final = 32_768
+_LONG_CONTEXT_LIMIT: Final = 262_144
+
+
 def _record(model: str, *, long_context: bool, images: bool) -> Capabilities:
     """The record a System One leaf declares for ``model`` with the features given.
 
@@ -140,8 +152,8 @@ def _record(model: str, *, long_context: bool, images: bool) -> Capabilities:
         kinds=kinds,
         modalities=frozenset({"text", "json", "image"} if images else {"text", "json"}),
         image_carriers=frozenset({"placeholder"} if images else ()),
-        max_input_tokens=262_000 if long_context else 64_000,
-        max_question_tokens=32_000,
+        max_input_tokens=_LONG_CONTEXT_LIMIT if long_context else _REQUEST_LIMIT,
+        max_question_tokens=_LONG_CONTEXT_LIMIT if long_context else _QUESTION_LIMIT,
         max_body_bytes=33_554_432,
         max_questions=UNBOUNDED,
         max_images=UNBOUNDED if images else 0,
@@ -283,7 +295,10 @@ class SystemOne(HttpLeaf):
     ``model`` is a pinned version or an alias the leaf knows; any other is refused here.
     ``api_key`` defaults to the ``TYPESAFE_API_KEY`` environment variable, and building
     without either raises ``ValueError``. ``long_context`` and ``images`` turn on the opt-in
-    features, each sent as its header. ``capabilities`` replaces the declared record, for a
+    features, each sent as its header; ``long_context`` is on unless ``False`` is passed,
+    and ``images`` off unless ``True`` is. Answers are least steady near the long-context
+    limit; a caller wanting smaller requests passes the ``Dispatcher`` its
+    ``max_input_tokens``. ``capabilities`` replaces the declared record, for a
     caller who knows better; it must agree with the feature flags, which alone decide the
     headers sent.
     ``client`` is an injected ``httpx2.AsyncClient``, which the leaf never closes.
@@ -296,7 +311,7 @@ class SystemOne(HttpLeaf):
         api_key: str | None = None,
         base_url: str = DEFAULT_BASE_URL,
         client: httpx2.AsyncClient | None = None,
-        long_context: bool = False,
+        long_context: bool = True,
         images: bool = False,
         capabilities: Capabilities | None = None,
     ) -> None:

@@ -232,6 +232,11 @@ class Configuration:
             for question in whole.questions
         }
 
+    @property
+    def id(self) -> str:
+        """The model and the features directory, as a test names the configuration."""
+        return f"{self.model}-{features_dir(self.features)}"
+
     def options(self) -> dict[str, Any]:
         return {
             "model": self.model,
@@ -242,7 +247,9 @@ class Configuration:
 
 TEXT_ONLY: Final = Configuration("jev-1.13.0", frozenset())
 WITH_IMAGES: Final = Configuration("jev-1.14.0", frozenset({"images"}))
-CONFIGURATIONS: Final = (TEXT_ONLY, WITH_IMAGES)
+IMAGES_BY_DEFAULT: Final = Configuration("jev-1.14.0", frozenset({"images", "long_context"}))
+"""What ``SystemOne(images=True)`` sends: the long-context header is on by default."""
+CONFIGURATIONS: Final = (TEXT_ONLY, WITH_IMAGES, IMAGES_BY_DEFAULT)
 FAILURE: Final = "failure"
 SIDE_PROBE: Final = "probe-image-side"
 """The subdirectory of ``jev-1.14.0``'s image cassettes holding the minimum-side probe,
@@ -274,8 +281,8 @@ def record(model: str, features: frozenset[str]) -> Capabilities:
         kinds=frozenset(kinds),
         modalities=frozenset({"text", "json", "image"} if images else {"text", "json"}),
         image_carriers=frozenset({"placeholder"}) if images else frozenset(),
-        max_input_tokens=262_000 if long_context else 64_000,
-        max_question_tokens=32_000,
+        max_input_tokens=262_144 if long_context else 65_536,
+        max_question_tokens=262_144 if long_context else 32_768,
         max_body_bytes=32 * 1024 * 1024,
         max_questions=UNBOUNDED,
         max_images=UNBOUNDED if images else 0,

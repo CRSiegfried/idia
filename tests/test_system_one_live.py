@@ -6,7 +6,8 @@ single-question requests and the failure (eleven score levels, one past the wire
 and then what the record and the estimator are set from: for ``jev-1.13.0`` a request one
 over the token limit and an image sent with the images header; for ``jev-1.14.0`` the
 image request's questions asked again without the image, so the image's token cost is the
-difference. Two more are recorded once each, skipped when their cassettes exist: the
+difference. ``jev-1.14.0`` is also recorded with both headers, as ``SystemOne(images=True)``
+sends by default. Two more are recorded once each, skipped when their cassettes exist: the
 minimum-side probe on ``jev-1.14.0``, sent outside the leaf, and a box question asked
 through ``idia.provider``. A credentials failure stops the run at its first call.
 """
@@ -46,6 +47,7 @@ from tests._system_one_cases import (
     ELEVEN_LEVELS,
     FAILURE,
     IMAGE_SIDE_PROBES,
+    IMAGES_BY_DEFAULT,
     TEXT_ONLY,
     WITH_IMAGES,
     WORDING,
@@ -159,7 +161,14 @@ def test_live_jev_1_14_0() -> None:
     asyncio.run(_record(plain, "probe-noul-text", text_only))
 
 
-@pytest.mark.parametrize("configuration", [TEXT_ONLY, WITH_IMAGES], ids=lambda c: c.model)
+def test_live_jev_1_14_0_images_and_long_context() -> None:
+    """What ``SystemOne(images=True)`` sends by default: both headers."""
+    asyncio.run(_run(IMAGES_BY_DEFAULT))
+
+
+@pytest.mark.parametrize(
+    "configuration", [TEXT_ONLY, WITH_IMAGES, IMAGES_BY_DEFAULT], ids=lambda c: c.id
+)
 def test_live_wording(configuration: Configuration) -> None:
     """A described ``noul`` and a structured instruction in one call, recorded once per
     model; skipped when its cassette exists."""
@@ -186,7 +195,12 @@ async def _box_through_provider(path: Path) -> Response:
     recorder = RecordingTransport()
     async with httpx2.AsyncClient(transport=recorder, timeout=None) as client:
         provider = idia.provider(
-            "system-one", model="jev-1.14.0", images=True, api_key=_key(), client=client
+            "system-one",
+            model="jev-1.14.0",
+            images=True,
+            long_context=False,
+            api_key=_key(),
+            client=client,
         )
         try:
             response = await provider.answer(
