@@ -18,6 +18,7 @@ that alias drift cannot be detected from it.
 from __future__ import annotations
 
 import base64
+import dataclasses
 import datetime
 import json
 import math
@@ -568,7 +569,9 @@ class Clairic(_CloudflareLeaf):
     name ``@cf/cloudflare/clairic``, its only model; the leaf reports ``clairic`` either
     way, whatever name the wire reports. Credentials, ``capabilities`` and ``client`` are as
     for :class:`Clef`. The ``passes`` its usage reports, the sequential decoding steps it
-    took, go in ``extras`` as ``{"passes": n}``. An answer it reports invalid or incomplete
+    took, go in the response's ``extras`` as ``{"passes": n}``. A list answer's items carry
+    the wire's per-item ``confidences`` and ``p_nulls``, and each answer's ``extras`` the
+    documented keys the wire sent on it. An answer it reports invalid or incomplete
     is that question's fault under ``reported_invalid``; the response's ``truncated`` flag,
     which says only that some answer is, is not read.
     """
@@ -1056,42 +1059,86 @@ def _single_span(answer: Mapping[str, JsonValue], part: int | None) -> Span | No
     return None if part is None or pair is None else _span(pair, part)
 
 
-def _list_spans(
-    answer: Mapping[str, JsonValue], part: int | None, count: int
-) -> tuple[Span | None, ...]:
-    """A list's spans into the state's one text part, one per item as the wire gives them,
-    an item it places nowhere ``None``; every one ``None`` without a text part or without
-    spans on the wire."""
-    spans = answer.get("spans")
-    if part is None or spans is None:
+def _list_array(answer: Mapping[str, JsonValue], key: str, count: int) -> tuple[JsonValue, ...]:
+    """A list's per-item array, one entry per item; every entry ``None`` where the wire
+    sent none. An array of another length than the list's ``value`` is not the wire's
+    shape, never shortened to fit."""
+    array = answer.get(key)
+    if array is None:
         return (None,) * count
-    if not isinstance(spans, tuple):
-        raise _Shape(f"spans {spans!r}")
-    if len(spans) != count:
-        raise _Shape(f"{len(spans)} spans for {count} items")
-    return tuple(None if pair is None else _span(pair, part) for pair in spans)
+    if not isinstance(array, tuple):
+        raise _Shape(f"{key} {array!r}")
+    if len(array) != count:
+        raise _Shape(f"{len(array)} {key} for {count} items")
+    return array
 
 
 def _list_answer(
     question: Question, answer: Mapping[str, JsonValue], part: int | None
 ) -> ExtractionAnswer:
-    """A list read as item records, each holding its value and its span; a value that is
-    not a list is kept as a single value, which validation faults."""
+    """A list read as item records, one per element of the wire's ``value`` in its order,
+    item k holding the k-th of ``spans``, ``confidences`` and ``p_nulls``; a span is
+    ``None`` without a text part. The list keeps its own ``confidence`` and ``p_null``. A
+    value that is not a list is kept as a single value, which validation faults."""
     value = answer.get("value")
     confidence = _optional_number(answer.get("confidence"))
     p_null = _optional_number(answer.get("p_null"))
+    extras = _extras(answer)
     if value is not None and not isinstance(value, tuple):
         scalar = _scalar(value, cast(str, question.value_type))
-        return ExtractionAnswer(value=scalar, confidence=confidence, p_null=p_null)
-    items = (
-        None
-        if value is None
-        else tuple(
-            ExtractionItem(value=_scalar(item, cast(str, question.value_type)), span=span)
-            for item, span in zip(value, _list_spans(answer, part, len(value)), strict=True)
+        return ExtractionAnswer(value=scalar, confidence=confidence, p_null=p_null, extras=extras)
+    if value is None:
+        return ExtractionAnswer(items=None, confidence=confidence, p_null=p_null, extras=extras)
+    count = len(value)
+    spans = _list_array(answer, "spans", count)
+    confidences = _list_array(answer, "confidences", count)
+    p_nulls = _list_array(answer, "p_nulls", count)
+    items = tuple(
+        ExtractionItem(
+            value=_scalar(item, cast(str, question.value_type)),
+            span=None if part is None or pair is None else _span(pair, part),
+            confidence=_optional_number(item_confidence),
+            p_null=_optional_number(item_p_null),
+        )
+        for item, pair, item_confidence, item_p_null in zip(
+            value, spans, confidences, p_nulls, strict=True
         )
     )
-    return ExtractionAnswer(items=items, confidence=confidence, p_null=p_null)
+    return ExtractionAnswer(items=items, confidence=confidence, p_null=p_null, extras=extras)
+
+
+_EXTRAS: Final = (
+    "log_probability",
+    "confidence_method",
+    "p_null_method",
+    "span_method",
+    "grounding_method",
+)
+"""The keys of a Clairic answer carried in its ``extras``, each as the wire sent it: the
+log probability of the value returned, and the names of the methods behind its
+``confidence``, its ``p_null``, its span and its grounding."""
+
+
+def _extras(answer: Mapping[str, JsonValue]) -> dict[str, JsonValue]:
+    """The documented keys the wire sent on this answer, in the order sent, each value as
+    sent; a value JSON cannot carry, a number that overflowed to an infinity, is not the
+    wire's shape."""
+    extras = {key: held for key, held in answer.items() if key in _EXTRAS}
+    for key, held in extras.items():
+        if not _finite(held):
+            raise _Shape(f"{key} {held!r}")
+    return extras
+
+
+def _finite(value: JsonValue) -> bool:
+    """Whether every number in ``value`` is finite."""
+    if isinstance(value, float):
+        return math.isfinite(value)
+    if isinstance(value, tuple):
+        return all(_finite(item) for item in value)
+    if isinstance(value, Mapping):
+        return all(_finite(item) for item in cast(Mapping[str, JsonValue], value).values())
+    return True
 
 
 _REPORTED_FLAGS: Final = ("valid", "complete")
@@ -1120,7 +1167,9 @@ def _clairic_answer(
     incomplete is judged first, before its type and shape: it is that question's fault
     under ``reported_invalid``, holding the answer as mapped, or ``None`` when it does not
     map. A wrong type or an answer that does not map records ``reported_invalid`` alone; a
-    candidate shape records ``reported_invalid`` then ``candidate_shape``."""
+    candidate shape records ``reported_invalid`` then ``candidate_shape``. The ``confidence``
+    of 0 Clairic writes for an answer it marks ``valid: false`` measures nothing, so the
+    mapped answer holds none."""
     reported = _reported_invalid(answer)
     if reported is None:
         return _clairic_read(question, answer, part)
@@ -1131,6 +1180,8 @@ def _clairic_answer(
     failure = RuleFailure(rule=Rule.reported_invalid, observed=reported, bound=None)
     if isinstance(mapped, Fault):
         return Fault(key=question.key, failures=(failure, *mapped.failures), mapped=None)
+    if mapped is not None and answer.get("valid") is False and mapped.confidence == 0:
+        mapped = dataclasses.replace(mapped, confidence=None)
     return Fault(key=question.key, failures=(failure,), mapped=mapped)
 
 
@@ -1155,6 +1206,7 @@ def _clairic_read(
         confidence=_optional_number(answer.get("confidence")),
         p_null=_optional_number(answer.get("p_null")),
         span=_single_span(answer, part),
+        extras=_extras(answer),
     )
 
 
