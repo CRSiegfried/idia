@@ -1,0 +1,262 @@
+{
+ "model": "clef-flash",
+ "about": "Each body's parameters, rebuilt by tests/_cloudflare_calibration.py, the SHA-256 of the body sent, the usage the wire reported, the neurons it charged and, for Clairic, its truncated flag; or the wire's refusal, its status and errors. A body-cap probe, sent outside the leaf, keeps its size in bytes, status and errors alone.",
+ "measurements": [
+  {
+   "family": "body-cap",
+   "parameters": {
+    "bytes": 13631488
+   },
+   "status": 200,
+   "errors": [],
+   "usage": {
+    "input_tokens": 140,
+    "output_tokens": 0
+   }
+  },
+  {
+   "family": "body-cap",
+   "parameters": {
+    "bytes": 13631489
+   },
+   "status": 200,
+   "errors": [],
+   "usage": {
+    "input_tokens": 140,
+    "output_tokens": 0
+   }
+  },
+  {
+   "family": "clef-flash",
+   "parameters": {},
+   "sha256": "834a4f8f95a795e8754db8650bc1a030cd9bd212a3867c9eaedf2165323552d1",
+   "neurons": 0.48,
+   "seconds": 0.8,
+   "usage": {
+    "input_tokens": 140,
+    "output_tokens": 0
+   },
+   "model_reported": "clef-flash"
+  },
+  {
+   "family": "clef-flash",
+   "parameters": {
+    "state": {
+     "kind": "digits",
+     "chars": 4000
+    }
+   },
+   "sha256": "1c5c58461b20f0eaa251f728bc539fa43b4f9b728eb38b8216aab287b9c0e5e7",
+   "neurons": 14.3,
+   "seconds": 0.6,
+   "usage": {
+    "input_tokens": 4139,
+    "output_tokens": 0
+   },
+   "model_reported": "clef-flash"
+  },
+  {
+   "family": "clef-flash",
+   "parameters": {
+    "state": {
+     "kind": "prose",
+     "chars": 6000
+    }
+   },
+   "sha256": "a9b7464f6bac449b671f7f3949a8df38863af063f1ad067566b111a8059b3e09",
+   "neurons": 5.22,
+   "seconds": 0.4,
+   "usage": {
+    "input_tokens": 1511,
+    "output_tokens": 0
+   },
+   "model_reported": "clef-flash"
+  },
+  {
+   "family": "clef-flash",
+   "parameters": {
+    "state": {
+     "kind": "cjk",
+     "chars": 1500
+    }
+   },
+   "sha256": "0d4ad426c1edc44933a077b628d2bcfc2d40f668af850936a77b69595c7c6710",
+   "neurons": 5.91,
+   "seconds": 0.5,
+   "usage": {
+    "input_tokens": 1712,
+    "output_tokens": 0
+   },
+   "model_reported": "clef-flash"
+  },
+  {
+   "family": "clef-flash",
+   "parameters": {
+    "state": {
+     "kind": "code",
+     "chars": 5000
+    }
+   },
+   "sha256": "d940c456c4760f450ae10a0389d70d460963641fd518ed500cbbf19419de97ff",
+   "neurons": 5.49,
+   "seconds": 0.8,
+   "usage": {
+    "input_tokens": 1589,
+    "output_tokens": 0
+   },
+   "model_reported": "clef-flash"
+  },
+  {
+   "family": "clef-flash",
+   "parameters": {
+    "state": {
+     "kind": "records",
+     "chars": 5000
+    }
+   },
+   "sha256": "688ae5f2c33ff0ee6c6d599d9448428f69615509740f3496e5622487eeaa82c1",
+   "neurons": 6.4,
+   "seconds": 0.7,
+   "usage": {
+    "input_tokens": 1852,
+    "output_tokens": 0
+   },
+   "model_reported": "clef-flash"
+  },
+  {
+   "family": "clef-flash",
+   "parameters": {
+    "state": {
+     "kind": "digits",
+     "chars": 20865
+    }
+   },
+   "sha256": "c4a31f506fe6ab0b7a20a86ac27d98be55feb906a11f883a589825819847d160",
+   "neurons": 72.56,
+   "seconds": 1.7,
+   "usage": {
+    "input_tokens": 21004,
+    "output_tokens": 0
+   },
+   "model_reported": "clef-flash"
+  },
+  {
+   "family": "clef-flash",
+   "parameters": {
+    "state": {
+     "kind": "prose",
+     "chars": 91291
+    }
+   },
+   "sha256": "f23f2456fa1af664edc55818e94bc1d4be7280b5abea033d1cb86e6070254002",
+   "neurons": 75.3,
+   "seconds": 1.5,
+   "usage": {
+    "input_tokens": 21798,
+    "output_tokens": 0
+   },
+   "model_reported": "clef-flash"
+  },
+  {
+   "family": "clef-flash",
+   "parameters": {
+    "state": {
+     "kind": "prose",
+     "chars": 113172
+    }
+   },
+   "sha256": "1430c042a824be53e45d4c2087543d704e7a77c0fbc86e29a9829c2b52354478",
+   "neurons": 93.51,
+   "seconds": 1.3,
+   "usage": {
+    "input_tokens": 27068,
+    "output_tokens": 0
+   },
+   "model_reported": "clef-flash"
+  },
+  {
+   "family": "clef-flash",
+   "parameters": {
+    "state": {
+     "kind": "prose",
+     "chars": 2000
+    },
+    "questions": {
+     "kind": "choice",
+     "labels": 8,
+     "instruction": 200,
+     "count": 64
+    }
+   },
+   "sha256": "52015073c76a0735dd8b71c4d564843e0c43083832145cd1395f73ed64bb1b96",
+   "neurons": 43.05,
+   "seconds": 0.9,
+   "usage": {
+    "input_tokens": 12462,
+    "output_tokens": 0
+   },
+   "model_reported": "clef-flash"
+  },
+  {
+   "family": "clef-flash",
+   "parameters": {
+    "state": {
+     "kind": "x",
+     "images": [
+      {
+       "format": "png",
+       "width": 1024,
+       "height": 1024
+      }
+     ]
+    }
+   },
+   "sha256": "e047d864a2aa1a8e741f0777de9c3e79c8d5c663c627c2bd037c030ec944d311",
+   "neurons": 4.03,
+   "seconds": 0.6,
+   "usage": {
+    "input_tokens": 1167,
+    "output_tokens": 0
+   },
+   "model_reported": "clef-flash"
+  },
+  {
+   "family": "clef-flash",
+   "parameters": {
+    "state": {
+     "kind": "x",
+     "images": [
+      {
+       "format": "png",
+       "width": 1024,
+       "height": 1024
+      },
+      {
+       "format": "png",
+       "width": 320,
+       "height": 320
+      },
+      {
+       "format": "jpeg",
+       "width": 640,
+       "height": 480
+      },
+      {
+       "format": "png",
+       "width": 2048,
+       "height": 2048
+      }
+     ]
+    }
+   },
+   "sha256": "2f4fb9e8a628e6f47a0395af6eabfb0b61920ee8b262cbd2b08d41cd747ba8c4",
+   "neurons": 8.98,
+   "seconds": 0.6,
+   "usage": {
+    "input_tokens": 2600,
+    "output_tokens": 0
+   },
+   "model_reported": "clef-flash"
+  }
+ ]
+}

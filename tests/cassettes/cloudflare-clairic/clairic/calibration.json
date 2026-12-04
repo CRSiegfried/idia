@@ -1,0 +1,750 @@
+{
+ "model": "clairic",
+ "about": "Each body's parameters, rebuilt by tests/_cloudflare_calibration.py, the SHA-256 of the body sent, the usage the wire reported, the neurons it charged and, for Clairic, its truncated flag; or the wire's refusal, its status and errors. A body-cap probe, sent outside the leaf, keeps its size in bytes, status and errors alone.",
+ "measurements": [
+  {
+   "family": "body-cap",
+   "parameters": {
+    "bytes": 16777216
+   },
+   "status": 200,
+   "errors": [],
+   "usage": {
+    "state_tokens": 1,
+    "image_tokens": 0,
+    "schema_tokens": 108,
+    "input_tokens": 109,
+    "output_tokens": 4,
+    "passes": 4
+   }
+  },
+  {
+   "family": "body-cap",
+   "parameters": {
+    "bytes": 16777217
+   },
+   "status": 200,
+   "errors": [],
+   "usage": {
+    "state_tokens": 1,
+    "image_tokens": 0,
+    "schema_tokens": 108,
+    "input_tokens": 109,
+    "output_tokens": 4,
+    "passes": 4
+   }
+  },
+  {
+   "family": "clairic",
+   "parameters": {
+    "questions": {
+     "kind": "extraction"
+    }
+   },
+   "sha256": "60815716f4a5e607178ea273aead703315a522c335efa921edd859b8bb3a4219",
+   "neurons": 0.99,
+   "seconds": 0.4,
+   "usage": {
+    "state_tokens": 1,
+    "image_tokens": 0,
+    "schema_tokens": 108,
+    "input_tokens": 109,
+    "output_tokens": 4,
+    "passes": 4
+   },
+   "model_reported": "clairic-27b",
+   "truncated": false
+  },
+  {
+   "family": "clairic",
+   "parameters": {
+    "state": {
+     "kind": "prose",
+     "chars": 6000
+    },
+    "questions": {
+     "kind": "extraction"
+    }
+   },
+   "sha256": "46c9934cbc97d4ecbd2a648d0031a71ee43db102485dc64d906a7682993c9b79",
+   "neurons": 13.45,
+   "seconds": 0.4,
+   "usage": {
+    "state_tokens": 1372,
+    "image_tokens": 0,
+    "schema_tokens": 108,
+    "input_tokens": 1480,
+    "output_tokens": 5,
+    "passes": 5
+   },
+   "model_reported": "clairic-27b",
+   "truncated": false
+  },
+  {
+   "family": "clairic",
+   "parameters": {
+    "state": {
+     "kind": "digits",
+     "chars": 4000
+    },
+    "questions": {
+     "kind": "extraction"
+    }
+   },
+   "sha256": "c13f1a4fedb435088787ca0ec6fc9b4b73f77be337d65313a27ea8ac3346bf68",
+   "neurons": 74.9,
+   "seconds": 2.6,
+   "usage": {
+    "state_tokens": 4000,
+    "image_tokens": 0,
+    "schema_tokens": 239,
+    "input_tokens": 8239,
+    "output_tokens": 8,
+    "passes": 8
+   },
+   "model_reported": "clairic-27b",
+   "truncated": false
+  },
+  {
+   "family": "clairic",
+   "parameters": {
+    "state": {
+     "kind": "cjk",
+     "chars": 1500
+    },
+    "questions": {
+     "kind": "extraction"
+    }
+   },
+   "sha256": "7ec65f247c3f1bd8b4a9256c3ff52fcec6503f22d3fd4c57253cc591580e2f03",
+   "neurons": 15.28,
+   "seconds": 0.6,
+   "usage": {
+    "state_tokens": 1573,
+    "image_tokens": 0,
+    "schema_tokens": 108,
+    "input_tokens": 1681,
+    "output_tokens": 4,
+    "passes": 4
+   },
+   "model_reported": "clairic-27b",
+   "truncated": false
+  },
+  {
+   "family": "clairic",
+   "parameters": {
+    "questions": {
+     "kind": "extraction",
+     "instruction": 200,
+     "text": "prose"
+    }
+   },
+   "sha256": "a97f19a9f20315704e45482aedeab25afa8be1c78d195eb721a64986a4dff3a6",
+   "neurons": 3.01,
+   "seconds": 0.4,
+   "usage": {
+    "state_tokens": 1,
+    "image_tokens": 0,
+    "schema_tokens": 329,
+    "input_tokens": 331,
+    "output_tokens": 4,
+    "passes": 4
+   },
+   "model_reported": "clairic-27b",
+   "truncated": false
+  },
+  {
+   "family": "clairic",
+   "parameters": {
+    "questions": {
+     "kind": "extraction",
+     "instruction": 2000,
+     "text": "prose"
+    }
+   },
+   "sha256": "d97f324735b2bf5101cb433abd7f89bb6d26e255eac273566d8f2e124c3134ca",
+   "neurons": 5.0,
+   "seconds": 0.5,
+   "usage": {
+    "state_tokens": 1,
+    "image_tokens": 0,
+    "schema_tokens": 549,
+    "input_tokens": 550,
+    "output_tokens": 4,
+    "passes": 4
+   },
+   "model_reported": "clairic-27b",
+   "truncated": false
+  },
+  {
+   "family": "clairic",
+   "parameters": {
+    "questions": {
+     "kind": "extraction",
+     "instruction": 12000,
+     "text": "prose"
+    }
+   },
+   "sha256": "e3d808070edf8c9f1d33f18516854df87041c5ca69107ccbb60f949896109a35",
+   "neurons": 26.52,
+   "seconds": 0.5,
+   "usage": {
+    "state_tokens": 1,
+    "image_tokens": 0,
+    "schema_tokens": 2916,
+    "input_tokens": 2917,
+    "output_tokens": 4,
+    "passes": 4
+   },
+   "model_reported": "clairic-27b",
+   "truncated": false
+  },
+  {
+   "family": "clairic",
+   "parameters": {
+    "questions": {
+     "kind": "extraction",
+     "instruction": 2000,
+     "text": "digits"
+    }
+   },
+   "sha256": "2ac21442e86403237acbc8c0890db7c52afabfc72fc0fe76121e5ce3c12dd61f",
+   "neurons": 38.55,
+   "seconds": 0.6,
+   "usage": {
+    "state_tokens": 1,
+    "image_tokens": 0,
+    "schema_tokens": 4239,
+    "input_tokens": 4241,
+    "output_tokens": 6,
+    "passes": 6
+   },
+   "model_reported": "clairic-27b",
+   "truncated": false
+  },
+  {
+   "family": "clairic",
+   "parameters": {
+    "questions": {
+     "kind": "extraction",
+     "instruction": 12000,
+     "text": "digits"
+    }
+   },
+   "sha256": "dace2025fa003e774ff45bd135457b621581924b94aa89f969baa1d882479765",
+   "neurons": 110.08,
+   "seconds": 1.3,
+   "usage": {
+    "state_tokens": 1,
+    "image_tokens": 0,
+    "schema_tokens": 12108,
+    "input_tokens": 12109,
+    "output_tokens": 4,
+    "passes": 4
+   },
+   "model_reported": "clairic-27b",
+   "truncated": false
+  },
+  {
+   "family": "clairic",
+   "parameters": {
+    "state": {
+     "kind": "prose",
+     "chars": 1000
+    },
+    "questions": {
+     "kind": "extraction",
+     "value_type": "date"
+    }
+   },
+   "sha256": "3e2e3cf62a235bca9ec5059130749aa6f387b55e1b36b2e8d42910a1a9598f14",
+   "neurons": 3.48,
+   "seconds": 0.3,
+   "usage": {
+    "state_tokens": 214,
+    "image_tokens": 0,
+    "schema_tokens": 169,
+    "input_tokens": 383,
+    "output_tokens": 0,
+    "passes": 1
+   },
+   "model_reported": "clairic-27b",
+   "truncated": false
+  },
+  {
+   "family": "clairic",
+   "parameters": {
+    "state": {
+     "kind": "prose",
+     "chars": 1000
+    },
+    "questions": {
+     "kind": "extraction",
+     "value_type": "duration"
+    }
+   },
+   "sha256": "150bf5629b2d8bcecf3473dbb563fc1b3a248a7229243fd8cc2c913787580641",
+   "neurons": 3.85,
+   "seconds": 0.5,
+   "usage": {
+    "state_tokens": 214,
+    "image_tokens": 0,
+    "schema_tokens": 210,
+    "input_tokens": 424,
+    "output_tokens": 0,
+    "passes": 1
+   },
+   "model_reported": "clairic-27b",
+   "truncated": false
+  },
+  {
+   "family": "clairic",
+   "parameters": {
+    "state": {
+     "kind": "prose",
+     "chars": 1000
+    },
+    "questions": {
+     "kind": "extraction",
+     "key": 64
+    }
+   },
+   "sha256": "2a5d839630dcbe7f46acb989b81a7f411302f5064223179691c4507a4c8c25a0",
+   "neurons": 3.01,
+   "seconds": 0.5,
+   "usage": {
+    "state_tokens": 214,
+    "image_tokens": 0,
+    "schema_tokens": 117,
+    "input_tokens": 331,
+    "output_tokens": 5,
+    "passes": 5
+   },
+   "model_reported": "clairic-27b",
+   "truncated": false
+  },
+  {
+   "family": "clairic",
+   "parameters": {
+    "state": {
+     "kind": "x",
+     "images": [
+      {
+       "format": "png",
+       "width": 64,
+       "height": 64
+      }
+     ]
+    },
+    "questions": {
+     "kind": "extraction"
+    }
+   },
+   "sha256": "b104bfff82910b32a47f8eb5750031baa56300ee9eb3c43ee13a108c4542605d",
+   "neurons": 1.59,
+   "seconds": 0.4,
+   "usage": {
+    "state_tokens": 1,
+    "image_tokens": 64,
+    "schema_tokens": 110,
+    "input_tokens": 175,
+    "output_tokens": 3,
+    "passes": 3
+   },
+   "model_reported": "clairic-27b",
+   "truncated": false
+  },
+  {
+   "family": "clairic",
+   "parameters": {
+    "state": {
+     "kind": "x",
+     "images": [
+      {
+       "format": "png",
+       "width": 100,
+       "height": 50
+      }
+     ]
+    },
+    "questions": {
+     "kind": "extraction"
+    }
+   },
+   "sha256": "2f87f678d2afa4c7e5136afef93ad2624ff12b707171eb462c548d855d656558",
+   "neurons": 1.66,
+   "seconds": 20.0,
+   "usage": {
+    "state_tokens": 1,
+    "image_tokens": 72,
+    "schema_tokens": 110,
+    "input_tokens": 183,
+    "output_tokens": 3,
+    "passes": 3
+   },
+   "model_reported": "clairic-27b",
+   "truncated": false
+  },
+  {
+   "family": "clairic",
+   "parameters": {
+    "state": {
+     "kind": "x",
+     "images": [
+      {
+       "format": "png",
+       "width": 320,
+       "height": 320
+      }
+     ]
+    },
+    "questions": {
+     "kind": "extraction"
+    }
+   },
+   "sha256": "f29f5b05098970e614eae727ed7981850f08ec18bd49bc40df3d85da1488ba55",
+   "neurons": 1.92,
+   "seconds": 0.6,
+   "usage": {
+    "state_tokens": 1,
+    "image_tokens": 100,
+    "schema_tokens": 110,
+    "input_tokens": 211,
+    "output_tokens": 3,
+    "passes": 3
+   },
+   "model_reported": "clairic-27b",
+   "truncated": false
+  },
+  {
+   "family": "clairic",
+   "parameters": {
+    "state": {
+     "kind": "x",
+     "images": [
+      {
+       "format": "png",
+       "width": 1024,
+       "height": 768
+      }
+     ]
+    },
+    "questions": {
+     "kind": "extraction"
+    }
+   },
+   "sha256": "bee4f22868d63d3541159c77013cbeb442af317f1f16bd390aa1b77d600c66e4",
+   "neurons": 7.99,
+   "seconds": 1.0,
+   "usage": {
+    "state_tokens": 1,
+    "image_tokens": 768,
+    "schema_tokens": 110,
+    "input_tokens": 879,
+    "output_tokens": 3,
+    "passes": 3
+   },
+   "model_reported": "clairic-27b",
+   "truncated": false
+  },
+  {
+   "family": "clairic",
+   "parameters": {
+    "state": {
+     "kind": "x",
+     "images": [
+      {
+       "format": "png",
+       "width": 2048,
+       "height": 2048
+      }
+     ]
+    },
+    "questions": {
+     "kind": "extraction"
+    }
+   },
+   "sha256": "f774ab27c08cf58e8a7127c04185fcd98d5afaa71652661c4f46f201c57f7c8c",
+   "neurons": 14.84,
+   "seconds": 0.6,
+   "usage": {
+    "state_tokens": 1,
+    "image_tokens": 1521,
+    "schema_tokens": 110,
+    "input_tokens": 1632,
+    "output_tokens": 3,
+    "passes": 3
+   },
+   "model_reported": "clairic-27b",
+   "truncated": false
+  },
+  {
+   "family": "clairic",
+   "parameters": {
+    "state": {
+     "kind": "x",
+     "images": [
+      {
+       "format": "jpeg",
+       "width": 640,
+       "height": 480
+      }
+     ]
+    },
+    "questions": {
+     "kind": "extraction"
+    }
+   },
+   "sha256": "3458386616b89dcb061d82c54cec404293776b23e18a6b6fe4358769ed3425dd",
+   "neurons": 3.74,
+   "seconds": 8.0,
+   "usage": {
+    "state_tokens": 1,
+    "image_tokens": 300,
+    "schema_tokens": 110,
+    "input_tokens": 411,
+    "output_tokens": 3,
+    "passes": 3
+   },
+   "model_reported": "clairic-27b",
+   "truncated": false
+  },
+  {
+   "family": "clairic",
+   "parameters": {
+    "state": {
+     "kind": "x",
+     "images": [
+      {
+       "format": "png",
+       "width": 1024,
+       "height": 1024
+      },
+      {
+       "format": "png",
+       "width": 320,
+       "height": 320
+      },
+      {
+       "format": "jpeg",
+       "width": 640,
+       "height": 480
+      },
+      {
+       "format": "png",
+       "width": 64,
+       "height": 64
+      }
+     ]
+    },
+    "questions": {
+     "kind": "extraction"
+    }
+   },
+   "sha256": "32947e148fd00c303026e78816937af01a71efa1df46e407a1fb36cf8464a1b6",
+   "neurons": 14.91,
+   "seconds": 8.4,
+   "usage": {
+    "state_tokens": 1,
+    "image_tokens": 1488,
+    "schema_tokens": 151,
+    "input_tokens": 1640,
+    "output_tokens": 3,
+    "passes": 3
+   },
+   "model_reported": "clairic-27b",
+   "truncated": false
+  },
+  {
+   "family": "clairic",
+   "parameters": {
+    "state": {
+     "kind": "prose",
+     "chars": 268669
+    },
+    "questions": {
+     "kind": "extraction"
+    }
+   },
+   "sha256": "ae97fc8ed0420a0d8b5bfe70a7ec56af7cf77244077bb28e097c12bb58968436",
+   "neurons": 590.05,
+   "seconds": 12.3,
+   "usage": {
+    "state_tokens": 64798,
+    "image_tokens": 0,
+    "schema_tokens": 108,
+    "input_tokens": 64906,
+    "output_tokens": 6,
+    "passes": 6
+   },
+   "model_reported": "clairic-27b",
+   "truncated": false
+  },
+  {
+   "family": "clairic",
+   "parameters": {
+    "state": {
+     "kind": "digits",
+     "chars": 59458
+    },
+    "questions": {
+     "kind": "extraction"
+    }
+   },
+   "sha256": "f13aec113fc7cba23a88be93e7df8b3d2c21f235f74184a50e2dbc4d19daa043",
+   "neurons": 541.51,
+   "seconds": 11.7,
+   "usage": {
+    "state_tokens": 59458,
+    "image_tokens": 0,
+    "schema_tokens": 108,
+    "input_tokens": 59566,
+    "output_tokens": 7,
+    "passes": 7
+   },
+   "model_reported": "clairic-27b",
+   "truncated": false
+  },
+  {
+   "family": "clairic",
+   "parameters": {
+    "state": {
+     "kind": "cjk",
+     "chars": 58579
+    },
+    "questions": {
+     "kind": "extraction"
+    }
+   },
+   "sha256": "b4f1a7bfc0c86682c66eb7fe2c902a491ba0c239fd97a1879690dbf4ace45c77",
+   "neurons": 555.85,
+   "seconds": 7.6,
+   "usage": {
+    "state_tokens": 61036,
+    "image_tokens": 0,
+    "schema_tokens": 108,
+    "input_tokens": 61144,
+    "output_tokens": 4,
+    "passes": 4
+   },
+   "model_reported": "clairic-27b",
+   "truncated": false
+  },
+  {
+   "family": "clairic",
+   "parameters": {
+    "questions": {
+     "kind": "extraction",
+     "instruction": 2000,
+     "text": "digits",
+     "repeat": 2
+    }
+   },
+   "sha256": "2ac21442e86403237acbc8c0890db7c52afabfc72fc0fe76121e5ce3c12dd61f",
+   "neurons": 38.55,
+   "seconds": 0.7,
+   "usage": {
+    "state_tokens": 1,
+    "image_tokens": 0,
+    "schema_tokens": 4239,
+    "input_tokens": 4241,
+    "output_tokens": 6,
+    "passes": 6
+   },
+   "model_reported": "clairic-27b",
+   "truncated": false
+  },
+  {
+   "family": "clairic",
+   "parameters": {
+    "questions": {
+     "kind": "extraction",
+     "instruction": 500,
+     "text": "digits"
+    }
+   },
+   "sha256": "97e29afd855544f54e812141a862b90edc8936b84a717aabdcdcda84d50b7cfe",
+   "neurons": 5.54,
+   "seconds": 0.3,
+   "usage": {
+    "state_tokens": 1,
+    "image_tokens": 0,
+    "schema_tokens": 608,
+    "input_tokens": 609,
+    "output_tokens": 4,
+    "passes": 4
+   },
+   "model_reported": "clairic-27b",
+   "truncated": false
+  },
+  {
+   "family": "clairic",
+   "parameters": {
+    "questions": {
+     "kind": "extraction",
+     "instruction": 1000,
+     "text": "digits"
+    }
+   },
+   "sha256": "64dd6c2a109a7a39d6c2e2ee8ded26712fe10a9beced565323f0633738672873",
+   "neurons": 20.37,
+   "seconds": 0.5,
+   "usage": {
+    "state_tokens": 1,
+    "image_tokens": 0,
+    "schema_tokens": 2239,
+    "input_tokens": 2241,
+    "output_tokens": 6,
+    "passes": 6
+   },
+   "model_reported": "clairic-27b",
+   "truncated": false
+  },
+  {
+   "family": "clairic",
+   "parameters": {
+    "questions": {
+     "kind": "extraction",
+     "instruction": 4000,
+     "text": "digits"
+    }
+   },
+   "sha256": "0ca813ac7cfa7d4fcb4262ce1e1d8ad5ccace528c91e073d6cffc77a41ac9c73",
+   "neurons": 37.35,
+   "seconds": 0.6,
+   "usage": {
+    "state_tokens": 1,
+    "image_tokens": 0,
+    "schema_tokens": 4107,
+    "input_tokens": 4108,
+    "output_tokens": 4,
+    "passes": 4
+   },
+   "model_reported": "clairic-27b",
+   "truncated": false
+  },
+  {
+   "family": "clairic",
+   "parameters": {
+    "questions": {
+     "kind": "extraction",
+     "instruction": 500,
+     "text": "prose"
+    }
+   },
+   "sha256": "980b2533b76f0a216c78f4feba7595db7abcf5ae37a15068730643dee266c050",
+   "neurons": 4.1,
+   "seconds": 0.5,
+   "usage": {
+    "state_tokens": 1,
+    "image_tokens": 0,
+    "schema_tokens": 449,
+    "input_tokens": 451,
+    "output_tokens": 4,
+    "passes": 4
+   },
+   "model_reported": "clairic-27b",
+   "truncated": false
+  }
+ ]
+}

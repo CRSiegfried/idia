@@ -1,0 +1,795 @@
+{
+ "model": "clef",
+ "about": "Each body's parameters, rebuilt by tests/_cloudflare_calibration.py, the SHA-256 of the body sent, the usage the wire reported, the neurons it charged and, for Clairic, its truncated flag; or the wire's refusal, its status and errors. A body-cap probe, sent outside the leaf, keeps its size in bytes, status and errors alone.",
+ "measurements": [
+  {
+   "family": "clef-state",
+   "parameters": {},
+   "sha256": "d333e7b888319fa991fdfaf7ce3d56ff252a29bf10e0c7d62509078bfa486cd3",
+   "neurons": 3.05,
+   "seconds": 0.3,
+   "usage": {
+    "input_tokens": 140,
+    "output_tokens": 0
+   },
+   "model_reported": "clef"
+  },
+  {
+   "family": "clef-state",
+   "parameters": {
+    "state": {
+     "kind": "digits",
+     "chars": 4000
+    }
+   },
+   "sha256": "981adaf7820aa254333a857639590c6594c9c5ea4acb857fa2cc9f3a983c15a0",
+   "neurons": 90.31,
+   "seconds": 0.6,
+   "usage": {
+    "input_tokens": 4139,
+    "output_tokens": 0
+   },
+   "model_reported": "clef"
+  },
+  {
+   "family": "clef-state",
+   "parameters": {
+    "state": {
+     "kind": "prose",
+     "chars": 6000
+    }
+   },
+   "sha256": "9270436f4674c9fe03bed28b9d014dad573e413c89277f05331908fef0ade456",
+   "neurons": 32.97,
+   "seconds": 0.3,
+   "usage": {
+    "input_tokens": 1511,
+    "output_tokens": 0
+   },
+   "model_reported": "clef"
+  },
+  {
+   "family": "clef-state",
+   "parameters": {
+    "state": {
+     "kind": "cjk",
+     "chars": 1500
+    }
+   },
+   "sha256": "7ec82880439e59fade4410674d96f38a469e4f9baba8a05e01f6b881c135864f",
+   "neurons": 37.35,
+   "seconds": 0.3,
+   "usage": {
+    "input_tokens": 1712,
+    "output_tokens": 0
+   },
+   "model_reported": "clef"
+  },
+  {
+   "family": "clef-state",
+   "parameters": {
+    "state": {
+     "kind": "code",
+     "chars": 5000
+    }
+   },
+   "sha256": "31505b38c84114161ba72b3c49e7c6975e61e657f9bd7365b08ce7e7b12aacd2",
+   "neurons": 34.67,
+   "seconds": 0.3,
+   "usage": {
+    "input_tokens": 1589,
+    "output_tokens": 0
+   },
+   "model_reported": "clef"
+  },
+  {
+   "family": "clef-state",
+   "parameters": {
+    "state": {
+     "kind": "records",
+     "chars": 5000
+    }
+   },
+   "sha256": "029869d3dbae342d9d8f2527c50962c181bffb54a9783f3ff4092fcb6895159f",
+   "neurons": 40.41,
+   "seconds": 0.4,
+   "usage": {
+    "input_tokens": 1852,
+    "output_tokens": 0
+   },
+   "model_reported": "clef"
+  },
+  {
+   "family": "clef-state",
+   "parameters": {
+    "state": {
+     "kind": "digits",
+     "chars": 14863
+    }
+   },
+   "sha256": "56f879d85d127a1ca34a85fcb8d4aca3fe5f39f148997ea7858d1bebb588ffdf",
+   "neurons": 327.32,
+   "seconds": 1.7,
+   "usage": {
+    "input_tokens": 15002,
+    "output_tokens": 0
+   },
+   "model_reported": "clef"
+  },
+  {
+   "family": "clef-state",
+   "parameters": {
+    "state": {
+     "kind": "digits",
+     "chars": 57874
+    }
+   },
+   "sha256": "72a81020c7c09b5ae1165bdf0aef4869baed60db0c7f268efb95d552ec571b31",
+   "neurons": 1265.74,
+   "seconds": 7.0,
+   "usage": {
+    "input_tokens": 58013,
+    "output_tokens": 0
+   },
+   "model_reported": "clef"
+  },
+  {
+   "family": "clef-state",
+   "parameters": {
+    "state": {
+     "kind": "prose",
+     "chars": 253216
+    }
+   },
+   "sha256": "79cef5ba1719d1e14f8d6b89ff468e8c60e89769470b4fd6728328064f420930",
+   "neurons": 1332.13,
+   "seconds": 7.4,
+   "usage": {
+    "input_tokens": 61056,
+    "output_tokens": 0
+   },
+   "model_reported": "clef"
+  },
+  {
+   "family": "clef-truncation",
+   "parameters": {
+    "state": {
+     "kind": "prose",
+     "chars": 292603
+    }
+   },
+   "sha256": "95cfc5b906fc00f93a25a976230efff91df323c6677b011c930bc64270ae8c75",
+   "neurons": null,
+   "seconds": 0.7,
+   "usage": null,
+   "refused": {
+    "status": 422,
+    "errors": [
+     {
+      "code": 3030,
+      "message": "AiError: AiError: Request requires 70775 tokens; the maximum is 65529 (36fb989a-996b-4b83-8fb4-71d99c3c29dc)"
+     }
+    ]
+   }
+  },
+  {
+   "family": "clef-truncation",
+   "parameters": {
+    "state": {
+     "kind": "prose",
+     "chars": 349496
+    }
+   },
+   "sha256": "23e6bba8ecb8e690bbe83ac531d9ad5a7fcccb1f6c801e6e1e7443c069c1cc38",
+   "neurons": null,
+   "seconds": 0.5,
+   "usage": null,
+   "refused": {
+    "status": 422,
+    "errors": [
+     {
+      "code": 3030,
+      "message": "AiError: AiError: Request requires 84692 tokens; the maximum is 65529 (d705f916-d2d3-4790-9fa4-d017cce25251)"
+     }
+    ]
+   }
+  },
+  {
+   "family": "body-cap",
+   "parameters": {
+    "bytes": 13631488
+   },
+   "status": 200,
+   "errors": [],
+   "usage": {
+    "input_tokens": 140,
+    "output_tokens": 0
+   }
+  },
+  {
+   "family": "body-cap",
+   "parameters": {
+    "bytes": 13631489
+   },
+   "status": 200,
+   "errors": [],
+   "usage": {
+    "input_tokens": 140,
+    "output_tokens": 0
+   }
+  },
+  {
+   "family": "clef-questions",
+   "parameters": {
+    "state": {
+     "kind": "prose",
+     "chars": 2000
+    },
+    "questions": {
+     "kind": "choice",
+     "labels": 2
+    }
+   },
+   "sha256": "53e66f863f27c1b75777cd29740131502a614a5e5cd9af7d55a8c99264cde981",
+   "neurons": 12.22,
+   "seconds": 0.3,
+   "usage": {
+    "input_tokens": 560,
+    "output_tokens": 0
+   },
+   "model_reported": "clef"
+  },
+  {
+   "family": "clef-questions",
+   "parameters": {
+    "state": {
+     "kind": "prose",
+     "chars": 2000
+    },
+    "questions": {
+     "kind": "choice",
+     "labels": 255
+    }
+   },
+   "sha256": "b8807d08e0ba7b95ec73768b9b18721050023858fe9c38edd6a740370a8e7446",
+   "neurons": 107.0,
+   "seconds": 0.6,
+   "usage": {
+    "input_tokens": 4904,
+    "output_tokens": 0
+   },
+   "model_reported": "clef"
+  },
+  {
+   "family": "clef-questions",
+   "parameters": {
+    "state": {
+     "kind": "prose",
+     "chars": 2000
+    },
+    "questions": {
+     "kind": "choice",
+     "labels": 32,
+     "described": 100
+    }
+   },
+   "sha256": "a120bc193512194265c2be2f854645f5962d0f7624067c0f12c743fe8d486624",
+   "neurons": 40.52,
+   "seconds": 0.8,
+   "usage": {
+    "input_tokens": 1857,
+    "output_tokens": 0
+   },
+   "model_reported": "clef"
+  },
+  {
+   "family": "clef-questions",
+   "parameters": {
+    "state": {
+     "kind": "prose",
+     "chars": 2000
+    },
+    "questions": {
+     "kind": "score",
+     "labels": 10,
+     "described": 100
+    }
+   },
+   "sha256": "8a6fd29f0bd4c442bf1dd6f3c6eaa3ac6dac2a723f14dd85dbdd99ef007b9767",
+   "neurons": 19.66,
+   "seconds": 0.4,
+   "usage": {
+    "input_tokens": 901,
+    "output_tokens": 0
+   },
+   "model_reported": "clef"
+  },
+  {
+   "family": "clef-questions",
+   "parameters": {
+    "state": {
+     "kind": "prose",
+     "chars": 2000
+    },
+    "questions": {
+     "kind": "noul",
+     "described": 200
+    }
+   },
+   "sha256": "13795bd4ea41a290c0b3e1992d2453038a0841fc272ee02082ac130d4e8c601d",
+   "neurons": 14.51,
+   "seconds": 0.5,
+   "usage": {
+    "input_tokens": 665,
+    "output_tokens": 0
+   },
+   "model_reported": "clef"
+  },
+  {
+   "family": "clef-questions",
+   "parameters": {
+    "state": {
+     "kind": "prose",
+     "chars": 2000
+    },
+    "questions": {
+     "kind": "noul",
+     "instruction": 200
+    }
+   },
+   "sha256": "44c4d741a5b022c69ea8c29727a0f8a002be3fbf5dd89259df5214cc387a3fec",
+   "neurons": 13.66,
+   "seconds": 0.2,
+   "usage": {
+    "input_tokens": 626,
+    "output_tokens": 0
+   },
+   "model_reported": "clef"
+  },
+  {
+   "family": "clef-questions",
+   "parameters": {
+    "state": {
+     "kind": "prose",
+     "chars": 2000
+    },
+    "questions": {
+     "kind": "noul",
+     "instruction": 200,
+     "count": 20
+    }
+   },
+   "sha256": "7cc175eec5d8889c5e38c5c2d1cd2ba8b6e23d88391d5fb732d94e3d83ac7a99",
+   "neurons": 64.89,
+   "seconds": 0.8,
+   "usage": {
+    "input_tokens": 2974,
+    "output_tokens": 0
+   },
+   "model_reported": "clef"
+  },
+  {
+   "family": "clef-questions",
+   "parameters": {
+    "state": {
+     "kind": "prose",
+     "chars": 2000
+    },
+    "questions": {
+     "kind": "choice",
+     "labels": 8,
+     "instruction": 200,
+     "count": 64
+    }
+   },
+   "sha256": "4a6ec1f1acde5b9a159dc693c3b7c55a01b8cede637b4f5f50db004901304add",
+   "neurons": 271.9,
+   "seconds": 1.3,
+   "usage": {
+    "input_tokens": 12462,
+    "output_tokens": 0
+   },
+   "model_reported": "clef"
+  },
+  {
+   "family": "clef-questions",
+   "parameters": {
+    "state": {
+     "kind": "prose",
+     "chars": 2000
+    },
+    "questions": {
+     "kind": "noul",
+     "instruction": 2000,
+     "structured": true
+    }
+   },
+   "sha256": "96082440e96d83cabd4b7d99a76fdc41a4fece7d7f3422dea2ce884582a0d444",
+   "neurons": 22.95,
+   "seconds": 0.3,
+   "usage": {
+    "input_tokens": 1052,
+    "output_tokens": 0
+   },
+   "model_reported": "clef"
+  },
+  {
+   "family": "clef-questions",
+   "parameters": {
+    "state": {
+     "kind": "prose",
+     "chars": 2000
+    },
+    "questions": {
+     "kind": "noul",
+     "instruction": 4000,
+     "text": "digits"
+    }
+   },
+   "sha256": "8a878c44aac868b77c03a806c5ffe71fcb3bc19ad69ebf8cca0842c1b94a8ef7",
+   "neurons": 99.93,
+   "seconds": 0.6,
+   "usage": {
+    "input_tokens": 4580,
+    "output_tokens": 0
+   },
+   "model_reported": "clef"
+  },
+  {
+   "family": "clef-images",
+   "parameters": {
+    "state": {
+     "kind": "x",
+     "images": [
+      {
+       "format": "png",
+       "width": 64,
+       "height": 64
+      }
+     ]
+    }
+   },
+   "sha256": "66e598f0386f6444b6202e7ba8be100cb89186963847082e9bf2faf6b949f5e8",
+   "neurons": 4.52,
+   "seconds": 0.4,
+   "usage": {
+    "input_tokens": 207,
+    "output_tokens": 0
+   },
+   "model_reported": "clef"
+  },
+  {
+   "family": "clef-images",
+   "parameters": {
+    "state": {
+     "kind": "x",
+     "images": [
+      {
+       "format": "png",
+       "width": 320,
+       "height": 320
+      }
+     ]
+    }
+   },
+   "sha256": "ec3b961a540887ca331c376396ceccc2d165b2c4fa43c1e9e1ac6ef3cfcf7fd1",
+   "neurons": 5.3,
+   "seconds": 0.4,
+   "usage": {
+    "input_tokens": 243,
+    "output_tokens": 0
+   },
+   "model_reported": "clef"
+  },
+  {
+   "family": "clef-images",
+   "parameters": {
+    "state": {
+     "kind": "x",
+     "images": [
+      {
+       "format": "png",
+       "width": 512,
+       "height": 512
+      }
+     ]
+    }
+   },
+   "sha256": "55ef99e07fa5d7312c85a824cbf62c6ed4b48688945ad8d2a2da0f878be907ee",
+   "neurons": 8.71,
+   "seconds": 0.3,
+   "usage": {
+    "input_tokens": 399,
+    "output_tokens": 0
+   },
+   "model_reported": "clef"
+  },
+  {
+   "family": "clef-images",
+   "parameters": {
+    "state": {
+     "kind": "x",
+     "images": [
+      {
+       "format": "png",
+       "width": 1280,
+       "height": 720
+      }
+     ]
+    }
+   },
+   "sha256": "b14da5948a3b0b7353b249a195b03bf0e60d3c9753d20fc9466f482559f904f3",
+   "neurons": 22.32,
+   "seconds": 0.3,
+   "usage": {
+    "input_tokens": 1023,
+    "output_tokens": 0
+   },
+   "model_reported": "clef"
+  },
+  {
+   "family": "clef-images",
+   "parameters": {
+    "state": {
+     "kind": "x",
+     "images": [
+      {
+       "format": "png",
+       "width": 1024,
+       "height": 1024
+      }
+     ]
+    }
+   },
+   "sha256": "42f6f8ea4350db0a63cabe05341cf04e97a496479cab5d2957e0eca5f8401a32",
+   "neurons": 25.46,
+   "seconds": 0.4,
+   "usage": {
+    "input_tokens": 1167,
+    "output_tokens": 0
+   },
+   "model_reported": "clef"
+  },
+  {
+   "family": "clef-images",
+   "parameters": {
+    "state": {
+     "kind": "x",
+     "images": [
+      {
+       "format": "png",
+       "width": 2048,
+       "height": 2048
+      }
+     ]
+    }
+   },
+   "sha256": "01f7b9360a440331cc637b89de90d10006b6806d5e572d077baced9dcc238a43",
+   "neurons": 25.46,
+   "seconds": 0.6,
+   "usage": {
+    "input_tokens": 1167,
+    "output_tokens": 0
+   },
+   "model_reported": "clef"
+  },
+  {
+   "family": "clef-images",
+   "parameters": {
+    "state": {
+     "kind": "x",
+     "images": [
+      {
+       "format": "jpeg",
+       "width": 640,
+       "height": 480
+      }
+     ]
+    }
+   },
+   "sha256": "fc769f170e380bd16944781dbca847a18a9d843ab78ac09e7b5e1c4bb4e4472a",
+   "neurons": 9.67,
+   "seconds": 0.3,
+   "usage": {
+    "input_tokens": 443,
+    "output_tokens": 0
+   },
+   "model_reported": "clef"
+  },
+  {
+   "family": "clef-images",
+   "parameters": {
+    "state": {
+     "kind": "x",
+     "images": [
+      {
+       "format": "jpeg",
+       "width": 1024,
+       "height": 1024
+      }
+     ]
+    }
+   },
+   "sha256": "f0ca041d38181e84eabb01bd5bed011c4be0805bd741b90eaf32eaab5e08d5df",
+   "neurons": 25.46,
+   "seconds": 0.3,
+   "usage": {
+    "input_tokens": 1167,
+    "output_tokens": 0
+   },
+   "model_reported": "clef"
+  },
+  {
+   "family": "clef-images",
+   "parameters": {
+    "state": {
+     "kind": "x",
+     "images": [
+      {
+       "format": "png",
+       "width": 1024,
+       "height": 1024
+      },
+      {
+       "format": "png",
+       "width": 320,
+       "height": 320
+      },
+      {
+       "format": "jpeg",
+       "width": 640,
+       "height": 480
+      },
+      {
+       "format": "png",
+       "width": 2048,
+       "height": 2048
+      }
+     ]
+    }
+   },
+   "sha256": "3ffdaa1af623033fa44bdba551b524f5dd2eabf0c0e22bcaa15a426d71152e14",
+   "neurons": 56.73,
+   "seconds": 0.9,
+   "usage": {
+    "input_tokens": 2600,
+    "output_tokens": 0
+   },
+   "model_reported": "clef"
+  },
+  {
+   "family": "clef-state",
+   "parameters": {
+    "state": {
+     "kind": "prose",
+     "chars": 65032
+    }
+   },
+   "sha256": "1fbfdb44242f6d99b0385fac0bff54a2e4549a31013a9ad4555357214fb93c53",
+   "neurons": 341.06,
+   "seconds": 1.8,
+   "usage": {
+    "input_tokens": 15632,
+    "output_tokens": 0
+   },
+   "model_reported": "clef"
+  },
+  {
+   "family": "clef-state",
+   "parameters": {
+    "state": {
+     "kind": "cjk",
+     "chars": 14179
+    }
+   },
+   "sha256": "98f7a0c645693e1c50ffe38dc177384b47bddb25ab2cc1d1c7b09e7b5cc4c472",
+   "neurons": 325.13,
+   "seconds": 1.7,
+   "usage": {
+    "input_tokens": 14902,
+    "output_tokens": 0
+   },
+   "model_reported": "clef"
+  },
+  {
+   "family": "clef-state",
+   "parameters": {
+    "state": {
+     "kind": "code",
+     "chars": 51276
+    }
+   },
+   "sha256": "5b6a9974a9c1e173d4b1135b619aacb2a007dfe70ca59388082ca2f6e49d687b",
+   "neurons": 327.64,
+   "seconds": 1.7,
+   "usage": {
+    "input_tokens": 15017,
+    "output_tokens": 0
+   },
+   "model_reported": "clef"
+  },
+  {
+   "family": "clef-state",
+   "parameters": {
+    "state": {
+     "kind": "records",
+     "chars": 43399
+    }
+   },
+   "sha256": "5277ba172739086f36572839fbb85a4fb499a0a12c699c7004eff260b40f686b",
+   "neurons": 325.64,
+   "seconds": 1.8,
+   "usage": {
+    "input_tokens": 14925,
+    "output_tokens": 0
+   },
+   "model_reported": "clef"
+  },
+  {
+   "family": "clef-state",
+   "parameters": {
+    "state": {
+     "kind": "cjk",
+     "chars": 66660
+    }
+   },
+   "sha256": "1c3d184a00dd337b3c093211336e3ca811ba8dba5d6f6fd3c74dd2382558be84",
+   "neurons": null,
+   "seconds": 1.2,
+   "usage": null,
+   "refused": {
+    "status": 422,
+    "errors": [
+     {
+      "code": 3030,
+      "message": "AiError: AiError: Request requires 69649 tokens; the maximum is 65529 (1ea80462-fbe7-470a-8506-a5d44a174541)"
+     }
+    ]
+   }
+  },
+  {
+   "family": "clef-state",
+   "parameters": {
+    "state": {
+     "kind": "code",
+     "chars": 241062
+    }
+   },
+   "sha256": "d2c9ead49488d942c5b5781fe9131cf742e66ceaa4b06fed3e4b5dce16c3ae09",
+   "neurons": null,
+   "seconds": 0.9,
+   "usage": null,
+   "refused": {
+    "status": 422,
+    "errors": [
+     {
+      "code": 3030,
+      "message": "AiError: AiError: Request requires 70059 tokens; the maximum is 65529 (2c9284dc-1807-42df-80e2-3ad36a0a31f5)"
+     }
+    ]
+   }
+  },
+  {
+   "family": "clef-state",
+   "parameters": {
+    "state": {
+     "kind": "records",
+     "chars": 204030
+    }
+   },
+   "sha256": "6bda36ad8a20df9607197ae448c3a02e0a0b8617cf2e5b1ad3ae75dc12f6ef7c",
+   "neurons": null,
+   "seconds": 0.7,
+   "usage": null,
+   "refused": {
+    "status": 422,
+    "errors": [
+     {
+      "code": 3030,
+      "message": "AiError: AiError: Request requires 69853 tokens; the maximum is 65529 (6df630a4-6a49-435c-a362-734ee97f23c0)"
+     }
+    ]
+   }
+  }
+ ]
+}

@@ -980,10 +980,14 @@ def test_record_cassette_redacts_a_secret_wherever_it_appears(
 def test_every_cloudflare_cassette_holds_the_placeholder_account_and_never_the_real_one() -> None:
     """The Cloudflare URL carries the account id, which the header filter cannot reach, so
     each cassette was written with it redacted; with the real id in the environment, no
-    committed cassette holds it anywhere."""
+    committed cassette holds it anywhere. A model's calibration file, beside its cassettes,
+    holds no URL, and never the id either."""
     real = os.environ.get("CLOUDFLARE_ACCOUNT_ID") or None
     for path in sorted(CASSETTES.glob("cloudflare-*/**/*.json")):
         text = path.read_text(encoding="utf-8")
+        if path.name == "calibration.json":
+            assert real is None or real not in text, path.relative_to(CASSETTES)
+            continue
         url = json.loads(text)["request"]["url"]
         assert "/accounts/conformance-account/" in url, path.relative_to(CASSETTES)
         assert real is None or real not in text, path.relative_to(CASSETTES)
