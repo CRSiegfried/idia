@@ -749,7 +749,8 @@ _WIRE_BODY_CANDIDATES: Final = ((33_554_432, 33_554_433), (32_000_000, 32_000_00
 
 async def body_size(run: Run) -> None:
     """The smallest body padded to each candidate cap and one byte past it, each refusal
-    kept whole; the smaller candidate only if the larger is refused."""
+    kept whole; the smaller candidate only if the larger is refused with a 413. Any other
+    failure stops the run: a 5xx or a timeout as a finding, any other refusal here."""
     for size, past in _WIRE_BODY_CANDIDATES:
         at = await run.measure(
             "body-size",
@@ -763,6 +764,8 @@ async def body_size(run: Run) -> None:
         )
         if at["input_tokens"] is not None:
             return
+        if not refused_for_body(at):
+            raise Stop(f"the body of {size} bytes was refused, but not with a 413: {at}")
 
 
 FAMILIES: Final = {

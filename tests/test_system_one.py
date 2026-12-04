@@ -320,6 +320,40 @@ _ENVELOPES: Final = {
         State(parts=tuple(ImagePart(data=png_header(280, 280)) for _ in range(100))),
         [Question(key="a", kind="noul", instruction="?")],
     ),
+    "box": (
+        State(parts=(ImagePart(data=png_header(280, 280)),)),
+        [Question(key="a", kind="box", instruction="\x01" * 1_000)],
+    ),
+    "score-levels-named": (
+        _X,
+        [
+            Question(
+                key="a",
+                kind="score",
+                instruction="?",
+                labels=tuple(Label(name=f"\x01{i}") for i in range(10)),
+            )
+        ],
+    ),
+    "score-levels-described": (
+        _X,
+        [
+            Question(
+                key="a",
+                kind="score",
+                instruction="?",
+                labels=tuple(Label(name=f"{i}", description="\x01" * 100) for i in range(10)),
+            )
+        ],
+    ),
+    "json-state": (
+        State(parts=(JsonPart(value={"k": "\x01" * 1_000, "n": [1, 2, 3]}),)),
+        [Question(key="a", kind="noul", instruction="?")],
+    ),
+    "structured-instruction": (
+        _X,
+        [Question(key="a", kind="noul", instruction={"task": "\x01" * 1_000, "n": [1, 2]})],
+    ),
 }
 """A body heaviest in each thing the leaf adds to Fit's measure."""
 
@@ -1365,7 +1399,9 @@ def test_an_image_with_a_side_past_1568_is_refused_by_the_wire_not_as_too_large(
 
 def test_a_body_past_33554432_bytes_is_refused_by_the_wire_as_too_large() -> None:
     """The smallest body padded to 33,554,432 bytes was answered and to one byte more
-    refused with a 413, which the leaf marks too large."""
+    refused with a 413, which the leaf marks too large. The replay sends the leaf's body
+    unpadded and is answered by the stored status and body alone: the size sent is the
+    stored ``content-length``, which is the calibration entry's padded size."""
     answered = [
         m["input_tokens"]
         for m in _MEASURED
@@ -1373,10 +1409,15 @@ def test_a_body_past_33554432_bytes_is_refused_by_the_wire_as_too_large() -> Non
     ]
     assert answered
     assert all(tokens is not None for tokens in answered)
+    [refused] = [
+        m for m in _MEASURED if m["family"] == "body-size" and m["parameters"]["pad"] == 33_554_433
+    ]
+    assert refused["input_tokens"] is None
+    assert refused["refused"]["status"] == 413
     cassette = load_cassette(
         calibration.cassette_path(_CALIBRATED, "body-refused-33554433", frozenset({"long_context"}))
     )
-    assert cassette.request["headers"]["content-length"] == "33554433"
+    assert cassette.request["headers"]["content-length"] == str(refused["parameters"]["pad"])
     response = cassette.response
     wire = Wire(response["body"], status=response["status"], headers=response["headers"])
     error = _raised(wire.leaf(model=_CALIBRATED), cassette.wire_request)
