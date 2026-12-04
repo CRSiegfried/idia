@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import zlib
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, TypeVar
 
 from idia import (
     UNBOUNDED,
     Capabilities,
     Deadline,
+    JsonPart,
     Label,
     Question,
     Request,
@@ -31,6 +32,26 @@ TICK = 0.02
 
 TWO_DECIMALS = Rounding(probability_decimals=2, score_decimals=2)
 UNROUNDED = Rounding(probability_decimals=None, score_decimals=None)
+
+_S = TypeVar("_S")
+
+
+def past_build(shape: _S, **fields: object) -> _S:
+    """``shape`` with ``fields`` set past its constructor, which refuses them: how a test
+    reaches a leaf's own guard for a value no constructor lets through."""
+    for name, value in fields.items():
+        object.__setattr__(shape, name, value)
+    return shape
+
+
+def json_state(value: object) -> State:
+    """A state of one JSON part holding ``value`` as given, set past the constructor."""
+    return State(parts=(past_build(JsonPart(value=None), value=value),))
+
+
+def surrogate_state() -> State:
+    """A state of one text part holding a lone surrogate, set past the constructor."""
+    return State(parts=(past_build(TextPart(text="a"), text="a\ud800"),))
 
 
 def capabilities(**overrides: Any) -> Capabilities:

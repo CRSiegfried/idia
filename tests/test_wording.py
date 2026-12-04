@@ -119,7 +119,7 @@ def test_an_object_instruction_is_held_read_only() -> None:
         (3, TypeError),
         (True, TypeError),
         (["a list"], TypeError),
-        ({1: "x"}, TypeError),
+        ({1: "x"}, ValueError),
         ({}, ValueError),
         ((), ValueError),
         ("", ValueError),

@@ -60,6 +60,7 @@ from tests._openai_cases import (
     load,
     singles,
 )
+from tests._support import json_state
 from tests._system_one_cases import TEXT, TEXT_QUESTIONS, decode
 
 _MODEL = "gpt-4.1"
@@ -476,7 +477,7 @@ def test_an_image_is_refused_before_sending() -> None:
 
 def test_a_json_part_json_cannot_encode_is_refused_before_sending() -> None:
     wire = _answering({"A": 1.0})
-    state = State(parts=(JsonPart(value=float("nan")),))
+    state = json_state(float("nan"))  # past the constructor, which refuses it
     with pytest.raises(ProviderError, match="cannot be sent as JSON") as raised:
         _call(wire.leaf(), _NOUL, state)
     assert not raised.value.is_retryable

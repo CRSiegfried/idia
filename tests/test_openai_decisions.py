@@ -12,7 +12,7 @@ import json
 import subprocess
 import sys
 from collections.abc import Mapping, Sequence
-from typing import Any, Final, cast
+from typing import Any, Final
 
 import httpx2
 import pytest
@@ -73,6 +73,7 @@ from tests._openai_cases import (
     order_requests,
     singles,
 )
+from tests._support import json_state
 from tests._system_one_cases import TEXT, TEXT_QUESTIONS, decode, png
 
 _USAGE = {"input_tokens": 40, "output_tokens": 0, "total_tokens": 40}
@@ -135,7 +136,7 @@ def test_a_kind_the_leaf_does_not_answer_is_a_provider_error_not_a_key_error() -
 @pytest.mark.parametrize("value", [float("nan"), {1, 2}], ids=["nan", "set"])
 def test_a_json_part_json_cannot_encode_is_refused_before_sending(value: object) -> None:
     wire = _answering([])
-    state = State(parts=(JsonPart(value=cast(Any, value)),))
+    state = json_state(value)  # past the constructor, which refuses it
     error = _raised(wire.leaf(), _one(_NOUL, state))
     assert "cannot be sent as JSON" in error.message
     assert not error.is_retryable
@@ -310,7 +311,7 @@ def test_the_leaf_sends_the_media_type_fit_judged() -> None:
 
 def test_a_state_that_is_not_json_is_refused_before_sending() -> None:
     wire = _answering([])
-    error = _raised(wire.leaf(), _one(_NOUL, State(parts=(JsonPart(value=float("inf")),))))
+    error = _raised(wire.leaf(), _one(_NOUL, json_state(float("inf"))))
     assert not error.is_retryable
     assert wire.sent == []
 

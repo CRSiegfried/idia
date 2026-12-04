@@ -453,6 +453,18 @@ def test_rounding_refuses_decimals_that_are_no_int(
 def test_rounding_takes_ints_and_none() -> None:
     assert Rounding(probability_decimals=None, score_decimals=3).score_decimals == 3
     assert Rounding(probability_decimals=0, score_decimals=None).probability_decimals == 0
+    assert Rounding(probability_decimals=324, score_decimals=324).score_decimals == 324
+
+
+@pytest.mark.parametrize("field", ["probability_decimals", "score_decimals"])
+@pytest.mark.parametrize("decimals", [-1, 325, 10**400])
+def test_rounding_refuses_decimals_outside_0_to_324(field: str, decimals: int) -> None:
+    fields: dict[str, object] = {"probability_decimals": 2, "score_decimals": None, field: decimals}
+    with pytest.raises(ValueError, match="from 0 to 324") as raised:
+        Rounding(**fields)  # type: ignore[arg-type]
+    assert str(raised.value) == (
+        f"Rounding.{field} must be from 0 to 324, or None for unrounded, got {decimals!r}"
+    )
 
 
 def test_well_formed_questions_build() -> None:
@@ -655,7 +667,8 @@ def test_a_field_is_type_checked_before_it_is_checked_for_emptiness_or_by_the_ki
 def test_what_the_constructors_still_take() -> None:
     assert TextPart(text="").text == ""
     assert State(parts=()).parts == ()
-    assert core.JsonPart(value=cast(Any, object())).value is not None  # leaves and Fit check it
+    assert core.JsonPart(value=None).value is None
+    assert TextPart(text="\U0001f600").text == "\U0001f600"  # a surrogate pair is no lone one
     assert Label(name="a", description=None).description is None
     options = MappingProxyType({"a": 1})
     request = Request(**_REQUEST, deadline=Deadline.after(1), options=options)  # type: ignore[arg-type]
@@ -1053,6 +1066,20 @@ def test_answer_extras_refuse_a_non_mapping_a_loop_and_a_value_too_deep(name: st
 
 
 @pytest.mark.parametrize("name", sorted(_WITH_EXTRAS))
+def test_answer_extras_refuse_an_int_too_long_and_keep_a_lone_surrogate(name: str) -> None:
+    build = _WITH_EXTRAS[name]
+    with pytest.raises(ValueError, match="digits") as raised:
+        build({"a": [10**5000]})
+    assert str(raised.value) == (
+        f"{name}.extras['a'][0] holds an int past the interpreter's limit of "
+        f"{sys.get_int_max_str_digits()} digits for converting it to a string"
+    )
+    # Extras are read, never sent: a lone surrogate, from a wire's escaped JSON, is kept.
+    held = build({"a\ud800": "b\udc00"})
+    assert dict(held.extras) == {"a\ud800": "b\udc00"}
+
+
+@pytest.mark.parametrize("name", sorted(_WITH_EXTRAS))
 def test_answers_compare_extras_without_regard_to_order_and_hash_alike(name: str) -> None:
     build = _WITH_EXTRAS[name]
     one = build({"a": 1, "b": {"x": 1, "y": (1, 2)}})
@@ -1261,17 +1288,17 @@ def test_a_structured_instruction_is_held_read_only_in_the_order_given() -> None
 def test_a_value_that_contains_itself_or_nests_too_deep_is_refused_at_build() -> None:
     loop: list[Any] = [1]
     loop.append({"again": loop})
-    with pytest.raises(ValueError, match=r"^JsonPart\.value contains itself$"):
+    with pytest.raises(ValueError, match=r"^JsonPart\.value\[1\]\['again'\] contains itself$"):
         core.JsonPart(value=cast(Any, loop))
     looped: dict[str, Any] = {"a": 1}
     looped["self"] = (looped,)
-    with pytest.raises(ValueError, match=r"^Question\.instruction contains itself$"):
+    with pytest.raises(ValueError, match=r"^Question\.instruction\['self'\]\[0\] contains itself$"):
         Question(key="q", kind="noul", instruction=looped)
     state, asked = State(parts=()), (Question(key="q", kind="noul", instruction="?"),)
     options = cast(Any, {"k": loop})
-    with pytest.raises(ValueError, match=r"^Request\.options\['k'\] contains itself$"):
+    with pytest.raises(ValueError, match=r"^Request\.options\['k'\]\[1\]\['again'\] contains"):
         Request(state=state, questions=asked, deadline=Deadline.after(1), options=options)
-    with pytest.raises(ValueError, match=r"^WireRequest\.options\['k'\] contains itself$"):
+    with pytest.raises(ValueError, match=r"^WireRequest\.options\['k'\]\[1\]\['again'\] cont"):
         idia.WireRequest(state=state, questions=asked, options=options)
     deep: Any = 1
     for _ in range(100_000):
@@ -1283,6 +1310,90 @@ def test_a_value_that_contains_itself_or_nests_too_deep_is_refused_at_build() ->
     shared = {"b": 1}
     twice = cast(tuple[Any, ...], core.JsonPart(value=cast(Any, [shared, shared])).value)
     assert all(isinstance(item, MappingProxyType) for item in twice)  # shared, not a cycle
+
+
+_LIMIT_DIGITS: Final = sys.get_int_max_str_digits()
+
+_NOT_SENDABLE: Final = [
+    pytest.param(
+        {"a": [{1: "x"}]}, "['a'][0] has the key 1, which is not a string", id="deep-int-key"
+    ),
+    pytest.param({"a": (1, b"x")}, "['a'][1] holds a bytes, which is not a JSON value", id="bytes"),
+    pytest.param(
+        {"a": datetime.date(2026, 1, 2)}, "['a'] holds a date, which is not a JSON value", id="date"
+    ),
+    pytest.param({"a": [float("nan")]}, "['a'][0] holds nan, which JSON cannot carry", id="nan"),
+    pytest.param(
+        {"a": 10**5000},
+        f"['a'] holds an int past the interpreter's limit of {_LIMIT_DIGITS} digits for "
+        "converting it to a string",
+        id="long-int",
+    ),
+    pytest.param(
+        {"a": ["ok", "x\ud800y"]},
+        "['a'][1] holds a string with a lone surrogate at index 1, which UTF-8 cannot carry",
+        id="surrogate",
+    ),
+    pytest.param(
+        {"a": {"\udc00": 1}},
+        "['a'] has a key with a lone surrogate at index 0, which UTF-8 cannot carry",
+        id="surrogate-key",
+    ),
+]
+
+
+@pytest.mark.parametrize(("value", "message"), _NOT_SENDABLE)
+def test_a_sent_json_value_json_or_utf8_cannot_carry_is_refused_at_build_by_its_path(
+    value: Any, message: str
+) -> None:
+    with pytest.raises(ValueError, match=r"^JsonPart\.value") as part:
+        core.JsonPart(value=value)
+    assert str(part.value) == f"JsonPart.value{message}"
+    with pytest.raises(ValueError, match=r"^Question\.instruction") as instruction:
+        Question(key="q", kind="noul", instruction=value)
+    assert str(instruction.value) == f"Question.instruction{message}"
+    state, asked = State(parts=()), (Question(key="q", kind="noul", instruction="?"),)
+    with pytest.raises(ValueError, match=r"^Request\.options") as option:
+        Request(state=state, questions=asked, deadline=Deadline.after(1), options={"o": value})
+    assert str(option.value) == f"Request.options['o']{message}"
+
+
+def test_a_long_int_below_the_limit_and_a_surrogate_pair_are_taken() -> None:
+    held = core.JsonPart(value={"n": 2**200, "s": "\U0001f600", "\U0001f600": 1}).value
+    assert dict(cast(Mapping[str, Any], held)) == {"n": 2**200, "s": "\U0001f600", "\U0001f600": 1}
+
+
+def test_an_option_key_that_is_not_a_string_or_holds_a_lone_surrogate_is_refused() -> None:
+    state, asked = State(parts=()), (Question(key="q", kind="noul", instruction="?"),)
+    with pytest.raises(ValueError, match="not a string") as number:
+        Request(state=state, questions=asked, deadline=Deadline.after(1), options={1: "x"})  # type: ignore[dict-item]
+    assert str(number.value) == "Request.options has the key 1, which is not a string"
+    with pytest.raises(ValueError, match="lone surrogate") as surrogate:
+        idia.WireRequest(state=state, questions=asked, options={"a\ud800": 1})
+    assert str(surrogate.value) == (
+        "WireRequest.options has a key with a lone surrogate at index 1, which UTF-8 cannot carry"
+    )
+
+
+_PLAIN_STRINGS: Final[dict[str, Callable[[str], object]]] = {
+    "TextPart.text": lambda text: TextPart(text=text),
+    "Question.key": lambda text: Question(key=text, kind="noul", instruction="?"),
+    "Question.instruction": lambda text: Question(key="q", kind="noul", instruction=text),
+    "Label.name": lambda text: Label(name=text),
+    "Label.description": lambda text: Label(name="a", description=text),
+    "ImagePart.media_type": lambda text: core.ImagePart(data=b"", media_type=text),
+}
+
+
+@pytest.mark.parametrize("where", sorted(_PLAIN_STRINGS))
+def test_a_string_field_holding_a_lone_surrogate_is_refused_at_build(where: str) -> None:
+    build = _PLAIN_STRINGS[where]
+    with pytest.raises(ValueError, match="lone surrogate") as raised:
+        build("ab\ud83d")
+    assert str(raised.value) == (
+        f"{where} holds a lone surrogate at index 2, which UTF-8 cannot carry"
+    )
+    build("ab\U0001f600")
 
 
 def test_options_are_held_read_only_in_the_order_given() -> None:

@@ -33,6 +33,9 @@ class ProviderNotFound(IdiaError, LookupError):
         self.name = name
         self.registered = registered
 
+    def __reduce__(self) -> tuple[object, ...]:
+        return (type(self), (self.name, self.registered), dict(self.__dict__))
+
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class _Entry:

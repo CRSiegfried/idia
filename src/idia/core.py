@@ -16,11 +16,22 @@ import decimal
 import enum
 import math
 import re
+import sys
 import time
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field, fields
 from types import MappingProxyType
-from typing import Final, Literal, Protocol, TypeAlias, TypeVar, cast, get_args, runtime_checkable
+from typing import (
+    Any,
+    Final,
+    Literal,
+    Protocol,
+    TypeAlias,
+    TypeVar,
+    cast,
+    get_args,
+    runtime_checkable,
+)
 
 # ----------------------------------------------------------------------------------------
 # Closed sets
@@ -260,6 +271,9 @@ class KindNotInRelease(IdiaError):
         self.kind = kind
         self.candidate = candidate
 
+    def __reduce__(self) -> tuple[object, ...]:
+        return (type(self), (self.kind, self.candidate), dict(self.__dict__))
+
 
 class ElicitationNotInRelease(IdiaError):
     """A chat leaf was built with an elicitation this release does not admit."""
@@ -276,6 +290,9 @@ class ElicitationNotInRelease(IdiaError):
         super().__init__(f"{elicitation!r} is {what}")
         self.elicitation = elicitation
         self.candidate = candidate
+
+    def __reduce__(self) -> tuple[object, ...]:
+        return (type(self), (self.elicitation, self.candidate), dict(self.__dict__))
 
 
 class DoesNotFit(IdiaError):
@@ -314,6 +331,22 @@ class DoesNotFit(IdiaError):
         self.limit = limit
         self.state_overflow = state_overflow
         self.off_features = off_features
+
+    def __reduce__(self) -> tuple[object, ...]:
+        arguments = {name: getattr(self, name) for name in _DOES_NOT_FIT_ARGUMENTS}
+        return (_rebuilt, (type(self), arguments), dict(self.__dict__))
+
+
+_DOES_NOT_FIT_ARGUMENTS: Final = (
+    "message",
+    "check",
+    "observed",
+    "limit",
+    "state_overflow",
+    "off_features",
+)
+"""Every argument :class:`DoesNotFit` is built with, each held on it under the same name: a
+pickled one is built again from them."""
 
 
 def check_elicitation(name: str) -> Elicitation:
@@ -446,12 +479,14 @@ class Deadline:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class TextPart:
-    """A text part of a state. The text may be empty."""
+    """A text part of a state. The text may be empty; one holding a lone surrogate, which
+    UTF-8 cannot carry, is refused with ``ValueError``."""
 
     text: str
 
     def __post_init__(self) -> None:
         _check_type("TextPart", "text", self.text, str, "a str")
+        _check_utf8("TextPart", "text", self.text)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -460,9 +495,12 @@ class JsonPart:
 
     The value is held read-only all the way down in the order given: each object a
     read-only mapping keeping its keys in the order built, each list or tuple a tuple, so a
-    later change to the caller's own object reaches nothing. Its contents are not checked
-    here, except that a value that contains itself, or is nested too deep, is refused with
-    ``ValueError``. It is left out of the object's ``hash()``, so a state hashes whatever it
+    later change to the caller's own object reaches nothing. A value JSON or UTF-8 cannot
+    carry is refused with ``ValueError`` naming where it lies, such as
+    ``JsonPart.value['a'][0]``: a key that is not a string, a value outside the JSON domain,
+    a float that is not finite, an int too long to convert to a string, a string or key
+    holding a lone surrogate, and a value that contains itself or is nested too deep. It is
+    left out of the object's ``hash()``, so a state hashes whatever it
     holds; ``==`` compares mappings without regard to key order, so two equal parts may be
     two prompts.
     """
@@ -484,6 +522,7 @@ class ImagePart:
         _check_type("ImagePart", "data", self.data, bytes, "bytes")
         if self.media_type is not None:
             _check_text("ImagePart", "media_type", self.media_type, "; use None when unknown")
+            _check_utf8("ImagePart", "media_type", self.media_type)
 
 
 Part: TypeAlias = TextPart | JsonPart | ImagePart
@@ -609,8 +648,10 @@ class Label:
 
     def __post_init__(self) -> None:
         _check_text("Label", "name", self.name)
+        _check_utf8("Label", "name", self.name)
         if self.description is not None:
             _check_text("Label", "description", self.description, "; use None for no description")
+            _check_utf8("Label", "description", self.description)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -619,8 +660,10 @@ class Question:
 
     The instruction is a non-empty string, or a non-empty JSON object or array for a wire API
     that takes structure; it is held read-only all the way down, each object a read-only
-    mapping and each list a tuple, and left out of the question's hash. A leaf
-    sends it as it is or refuses it before sending, and never drops it.
+    mapping and each list a tuple, and left out of the question's hash; a structured one is
+    refused as a ``JsonPart``'s value is, and a key or a string instruction holding a lone
+    surrogate with ``ValueError``. A leaf sends it as it is or refuses it before sending,
+    and never drops it.
 
     A ``choice`` takes two or more labels and a ``score`` one or more levels, both in
     ``labels``. A ``noul`` takes none, or exactly ``yes`` then ``no`` with at least one
@@ -639,6 +682,7 @@ class Question:
 
     def __post_init__(self) -> None:
         _check_text("Question", "key", self.key)
+        _check_utf8("Question", "key", self.key)
         _check_type("Question", "kind", self.kind, str, "a str")
         _check_instruction(self.instruction)
         if not isinstance(self.instruction, str):
@@ -698,50 +742,124 @@ _NOUL_LABELS: Final = ("yes", "no")
 """The names a ``noul``'s labels take, in order, when it describes them."""
 
 
-def _frozen_json(value: object, field: str) -> JsonValue:
+_SMALL_INT_BITS: Final = 64
+"""An int of no more bits than this is far inside any limit on converting it to a string,
+so only a longer one is converted to check it."""
+
+
+def _frozen_json(value: object, field: str, *, sent: bool = True) -> JsonValue:
     """``value`` read-only all the way down in the order given: every object a read-only
     mapping keeping its keys in the order built, every list or tuple a tuple, as
     ``JsonValue`` types them, so ``json.loads`` output can be passed.
 
-    Its scalars are not checked; a value that contains itself, or nests too deep (deeper
-    than the interpreter's recursion limit allows from the stack where the value is built),
-    is refused with ``ValueError`` naming ``field``.
+    Refused with ``ValueError``, naming the place in ``field`` where it is found: a key that
+    is not a string, a value outside the JSON domain, a float that is not finite, an int too
+    long for the interpreter to convert to a string, and a value that contains itself; and,
+    when the value is ``sent`` on the wire, a string or key holding a lone surrogate, which
+    UTF-8 cannot carry. A value that nests too deep (deeper than the interpreter's recursion
+    limit allows from the stack where the value is built) is refused naming ``field``.
     """
     try:
-        return _frozen_within(value, field, set())
+        return _frozen_within(value, field, set(), sent)
     except RecursionError:
         raise ValueError(f"{field} nests too deep") from None
 
 
-def _frozen_within(value: object, field: str, on_path: set[int]) -> JsonValue:
+def _frozen_within(value: object, where: str, on_path: set[int], sent: bool) -> JsonValue:
     ident = id(value)
-    if not isinstance(value, (Mapping, list, tuple)):
-        return cast(JsonValue, value)
+    if value is None or isinstance(value, bool):
+        return value
+    if isinstance(value, int):
+        if value.bit_length() > _SMALL_INT_BITS:
+            _check_digits(value, where)
+        return value
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            raise ValueError(f"{where} holds {value!r}, which JSON cannot carry")
+        return value
+    if isinstance(value, str):
+        if sent:
+            index = _lone_surrogate(value)
+            if index is not None:
+                raise ValueError(
+                    f"{where} holds a string with a lone surrogate at index {index}, "
+                    "which UTF-8 cannot carry"
+                )
+        return value
+    if not isinstance(value, Mapping | list | tuple):
+        raise ValueError(f"{where} holds a {type(value).__name__}, which is not a JSON value")
     if ident in on_path:
-        raise ValueError(f"{field} contains itself")
+        raise ValueError(f"{where} contains itself")
     on_path.add(ident)
     if isinstance(value, Mapping):
-        items = cast(Mapping[str, object], value).items()
-        held: JsonValue = MappingProxyType(
-            {key: _frozen_within(item, field, on_path) for key, item in items}
-        )
+        held_items: dict[str, JsonValue] = {}
+        for key, item in cast(Mapping[object, object], value).items():
+            if not isinstance(key, str):
+                raise ValueError(f"{where} has the key {key!r}, which is not a string")
+            if sent:
+                _check_key(where, key)
+            held_items[key] = _frozen_within(item, f"{where}[{key!r}]", on_path, sent)
+        held: JsonValue = MappingProxyType(held_items)
     else:
-        held = tuple(_frozen_within(item, field, on_path) for item in cast(Sequence[object], value))
+        held = tuple(
+            _frozen_within(item, f"{where}[{index}]", on_path, sent)
+            for index, item in enumerate(cast(Sequence[object], value))
+        )
     on_path.discard(ident)
     return held
 
 
+def _check_digits(value: int, where: str) -> None:
+    """Refuse an int the interpreter will not convert to a string, as JSON writes it."""
+    try:
+        str(value)
+    except ValueError:
+        limit = sys.get_int_max_str_digits()
+        raise ValueError(
+            f"{where} holds an int past the interpreter's limit of {limit} digits for "
+            "converting it to a string"
+        ) from None
+
+
+def _check_key(where: str, key: str) -> None:
+    """Refuse an object key holding a lone surrogate."""
+    index = _lone_surrogate(key)
+    if index is not None:
+        raise ValueError(
+            f"{where} has a key with a lone surrogate at index {index}, which UTF-8 cannot carry"
+        )
+
+
+def _lone_surrogate(text: str) -> int | None:
+    """The index of the first lone surrogate in ``text``, which UTF-8 cannot encode, or
+    ``None``."""
+    if text.isascii():
+        return None
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError as error:
+        return error.start
+    return None
+
+
+def _check_utf8(owner: str, name: str, value: str) -> None:
+    """Refuse a string field holding a lone surrogate with ``ValueError``, naming the field
+    and the index."""
+    index = _lone_surrogate(value)
+    if index is not None:
+        raise ValueError(
+            f"{owner}.{name} holds a lone surrogate at index {index}, which UTF-8 cannot carry"
+        )
+
+
 def _check_instruction(instruction: object) -> None:
-    """A non-empty string, or a non-empty JSON object (a mapping with string keys) or array
-    (a tuple); the values inside are not checked, as a ``JsonPart``'s are not."""
+    """A non-empty string, or a non-empty JSON object (a mapping) or array (a tuple); the
+    keys and values inside are checked as they are held, as a ``JsonPart``'s are."""
     if isinstance(instruction, str):
         _check_text("Question", "instruction", instruction)
+        _check_utf8("Question", "instruction", instruction)
         return
-    if isinstance(instruction, Mapping):
-        keys = cast(Mapping[object, object], instruction)
-        if any(not isinstance(key, str) for key in keys):
-            raise TypeError("Question.instruction must have str keys")
-    elif not isinstance(instruction, tuple):
+    if not isinstance(instruction, Mapping | tuple):
         raise TypeError(
             "Question.instruction must be a str, a JSON object or a JSON array (a tuple), "
             f"not {type(instruction).__name__}"
@@ -797,11 +915,15 @@ class WireRequest:
 
 
 def _frozen_options(owner: str, options: Mapping[str, JsonValue]) -> Mapping[str, JsonValue]:
-    """``options`` as a read-only mapping in the order given, each value held read-only all
-    the way down."""
-    return MappingProxyType(
-        {key: _frozen_json(value, f"{owner}.options[{key!r}]") for key, value in options.items()}
-    )
+    """``options`` as a read-only mapping in the order given, each key a string UTF-8 can
+    carry and each value held read-only all the way down, as a ``JsonPart``'s is."""
+    held: dict[str, JsonValue] = {}
+    for key, value in cast(Mapping[object, object], options).items():
+        if not isinstance(key, str):
+            raise ValueError(f"{owner}.options has the key {key!r}, which is not a string")
+        _check_key(f"{owner}.options", key)
+        held[key] = _frozen_json(value, f"{owner}.options[{key!r}]")
+    return MappingProxyType(held)
 
 
 def _check_shape(owner: str, state: object, questions: object, options: object) -> None:
@@ -850,7 +972,9 @@ class Rounding:
     """The decimals a provider rounds its probabilities and its expected level to.
 
     ``None`` means unrounded. The sum tolerance in answer validation follows from it.
-    Each is an int or ``None``; anything else, a bool included, raises ``TypeError``.
+    Each is an int from 0 to 324, past which a float has no more decimals, or ``None``;
+    anything else, a bool included, raises ``TypeError``, and an int outside that range
+    ``ValueError``.
     """
 
     probability_decimals: int | None
@@ -859,12 +983,22 @@ class Rounding:
     def __post_init__(self) -> None:
         for name in ("probability_decimals", "score_decimals"):
             decimals: object = getattr(self, name)
-            if decimals is not None and (
-                isinstance(decimals, bool) or not isinstance(decimals, int)
-            ):
+            if decimals is None:
+                continue
+            if isinstance(decimals, bool) or not isinstance(decimals, int):
                 raise TypeError(
                     f"Rounding.{name} must be an int or None, got {type(decimals).__name__}"
                 )
+            if not 0 <= decimals <= _MAX_DECIMALS:
+                raise ValueError(
+                    f"Rounding.{name} must be from 0 to {_MAX_DECIMALS}, or None for "
+                    f"unrounded, got {decimals!r}"
+                )
+
+
+_MAX_DECIMALS: Final = 324
+"""The most decimals a rounding may name: the smallest float above zero, ``5e-324``, has
+its last digit there, so no float has more."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -1052,6 +1186,7 @@ def _check_feature_map(
 
 
 _T = TypeVar("_T")
+_R = TypeVar("_R")
 
 
 def _frozen_map(mapping: Mapping[str, frozenset[_T]]) -> Mapping[str, frozenset[_T]]:
@@ -1106,39 +1241,38 @@ def _no_extras() -> Mapping[str, JsonValue]:
 def _frozen_extras(owner: str, extras: object) -> Mapping[str, JsonValue]:
     """``extras`` as a read-only JSON object in the order built, refusing with ``TypeError``
     anything but a mapping and with ``ValueError`` a key that is not a string, a value outside
-    the JSON domain or a float that is not finite, anywhere inside it."""
+    the JSON domain, a float that is not finite or an int too long to convert to a string,
+    anywhere inside it. A lone surrogate is kept: extras are read, never sent."""
     if not isinstance(extras, Mapping):
         raise TypeError(f"{owner}.extras must be a mapping, got {type(extras).__name__}")
     held = cast(Mapping[object, object], extras)
-    try:
-        _check_json(held, f"{owner}.extras", set())
-    except RecursionError:
-        raise ValueError(f"{owner}.extras nests too deep") from None
-    return cast(Mapping[str, JsonValue], _frozen_json(held, f"{owner}.extras"))
+    return cast(Mapping[str, JsonValue], _frozen_json(held, f"{owner}.extras", sent=False))
 
 
-def _check_json(value: object, where: str, on_path: set[int]) -> None:
-    ident = id(value)
-    if value is None or isinstance(value, bool | int | str):
-        return
-    if isinstance(value, float):
-        if not math.isfinite(value):
-            raise ValueError(f"{where} holds {value!r}, which JSON cannot carry")
-        return
-    if not isinstance(value, Mapping | list | tuple):
-        raise ValueError(f"{where} holds a {type(value).__name__}, which is not a JSON value")
-    if ident in on_path:
-        raise ValueError(f"{where} contains itself")
-    on_path.add(ident)
+def _reduce_shape(self: object) -> tuple[object, ...]:
+    """Pickle an answer or response shape that holds a read-only mapping, which cannot be
+    pickled itself: as its class and its fields, each mapping as a dict in the order held,
+    built again through the constructor, which freezes them again."""
+    arguments = {
+        item.name: _thawed(getattr(self, item.name))
+        for item in fields(cast(Any, self))  # a dataclass instance
+    }
+    return (_rebuilt, (type(self), arguments))
+
+
+def _rebuilt(cls: Callable[..., _R], arguments: Mapping[str, object]) -> _R:
+    """An object built again from its pickled constructor arguments."""
+    return cls(**arguments)
+
+
+def _thawed(value: object) -> object:
+    """``value`` with every read-only mapping in it, at any depth inside mappings and tuples,
+    made a dict in the order held; anything else is kept as it is."""
     if isinstance(value, Mapping):
-        for key, item in cast(Mapping[object, object], value).items():
-            if not isinstance(key, str):
-                raise ValueError(f"{where} has the key {key!r}, which is not a string")
-            _check_json(item, f"{where}[{key!r}]", on_path)
-    else:
-        for index, item in enumerate(cast(Sequence[object], value)):
-            _check_json(item, f"{where}[{index}]", on_path)
-    on_path.discard(ident)
+        return {key: _thawed(item) for key, item in cast(Mapping[object, object], value).items()}
+    if type(value) is tuple:
+        return tuple(_thawed(item) for item in cast(tuple[object, ...], value))
+    return value
 
 
 class Rule(enum.StrEnum):
@@ -1211,6 +1345,8 @@ class LabelAnswer:
         if (self.echo is None) != (self.echo_of is None):
             raise ValueError("an echo names what it echoes: echo and echo_of go together")
 
+    __reduce__ = _reduce_shape
+
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class NoulAnswer:
@@ -1230,6 +1366,8 @@ class NoulAnswer:
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "extras", _frozen_extras("NoulAnswer", self.extras))
+
+    __reduce__ = _reduce_shape
 
 
 _COMPLEMENT_PRECISION: Final = 400
@@ -1298,6 +1436,8 @@ class ExtractionItem:
     def __post_init__(self) -> None:
         object.__setattr__(self, "extras", _frozen_extras("ExtractionItem", self.extras))
 
+    __reduce__ = _reduce_shape
+
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ExtractionAnswer:
@@ -1330,6 +1470,8 @@ class ExtractionAnswer:
     def __post_init__(self) -> None:
         object.__setattr__(self, "extras", _frozen_extras("ExtractionAnswer", self.extras))
 
+    __reduce__ = _reduce_shape
+
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Box:
@@ -1353,6 +1495,8 @@ class BoxAnswer:
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "extras", _frozen_extras("BoxAnswer", self.extras))
+
+    __reduce__ = _reduce_shape
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -1527,6 +1671,8 @@ class Usage:
     def __post_init__(self) -> None:
         object.__setattr__(self, "raw_usage", MappingProxyType(dict(self.raw_usage)))
 
+    __reduce__ = _reduce_shape
+
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class FailedAttempt:
@@ -1587,6 +1733,8 @@ class WireResponse:
             self.claimed,
         )
 
+    __reduce__ = _reduce_shape
+
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Outcome:
@@ -1637,6 +1785,8 @@ class Outcome:
             self.claimed,
         )
 
+    __reduce__ = _reduce_shape
+
     @property
     def attempts(self) -> int:
         """How many calls were made: every failed attempt, plus one when the request was
@@ -1657,6 +1807,8 @@ class Response:
     def __post_init__(self) -> None:
         object.__setattr__(self, "answers", MappingProxyType(dict(self.answers)))
 
+    __reduce__ = _reduce_shape
+
 
 class RequestFailed(IdiaError):
     """Raised when preflight passed and no wire request answered, carrying the full response.
@@ -1671,6 +1823,9 @@ class RequestFailed(IdiaError):
     def __init__(self, response: Response) -> None:
         super().__init__(_request_failed_message(response))
         self.response = response
+
+    def __reduce__(self) -> tuple[object, ...]:
+        return (type(self), (self.response,), dict(self.__dict__))
 
 
 def _request_failed_message(response: Response) -> str:

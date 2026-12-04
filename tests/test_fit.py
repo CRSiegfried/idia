@@ -43,7 +43,17 @@ from idia import (
 from idia.fit import FitPlan, _check_composite, _halves, _merge, _preflight
 from idia.providers.scripted import Scripted
 
-from ._support import box, capabilities, choice, extraction, noul, png_header, score, text_state
+from ._support import (
+    box,
+    capabilities,
+    choice,
+    extraction,
+    json_state,
+    noul,
+    png_header,
+    score,
+    text_state,
+)
 
 
 class Linear:
@@ -897,7 +907,9 @@ def test_body_bytes_are_measured_by_fit_including_the_questions() -> None:
 
 
 def test_body_measure_refuses_a_value_that_is_not_json() -> None:
-    state = State(parts=(JsonPart(value=object()),))  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="not a JSON value"):
+        JsonPart(value=object())  # type: ignore[arg-type]  # pyright: ignore[reportArgumentType]
+    state = json_state(object())  # past the constructor, which refuses it
     with pytest.raises(TypeError):
         _plan(_request(noul(), state=state), modalities=frozenset({"json"}), max_body_bytes=10)
 

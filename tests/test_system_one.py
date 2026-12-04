@@ -64,7 +64,7 @@ from idia.providers.system_one import (
 )
 from tests import _system_one_calibration as calibration
 from tests._http import FILTERED, body_key, load_cassette, replay_headers
-from tests._support import png_header
+from tests._support import json_state, png_header, surrogate_state
 from tests._system_one_cases import (
     BOX_PROOF,
     BOX_PROOF_REQUEST,
@@ -151,7 +151,7 @@ def test_a_json_part_too_deep_to_encode_is_refused_before_sending() -> None:
 
 
 def test_a_state_with_a_lone_surrogate_is_refused_as_a_provider_error() -> None:
-    surrogate = State(parts=(TextPart(text="a\ud800"),))
+    surrogate = surrogate_state()  # past the constructor, which refuses it
     error = _raised(_answering({}).leaf(), _one(_NOUL, surrogate))
     assert "cannot be sent as JSON" in error.message
 
@@ -877,7 +877,7 @@ def test_a_read_only_mapping_in_the_state_is_sent_as_an_object() -> None:
 
 
 def test_a_non_json_value_in_the_state_raises() -> None:
-    state = State(parts=(JsonPart(value={"a": object()}),))  # type: ignore[dict-item]
+    state = json_state({"a": object()})  # past the constructor, which refuses it
     with pytest.raises(TypeError, match="object"):
         SystemOneEstimator().estimate(state, [])
 
@@ -1354,7 +1354,7 @@ def test_other_kinds_may_see_two_images() -> None:
 )
 def test_a_state_that_is_not_json_is_refused_before_sending(value: object) -> None:
     wire = _answering({})
-    state = State(parts=(JsonPart(value=value),))  # type: ignore[arg-type]  # pyright: ignore[reportArgumentType]
+    state = json_state(value)  # past the constructor, which refuses it
     error = _raised(wire.leaf(), _one(_NOUL, state))
     assert not error.is_retryable
     assert "JSON" in error.message

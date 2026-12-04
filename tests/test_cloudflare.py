@@ -109,6 +109,7 @@ from tests._http import (
     record_cassette,
     replay_headers,
 )
+from tests._support import json_state, past_build, surrogate_state
 from tests._system_one_cases import png
 from tests.test_cloudflare_live import _check, _keep_gone
 
@@ -402,20 +403,20 @@ def test_clef_sends_a_read_only_mapping_in_a_json_part() -> None:
 
 def test_clef_refuses_a_state_json_cannot_hold_and_a_kind_it_does_not_answer() -> None:
     wire = _Wire()
-    odd = State(parts=(JsonPart(value=cast(Any, {1, 2})),))
+    # Core refuses each of these values when the part is built; the leaf's own guard is
+    # reached only past the constructor.
+    odd = json_state({1, 2})
     error = _raises(_clef(wire), WireRequest(state=odd, questions=CLEF_QUESTIONS["noul"]))
     assert "set is not a JSON value" in error.message
-    bad = State(parts=(JsonPart(value=float("nan")),))
+    bad = json_state(float("nan"))
     error = _raises(_clef(wire), WireRequest(state=bad, questions=CLEF_QUESTIONS["noul"]))
     assert "cannot be sent as JSON" in error.message
-    surrogate = State(parts=(TextPart(text="a\ud800"),))
+    surrogate = surrogate_state()
     error = _raises(_clef(wire), WireRequest(state=surrogate, questions=CLEF_QUESTIONS["noul"]))
     assert "cannot be sent as JSON" in error.message
     deep: Any = 1
     for _ in range(100_000):
         deep = (deep,)
-    # A value nested too deep never reaches the wire: Core refuses its depth when the part is
-    # built, so the leaf's own guard is never reached by it.
     with pytest.raises(ValueError, match=r"^JsonPart\.value nests too deep$"):
         JsonPart(value=deep)
     error = _raises(_clef(wire), EXTRACTION)
@@ -1070,7 +1071,10 @@ def test_clairic_refuses_a_reference_date_that_is_not_an_iso_date(held: object) 
 
 def test_clairic_refuses_a_reference_date_too_long_to_print() -> None:
     wire = _Wire()
-    request = replace(EXTRACTION, options={"reference_date": 10**5000})
+    # Core refuses the int when the options are built; the leaf's guard is past it.
+    request = past_build(
+        replace(EXTRACTION), options=MappingProxyType({"reference_date": 10**5000})
+    )
     error = _raises(_clairic(wire), request)
     assert error.message.endswith("not int")
     assert wire.requests == []
