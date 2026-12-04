@@ -11,7 +11,7 @@ import importlib
 import json
 import os
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, Final, Literal, cast
@@ -860,35 +860,56 @@ def test_no_header_reaches_a_recorded_leafs_log(tmp_path: Path) -> None:
     assert not found & (_http.SECRET_HEADERS | {"headers", "x-request-id"})
 
 
-def test_no_committed_cassette_holds_a_secret_header_value() -> None:
-    assert {"openai-organization", "openai-project"} <= SECRET_HEADERS
-    held: list[str] = []
+def _header_maps(value: object, at: str = "") -> Iterator[tuple[str, Mapping[str, object]]]:
+    """Each ``headers`` mapping held anywhere in a JSON value, with where it is."""
+    if isinstance(value, dict):
+        held = cast(dict[str, object], value)
+        for key, item in held.items():
+            where = f"{at}/{key}"
+            if key == "headers" and isinstance(item, dict):
+                yield where, cast(dict[str, object], item)
+            yield from _header_maps(cast(object, item), where)
+    elif isinstance(value, list):
+        for i, item in enumerate(cast(list[object], value)):
+            yield from _header_maps(item, f"{at}/{i}")
+
+
+def _committed_header_maps() -> Iterator[tuple[str, Mapping[str, object]]]:
+    """Each ``headers`` mapping at any depth of every committed JSON file under the
+    cassettes, a fixture that is not a cassette included."""
     for path in sorted(CASSETTES.rglob("*.json")):
         document = json.loads(path.read_text(encoding="utf-8"))
-        for side in ("request", "response"):
-            headers = document.get(side, {}).get("headers", {})
-            held += [
-                f"{path.relative_to(CASSETTES)} {side} {name}"
-                for name, value in headers.items()
-                if name.lower() in SECRET_HEADERS and value != FILTERED
-            ]
+        for where, headers in _header_maps(document):
+            yield f"{path.relative_to(CASSETTES)}{where}", headers
+
+
+def test_no_committed_cassette_holds_a_secret_header_value() -> None:
+    assert {"openai-organization", "openai-project"} <= SECRET_HEADERS
+    held = [
+        f"{where} {name}"
+        for where, headers in _committed_header_maps()
+        for name, value in headers.items()
+        if name.lower() in SECRET_HEADERS and value != FILTERED
+    ]
     assert held == []
 
 
 def test_no_committed_cassette_holds_a_dropped_header() -> None:
-    """No committed cassette stores a header :func:`filter_headers` leaves out, on either
-    side, whatever the case of its name."""
-    held: list[str] = []
-    for path in sorted(CASSETTES.rglob("*.json")):
-        document = json.loads(path.read_text(encoding="utf-8"))
-        for side in ("request", "response"):
-            headers = document.get(side, {}).get("headers", {})
-            held += [
-                f"{path.relative_to(CASSETTES)} {side} {name}"
-                for name in headers
-                if name.lower() in DROPPED_HEADERS or name.lower().startswith(DROPPED_PREFIXES)
-            ]
+    """No committed JSON file stores a header :func:`filter_headers` leaves out, in any
+    ``headers`` mapping at any depth, whatever the case of its name."""
+    held = [
+        f"{where} {name}"
+        for where, headers in _committed_header_maps()
+        for name in headers
+        if name.lower() in DROPPED_HEADERS or name.lower().startswith(DROPPED_PREFIXES)
+    ]
     assert held == []
+
+
+def test_the_header_walk_finds_headers_at_any_depth() -> None:
+    document: object = {"bodies": [{"runs": [{"headers": {"cf-ray": "x"}}]}], "headers": {}}
+    found = [where for where, _ in _header_maps(document)]
+    assert found == ["/bodies/0/runs/0/headers", "/headers"]
 
 
 def test_no_committed_cassette_holds_a_key_or_bearer_shaped_value() -> None:
@@ -1273,6 +1294,7 @@ def test_no_recorded_failure_is_a_credential_error_or_retryable() -> None:
         "StubHarness",
         "SystemOneHarness",
         "WithImagesHarness",
+        "ImagesByDefaultHarness",
         "DecisionsHarness",
         "ChatHarness",
         "ClefHarness",
@@ -1291,6 +1313,7 @@ _LEAF_HARNESSES: Final = (
     "StubHarness",
     "SystemOneHarness",
     "WithImagesHarness",
+    "ImagesByDefaultHarness",
     "DecisionsHarness",
     "ChatHarness",
     "ClefHarness",

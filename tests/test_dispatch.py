@@ -1403,7 +1403,7 @@ def test_halves_are_planned_against_the_lowered_record() -> None:
 @pytest.mark.parametrize(
     ("declared", "says"),
     [
-        (262_000, "the model declares 262000"),
+        (262_144, "the model declares 262144"),
         (None, "the model's is unknown"),
         (UNBOUNDED, "the model declares it unbounded"),
     ],
@@ -1424,7 +1424,7 @@ def test_a_state_over_the_preferred_limit_names_it_and_no_off_feature(
 
 
 def test_a_question_over_the_preferred_limit_names_it_and_no_off_feature() -> None:
-    leaf = _counted([_yes()], declared=262_000)
+    leaf = _counted([_yes()], declared=262_144)
     with pytest.raises(DoesNotFit) as raised:
         Dispatcher(leaf, max_input_tokens=25).plan(request(state=text_state("x" * 20)))
     error = raised.value
@@ -1432,7 +1432,7 @@ def test_a_question_over_the_preferred_limit_names_it_and_no_off_feature() -> No
     assert not error.state_overflow
     assert error.off_features == frozenset()
     assert error.message.endswith(
-        "; this limit is the Dispatcher's max_input_tokens; the model declares 262000"
+        "; this limit is the Dispatcher's max_input_tokens; the model declares 262144"
     )
 
 

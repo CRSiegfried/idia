@@ -13,7 +13,7 @@ For a missing kind or modality it lists only those the record's `feature_kinds` 
 A `Dispatcher` built with `max_input_tokens` hands preflight its leaf's record with `max_input_tokens` lowered to that value wherever it is tighter, and never raised ([Dispatch](dispatch.md#dispatch-the-deadline-retries-limits-and-outcomes)).
 Every check below, the packing, the state's overflow, the `unchecked-limit` warnings and a split's halves all see the lowered limit; `max_question_tokens` is left as declared.
 A state over the lowered limit raises under `Fail`, with `check` `max_input_tokens` and `limit` the dispatcher's value, or goes to a named overflow policy with that limit, like any token overflow.
-When the dispatcher did lower the limit, a failure against `max_input_tokens` names it and lists no off feature, since no feature lifts a limit the caller set: the message ends `; this limit is the Dispatcher's max_input_tokens; the model declares 262000`, or `; the model's is unknown` in place of the last clause when the leaf's limit is unknown and `; the model declares it unbounded` when it is `UNBOUNDED`.
+When the dispatcher did lower the limit, a failure against `max_input_tokens` names it and lists no off feature, since no feature lifts a limit the caller set: the message ends `; this limit is the Dispatcher's max_input_tokens; the model declares 262144`, or `; the model's is unknown` in place of the last clause when the leaf's limit is unknown and `; the model declares it unbounded` when it is `UNBOUNDED`.
 
 ## The message for a missing kind or modality
 

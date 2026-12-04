@@ -63,6 +63,7 @@ sys.path.insert(0, str(ROOT))
 import httpx2  # noqa: E402
 from tests import _system_one_calibration as bodies  # noqa: E402
 from tests._http import (  # noqa: E402
+    KEY_SHAPES,
     RecordingTransport,
     filter_headers,
     parse_body,
@@ -85,8 +86,6 @@ Parameters = dict[str, Any]
 Measurement = dict[str, Any]
 
 _SECONDS: Final = 180.0
-_REQUEST_LIMIT: Final = 64_000
-_QUESTION_LIMIT: Final = 32_000
 _STATE_CAP: Final = 30_000
 """The most tokens a state body is let grow to, under the per-question limit."""
 _MANY_CAP: Final = 48_000
@@ -99,7 +98,7 @@ _LONG: Final = ("long_context",)
 """The feature the long-context families are sent with."""
 _LONG_SECONDS: Final = 600.0
 """The deadline of one call sent with a feature on: a body near 262,000 tokens is slow."""
-_LONG_REQUEST_LIMITS: Final = (262_000, 262_144, 262_400)
+_LONG_REQUEST_CANDIDATES: Final = (262_000, 262_144, 262_400)
 """The candidate request limits with the long-context header: the documented "262K"."""
 _LONG_QUESTION_ABOVE: Final = (65_536, 131_072, 262_000, 262_144)
 """The candidate per-question limits with the header, should it lift the limit."""
@@ -345,8 +344,13 @@ def _failure(
     return json.dumps(shown, ensure_ascii=False)
 
 
-def _write(path: Path, document: object) -> None:
+def _write(path: Path, document: object, secrets: tuple[str, ...] = ()) -> None:
+    """Write a document through a temporary file replaced in one step; one that holds a
+    secret given, or a value of a key shape, is refused and nothing is written."""
     text = json.dumps(document, indent=1, ensure_ascii=False) + "\n"
+    shaped = [shape.pattern for shape in KEY_SHAPES if shape.search(text)]
+    if any(secret and secret in text for secret in secrets) or shaped:
+        raise Stop(f"{path.name} would hold a secret or a key-shaped value; not written")
     temporary = path.with_suffix(".json.tmp")
     temporary.write_text(text, encoding="utf-8")
     temporary.replace(path)
@@ -548,7 +552,12 @@ async def long_context_request_limit(run: Run) -> None:
         return _long({**_state("prose", 42_000), "questions": {"count": 40, "instruction": size}})
 
     await _search(
-        run, "long-context-request-limit", build, 24_000, _LONG_REQUEST_LIMITS, "request-refused"
+        run,
+        "long-context-request-limit",
+        build,
+        24_000,
+        _LONG_REQUEST_CANDIDATES,
+        "request-refused",
     )
 
 
@@ -744,7 +753,7 @@ async def comparison(run: Run) -> None:
                     "answers": {k: _rendered(a) for k, a in response.answers.items()},
                 }
             )
-            _write(path, document)
+            _write(path, document, (run.key,))
             print(
                 f"  {json.dumps(parameters, sort_keys=True)[:90]} #{order} "
                 f"{'on ' if on else 'off'} {usage.input_tokens if usage else None} tokens "

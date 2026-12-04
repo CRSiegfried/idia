@@ -125,7 +125,8 @@ _MIN_IMAGE_SIDE: Final = 280
 # and refused at about 65,830, a question at 33,012 and about 33,030; with it a request of
 # 40 questions was answered at 262,364 and refused at about 262,379, and one question at
 # 262,400 and about 262,401: the header lifts the per-question limit to the request's.
-# jev-1.13.0 answered 98,364 tokens with the header; its limits were not searched.
+# jev-1.13.0 answered, with the header, a request at 98,364 tokens and one question at
+# 39,990; its limits were not searched.
 _REQUEST_LIMIT: Final = 65_536
 _QUESTION_LIMIT: Final = 32_768
 _LONG_CONTEXT_LIMIT: Final = 262_144

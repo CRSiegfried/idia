@@ -20,6 +20,24 @@
    "run": 1,
    "sha256": "dd6db2badfe21128dc6a83dfd99fdec10a836ccb741b2806e91a81b4b2df4ce2",
    "input_tokens": 98364
+  },
+  {
+   "family": "long-context-question-limit",
+   "parameters": {
+    "features": [
+     "long_context"
+    ],
+    "state": {
+     "kind": "prose",
+     "chars": 85000
+    },
+    "questions": {
+     "instruction": 76500
+    }
+   },
+   "run": 1,
+   "sha256": "2f6ed6b4bf94b2ce019013c92ae291f7db0b827a39ef6b20d12f3cd20ad91bdd",
+   "input_tokens": 39990
   }
  ]
 }
