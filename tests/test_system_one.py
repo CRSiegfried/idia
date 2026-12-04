@@ -347,12 +347,12 @@ _ENVELOPES: Final = {
         ],
     ),
     "json-state": (
-        State(parts=(JsonPart(value={"k": "\x01" * 1_000, "n": [1, 2, 3]}),)),
+        State(parts=(JsonPart(value={"k": "\x01" * 1_000, "n": (1, 2, 3)}),)),
         [Question(key="a", kind="noul", instruction="?")],
     ),
     "structured-instruction": (
         _X,
-        [Question(key="a", kind="noul", instruction={"task": "\x01" * 1_000, "n": [1, 2]})],
+        [Question(key="a", kind="noul", instruction={"task": "\x01" * 1_000, "n": (1, 2)})],
     ),
 }
 """A body heaviest in each thing the leaf adds to Fit's measure."""
