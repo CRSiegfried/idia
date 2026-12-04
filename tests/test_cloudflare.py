@@ -58,12 +58,21 @@ from idia.cloudflare import _router, cloudflare
 from idia.conformance import Success
 from idia.fit import _part_bytes, _question_bytes, _state_bytes
 from idia.providers.cloudflare import (
+    _CLAIRIC_IMAGE_MARKERS,
+    _CLAIRIC_MIN_IMAGE_AREA,
+    _CLAIRIC_PATCH,
+    _CLAIRIC_TEXT_CHARS,
     _CLEF_ID,  # pyright: ignore[reportPrivateUsage]
+    _CLEF_QUESTION_CHARS,
+    _CLEF_STATE_CHARS,
+    _ESCAPE_BYTES,
+    _IMAGE_TOKENS,
     Clairic,
     Clef,
     _building,
     _clairic_body,
     _clairic_body_bytes,
+    _clairic_image_tokens,
     _clef_body,
     _clef_body_bytes,
     _encode,
@@ -902,6 +911,7 @@ def _cassettes() -> Iterator[tuple[str, Path]]:
 
 def test_every_cassettes_body_is_within_its_measure_and_the_allowance() -> None:
     checked = 0
+    skipped: list[Path] = []
     for model, path in _cassettes():
         wire_request = load_cassette(path).wire_request
         try:
@@ -912,10 +922,24 @@ def test_every_cassettes_body_is_within_its_measure_and_the_allowance() -> None:
                 sent = _clef_sent(model, wire_request)
                 allowance = _DOCUMENTED[model] - _clef_body_bytes(model)
         except ProviderError:
-            continue  # a request the leaf refuses before sending
+            skipped.append(path)
+            continue
         assert sent <= _measure(wire_request) + allowance, path
         checked += 1
-    assert checked >= 40
+    assert skipped == []
+    assert checked == 45
+
+
+def test_an_images_token_cost_covers_the_bytes_its_entry_adds() -> None:
+    """An image's entry in the ``images`` array, the first's with the array's key, adds
+    fewer bytes than the text its tokens would otherwise have let the body add."""
+    entry = len(',"images":[{"content_type":"image/webp","base64":""}]')
+    clef_chars = max(_CLEF_STATE_CHARS, _CLEF_QUESTION_CHARS)
+    assert _IMAGE_TOKENS * clef_chars >= entry
+    patches = math.ceil(_CLAIRIC_MIN_IMAGE_AREA / _CLAIRIC_PATCH**2)
+    smallest = patches + _CLAIRIC_IMAGE_MARKERS
+    assert _clairic_image_tokens(ImagePart(data=png_header(255, 255))) == smallest
+    assert smallest * _ESCAPE_BYTES * _CLAIRIC_TEXT_CHARS >= entry
 
 
 @pytest.mark.parametrize("size", [3 * 1_000, 3 * 1_000 + 1, 3 * 1_000 + 2])

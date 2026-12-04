@@ -193,16 +193,19 @@ _CLAIRIC_IMAGE_TOKENS: Final = 4_098
 # ``{"model":,"state":,"questions":}`` and the model's quoted name. Clairic's counts the
 # text unescaped at 3 characters a token, and a control character is sent as 6 bytes where
 # Fit measures 1, so at most 15 bytes a token past the overhead and the cheapest field, and
-# 113 bytes besides: the body's keys and its date, a field's keys and type and its name
-# replaced, as reached by a duration field asked of a state of control characters. An
-# image costs Clairic at least 66 tokens, which would allow more than its entry adds.
+# besides the body's keys and its date, a field's keys and type and its name replaced, as
+# reached by a duration field asked of a state of control characters. That rests on its
+# record's one text part: several would each add their own quotes. An image costs Clairic
+# at least 66 tokens, which would allow more than its entry adds. A rate made fractional by
+# calibration rounds the bytes added up.
 _CLEF_BODY_LIMIT: Final = 13 * 1024 * 1024
 _CLAIRIC_BODY_LIMIT: Final = 16 * 1024 * 1024
 _CLEF_FRAME_BYTES: Final = len('{"model":,"state":,"questions":}')
 _ESCAPE_BYTES: Final = 5
 """What a control character adds when sent: its 6-byte escape, such as ``\\u0001``, where
 Fit measures 1."""
-_CLAIRIC_FRAME_BYTES: Final = 113
+_REFERENCE_DATE_SENT: Final = "2026-01-01"
+"""A ``reference_date`` as sent: every ISO date is as long."""
 
 
 def _admitted_tokens(limit: int) -> int:
@@ -214,17 +217,32 @@ def _clef_body_bytes(model: str) -> int:
     """The body limit a Clef record declares: the documented limit less the most a body it
     admits adds to Fit's measure."""
     chars = max(_CLEF_STATE_CHARS, _CLEF_QUESTION_CHARS)
-    added = chars * (_admitted_tokens(_CLEF_MODELS[model]) - _CLEF_OVERHEAD)
+    tokens = _admitted_tokens(_CLEF_MODELS[model]) - _CLEF_OVERHEAD
+    added = math.ceil(Fraction(str(chars)) * tokens)
     return _CLEF_BODY_LIMIT - added - _CLEF_FRAME_BYTES - len(json.dumps(model))
 
 
 def _clairic_body_bytes() -> int:
     """The body limit Clairic's record declares: the documented limit less the most a body
     it admits adds to Fit's measure."""
-    room = (
-        _admitted_tokens(_CLAIRIC_TOKENS) - _CLAIRIC_OVERHEAD - min(_CLAIRIC_FIELD_TOKENS.values())
+    cheapest = min(_CLAIRIC_FIELD_TOKENS.values())
+    longest = max(
+        (name for name, tokens in _CLAIRIC_FIELD_TOKENS.items() if tokens == cheapest), key=len
     )
-    added = _ESCAPE_BYTES * _CLAIRIC_TEXT_CHARS * room + _CLAIRIC_FRAME_BYTES
+    room = _admitted_tokens(_CLAIRIC_TOKENS) - _CLAIRIC_OVERHEAD - cheapest
+    # The body around an empty state and one empty instruction of the cheapest field with
+    # the longest type name, sent as ``f0`` for a one-character name Clairic does not take.
+    frame = len(
+        _encode(
+            {
+                "model": _CLAIRIC_MODEL,
+                "state": "",
+                "fields": {"f0": {"type": longest, "instructions": ""}},
+                _REFERENCE_DATE: _REFERENCE_DATE_SENT,
+            }
+        )
+    ) - len("-")
+    added = math.ceil(Fraction(str(_CLAIRIC_TEXT_CHARS)) * _ESCAPE_BYTES * room) + frame
     return _CLAIRIC_BODY_LIMIT - added
 
 
