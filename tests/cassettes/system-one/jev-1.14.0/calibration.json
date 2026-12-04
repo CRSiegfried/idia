@@ -1,6 +1,6 @@
 {
  "model": "jev-1.14.0",
- "about": "Each body's parameters, rebuilt by tests/_system_one_calibration.py, the SHA-256 of the body sent, and the input tokens the wire counted, or its refusal.",
+ "about": "Each body's parameters, rebuilt by tests/_system_one_calibration.py, the features it was sent with among them, the SHA-256 of the body sent, and the input tokens the wire counted, or its refusal.",
  "measurements": [
   {
    "family": "overhead",
@@ -1268,6 +1268,807 @@
    "run": 1,
    "sha256": "97516a2970441b9d74842ad85b312a9996843fdcf0efd381f05b81481186daf7",
    "input_tokens": 65744
+  },
+  {
+   "family": "long-context-check",
+   "parameters": {
+    "features": [
+     "long_context"
+    ],
+    "state": {
+     "kind": "prose",
+     "chars": 42000
+    },
+    "questions": {
+     "count": 40,
+     "instruction": 8950
+    }
+   },
+   "run": 1,
+   "sha256": "82bc1587d8e5f53677990d7cfdc43f45b8fd12d2e9fb235188e74ef9b1cccb90",
+   "input_tokens": 98364
+  },
+  {
+   "family": "long-context-request-limit",
+   "parameters": {
+    "features": [
+     "long_context"
+    ],
+    "state": {
+     "kind": "prose",
+     "chars": 42000
+    },
+    "questions": {
+     "count": 40,
+     "instruction": 24000
+    }
+   },
+   "run": 1,
+   "sha256": "a7c137cd0b471ed9f67437dbf5ffe713c724f27f6635effaa8c7bd658e0f6fe9",
+   "input_tokens": 246164
+  },
+  {
+   "family": "long-context-request-limit",
+   "parameters": {
+    "features": [
+     "long_context"
+    ],
+    "state": {
+     "kind": "prose",
+     "chars": 42000
+    },
+    "questions": {
+     "count": 40,
+     "instruction": 25518
+    }
+   },
+   "run": 1,
+   "sha256": "497ed2b8b227d86f644855878d70f83eaccf1f2efd580a7cb10f512944799594",
+   "input_tokens": 261204
+  },
+  {
+   "family": "long-context-request-limit",
+   "parameters": {
+    "features": [
+     "long_context"
+    ],
+    "state": {
+     "kind": "prose",
+     "chars": 42000
+    },
+    "questions": {
+     "count": 40,
+     "instruction": 25624
+    }
+   },
+   "run": 1,
+   "sha256": "baf955cf0c4dbb8d5f818af42f6f263413c256c75fc4607d6930a30dab423a7d",
+   "input_tokens": 262244
+  },
+  {
+   "family": "long-context-request-limit",
+   "parameters": {
+    "features": [
+     "long_context"
+    ],
+    "state": {
+     "kind": "prose",
+     "chars": 42000
+    },
+    "questions": {
+     "count": 40,
+     "instruction": 25640
+    }
+   },
+   "run": 1,
+   "sha256": "b261f87c464b0865495ebf6345d33466c0ddc49cf578f19871596edec005cd8f",
+   "input_tokens": 262364
+  },
+  {
+   "family": "long-context-request-limit",
+   "parameters": {
+    "features": [
+     "long_context"
+    ],
+    "state": {
+     "kind": "prose",
+     "chars": 42000
+    },
+    "questions": {
+     "count": 40,
+     "instruction": 25679
+    }
+   },
+   "run": 1,
+   "sha256": "d6641e07717282983fb98f35750df7ca9607a6b3e5a59b51d1f64bd5c7239f2f",
+   "input_tokens": null,
+   "refused": {
+    "status": 400,
+    "body": {
+     "detail": {
+      "error_type": "max_tokens_exceeded"
+     }
+    }
+   }
+  },
+  {
+   "family": "long-context-request-limit",
+   "parameters": {
+    "features": [
+     "long_context"
+    ],
+    "state": {
+     "kind": "prose",
+     "chars": 42000
+    },
+    "questions": {
+     "count": 40,
+     "instruction": 25659
+    }
+   },
+   "run": 1,
+   "sha256": "8060b33f73f33a274a0e9a879753cb0f7d7ae8fe30dae23f07543573fe3f213a",
+   "input_tokens": null,
+   "refused": {
+    "status": 400,
+    "body": {
+     "detail": {
+      "error_type": "max_tokens_exceeded"
+     }
+    }
+   }
+  },
+  {
+   "family": "long-context-request-limit",
+   "parameters": {
+    "features": [
+     "long_context"
+    ],
+    "state": {
+     "kind": "prose",
+     "chars": 42000
+    },
+    "questions": {
+     "count": 40,
+     "instruction": 25649
+    }
+   },
+   "run": 1,
+   "sha256": "8c114d66c5664f517d0a81dc9df853d50e8a15909d831d8b50d9115350509414",
+   "input_tokens": null,
+   "refused": {
+    "status": 400,
+    "body": {
+     "detail": {
+      "error_type": "max_tokens_exceeded"
+     }
+    }
+   }
+  },
+  {
+   "family": "long-context-request-limit",
+   "parameters": {
+    "features": [
+     "long_context"
+    ],
+    "state": {
+     "kind": "prose",
+     "chars": 42000
+    },
+    "questions": {
+     "count": 40,
+     "instruction": 25644
+    }
+   },
+   "run": 1,
+   "sha256": "20a4a322a922b72e8bbc19972438e6739acc6edf08c2e7c0316079175e79d504",
+   "input_tokens": null,
+   "refused": {
+    "status": 400,
+    "body": {
+     "detail": {
+      "error_type": "max_tokens_exceeded"
+     }
+    }
+   }
+  },
+  {
+   "family": "long-context-request-limit",
+   "parameters": {
+    "features": [
+     "long_context"
+    ],
+    "state": {
+     "kind": "prose",
+     "chars": 42000
+    },
+    "questions": {
+     "count": 40,
+     "instruction": 25642
+    }
+   },
+   "run": 1,
+   "sha256": "51fc6da31a71e6673b99acb7c1c6bf7f9c7d7abfe7b3f984bc477e22f026433b",
+   "input_tokens": null,
+   "refused": {
+    "status": 400,
+    "body": {
+     "detail": {
+      "error_type": "max_tokens_exceeded"
+     }
+    }
+   }
+  },
+  {
+   "family": "long-context-question-limit",
+   "parameters": {
+    "features": [
+     "long_context"
+    ],
+    "state": {
+     "kind": "prose",
+     "chars": 85000
+    },
+    "questions": {
+     "instruction": 76500
+    }
+   },
+   "run": 1,
+   "sha256": "8c8a08142a7ebc892d1b582851bc024a731751a4c08dfab48fa4baf6407c80b0",
+   "input_tokens": 39990
+  },
+  {
+   "family": "long-context-question-limit",
+   "parameters": {
+    "features": [
+     "long_context"
+    ],
+    "state": {
+     "kind": "prose",
+     "chars": 85000
+    },
+    "questions": {
+     "instruction": 125243
+    }
+   },
+   "run": 1,
+   "sha256": "b4b89e425fe7ff50b61b00e863c3d6a1b84d91f7de94a1b1f4fd07f7a28b3b28",
+   "input_tokens": 52199
+  },
+  {
+   "family": "long-context-question-limit",
+   "parameters": {
+    "features": [
+     "long_context"
+    ],
+    "state": {
+     "kind": "prose",
+     "chars": 85000
+    },
+    "questions": {
+     "instruction": 178751
+    }
+   },
+   "run": 1,
+   "sha256": "4f2fdc4ab24357db7de8c5cf93502b8561ea42b9ac5a4dfec00492f2f710772f",
+   "input_tokens": 65459
+  },
+  {
+   "family": "long-context-question-limit",
+   "parameters": {
+    "features": [
+     "long_context"
+    ],
+    "state": {
+     "kind": "prose",
+     "chars": 85000
+    },
+    "questions": {
+     "instruction": 442989
+    }
+   },
+   "run": 1,
+   "sha256": "b6212753a99818e95410f74551a3d1b625a4a09458f396d658281384e17fb681",
+   "input_tokens": 131505
+  },
+  {
+   "family": "long-context-question-limit",
+   "parameters": {
+    "features": [
+     "long_context"
+    ],
+    "state": {
+     "kind": "prose",
+     "chars": 85000
+    },
+    "questions": {
+     "instruction": 964027
+    }
+   },
+   "run": 1,
+   "sha256": "d00d861915caafacb0e8eb52cd3c20fde249405e4fea201d88ea359e46d19da8",
+   "input_tokens": 260859
+  },
+  {
+   "family": "long-context-question-limit",
+   "parameters": {
+    "features": [
+     "long_context"
+    ],
+    "state": {
+     "kind": "prose",
+     "chars": 85000
+    },
+    "questions": {
+     "instruction": 969678
+    }
+   },
+   "run": 1,
+   "sha256": "fa0b4d72604fdecfa5a2bb1daefa04790a6721bd31e11a7b9cc3fb8fa1930f71",
+   "input_tokens": 262287
+  },
+  {
+   "family": "long-context-question-limit",
+   "parameters": {
+    "features": [
+     "long_context"
+    ],
+    "state": {
+     "kind": "prose",
+     "chars": 85000
+    },
+    "questions": {
+     "instruction": 970149
+    }
+   },
+   "run": 1,
+   "sha256": "cf7a3ac2dd5ce664f10d3f623448d8a48480c339e89c3355f300e7065db7c554",
+   "input_tokens": 262394
+  },
+  {
+   "family": "long-context-question-limit",
+   "parameters": {
+    "features": [
+     "long_context"
+    ],
+    "state": {
+     "kind": "prose",
+     "chars": 85000
+    },
+    "questions": {
+     "instruction": 971500
+    }
+   },
+   "run": 1,
+   "sha256": "af2968cd4818e89e359a7025c216c0dce5941ca530ddda696198cf2053f084a8",
+   "input_tokens": null,
+   "refused": {
+    "status": 400,
+    "body": {
+     "detail": {
+      "error_type": "max_tokens_exceeded"
+     }
+    }
+   }
+  },
+  {
+   "family": "long-context-question-limit",
+   "parameters": {
+    "features": [
+     "long_context"
+    ],
+    "state": {
+     "kind": "prose",
+     "chars": 85000
+    },
+    "questions": {
+     "instruction": 970824
+    }
+   },
+   "run": 1,
+   "sha256": "9bf6b8903c849db5016583c6659c7efc3bda6d6aa8a6084a0d2c9102ae4276b9",
+   "input_tokens": null,
+   "refused": {
+    "status": 400,
+    "body": {
+     "detail": {
+      "error_type": "max_tokens_exceeded"
+     }
+    }
+   }
+  },
+  {
+   "family": "long-context-question-limit",
+   "parameters": {
+    "features": [
+     "long_context"
+    ],
+    "state": {
+     "kind": "prose",
+     "chars": 85000
+    },
+    "questions": {
+     "instruction": 970486
+    }
+   },
+   "run": 1,
+   "sha256": "9e59a64dd8613eca0a09ea5fa45c5fcf92c3efcece2a916bfbbc4474b176ba06",
+   "input_tokens": null,
+   "refused": {
+    "status": 400,
+    "body": {
+     "detail": {
+      "error_type": "max_tokens_exceeded"
+     }
+    }
+   }
+  },
+  {
+   "family": "long-context-question-limit",
+   "parameters": {
+    "features": [
+     "long_context"
+    ],
+    "state": {
+     "kind": "prose",
+     "chars": 85000
+    },
+    "questions": {
+     "instruction": 970317
+    }
+   },
+   "run": 1,
+   "sha256": "1976bc8b42cdd49f430631b361ddbe2f6193dcd38779608efb19e89295f6b180",
+   "input_tokens": null,
+   "refused": {
+    "status": 400,
+    "body": {
+     "detail": {
+      "error_type": "max_tokens_exceeded"
+     }
+    }
+   }
+  },
+  {
+   "family": "long-context-question-limit",
+   "parameters": {
+    "features": [
+     "long_context"
+    ],
+    "state": {
+     "kind": "prose",
+     "chars": 85000
+    },
+    "questions": {
+     "instruction": 970233
+    }
+   },
+   "run": 1,
+   "sha256": "d76ffaadb5410e6eb1445dfcf3a7ef85d33e69df40eb509d4bfcb2badfaee39b",
+   "input_tokens": null,
+   "refused": {
+    "status": 400,
+    "body": {
+     "detail": {
+      "error_type": "max_tokens_exceeded"
+     }
+    }
+   }
+  },
+  {
+   "family": "long-context-question-limit",
+   "parameters": {
+    "features": [
+     "long_context"
+    ],
+    "state": {
+     "kind": "prose",
+     "chars": 85000
+    },
+    "questions": {
+     "instruction": 970191
+    }
+   },
+   "run": 1,
+   "sha256": "7e7d031ec9449dd191751d2db2cd3dc49747bfa70e974063b9440b380f832b87",
+   "input_tokens": null,
+   "refused": {
+    "status": 400,
+    "body": {
+     "detail": {
+      "error_type": "max_tokens_exceeded"
+     }
+    }
+   }
+  },
+  {
+   "family": "long-context-question-limit",
+   "parameters": {
+    "features": [
+     "long_context"
+    ],
+    "state": {
+     "kind": "prose",
+     "chars": 85000
+    },
+    "questions": {
+     "instruction": 970170
+    }
+   },
+   "run": 1,
+   "sha256": "3081e53b46ab63c3c7c0cc92bb7cbaacced6ac86d9dbf72297d79e7301c50f9b",
+   "input_tokens": 262399
+  },
+  {
+   "family": "long-context-question-limit",
+   "parameters": {
+    "features": [
+     "long_context"
+    ],
+    "state": {
+     "kind": "prose",
+     "chars": 85000
+    },
+    "questions": {
+     "instruction": 970180
+    }
+   },
+   "run": 1,
+   "sha256": "7d10ee44a155c48e03418fdb2efa56c42f8bfa908644272930ce851524e42c17",
+   "input_tokens": null,
+   "refused": {
+    "status": 400,
+    "body": {
+     "detail": {
+      "error_type": "max_tokens_exceeded"
+     }
+    }
+   }
+  },
+  {
+   "family": "long-context-question-limit",
+   "parameters": {
+    "features": [
+     "long_context"
+    ],
+    "state": {
+     "kind": "prose",
+     "chars": 85000
+    },
+    "questions": {
+     "instruction": 970175
+    }
+   },
+   "run": 1,
+   "sha256": "586c78d1b2b3ba485222b173680965e0d1d9d903a0c3b0fea083af793af44319",
+   "input_tokens": null,
+   "refused": {
+    "status": 400,
+    "body": {
+     "detail": {
+      "error_type": "max_tokens_exceeded"
+     }
+    }
+   }
+  },
+  {
+   "family": "long-context-question-limit",
+   "parameters": {
+    "features": [
+     "long_context"
+    ],
+    "state": {
+     "kind": "prose",
+     "chars": 85000
+    },
+    "questions": {
+     "instruction": 970172
+    }
+   },
+   "run": 1,
+   "sha256": "43e3204a74fca182fa1968e20eafda4f3b69724799d5265bef17e475589e53b2",
+   "input_tokens": 262400
+  },
+  {
+   "family": "long-state",
+   "parameters": {
+    "features": [
+     "long_context"
+    ],
+    "state": {
+     "kind": "prose",
+     "chars": 406698
+    }
+   },
+   "run": 1,
+   "sha256": "cbd722b4ce82901bf86a2c3566974a41ab8e1621d1099de5755e27947123e83f",
+   "input_tokens": 101720
+  },
+  {
+   "family": "long-state",
+   "parameters": {
+    "features": [
+     "long_context"
+    ],
+    "state": {
+     "kind": "prose",
+     "chars": 569815
+    }
+   },
+   "run": 1,
+   "sha256": "1f33ec66446cf486628180dab603aa8efcd0e01d3215e6929f143aabfc95251d",
+   "input_tokens": 142493
+  },
+  {
+   "family": "long-state",
+   "parameters": {
+    "features": [
+     "long_context"
+    ],
+    "state": {
+     "kind": "prose",
+     "chars": 712542
+    }
+   },
+   "run": 1,
+   "sha256": "14e3ce34a4caf733574dfd50a8d38e634408eb24e3b615991304128d4f998888",
+   "input_tokens": 177868
+  },
+  {
+   "family": "long-state",
+   "parameters": {
+    "features": [
+     "long_context"
+    ],
+    "state": {
+     "kind": "prose",
+     "chars": 1018386
+    }
+   },
+   "run": 1,
+   "sha256": "d39bd0d31a7235a85e042fa9f3a10b6062cd915e95cdc56f20936c8018a8fe2b",
+   "input_tokens": 254609
+  },
+  {
+   "family": "long-state",
+   "parameters": {
+    "features": [
+     "long_context"
+    ],
+    "state": {
+     "kind": "cjk",
+     "chars": 93944
+    }
+   },
+   "run": 1,
+   "sha256": "c4781a95bed28250815414c7c761e53f861b2bce77cacdc56129231a50a5f340",
+   "input_tokens": 100221
+  },
+  {
+   "family": "long-state",
+   "parameters": {
+    "features": [
+     "long_context"
+    ],
+    "state": {
+     "kind": "cjk",
+     "chars": 164593
+    }
+   },
+   "run": 1,
+   "sha256": "4bb92e1bfec5f6ab8f719f2f4da42cfda808577b09e289ffed670cc5c3b1f703",
+   "input_tokens": 175378
+  },
+  {
+   "family": "long-state",
+   "parameters": {
+    "features": [
+     "long_context"
+    ],
+    "state": {
+     "kind": "cjk",
+     "chars": 197562
+    }
+   },
+   "run": 1,
+   "sha256": "a3b7ee12f01c488bddc1d6a2c83dd2ce4ebe85561a172896498a89b30b1b4d96",
+   "input_tokens": 210357
+  },
+  {
+   "family": "long-state",
+   "parameters": {
+    "features": [
+     "long_context"
+    ],
+    "state": {
+     "kind": "cjk",
+     "chars": 235241
+    }
+   },
+   "run": 1,
+   "sha256": "4da1f17a5d0810057bf48bff2e37740f897d4fd520682b1ad83bbfb187f3abf5",
+   "input_tokens": 250397
+  },
+  {
+   "family": "long-state",
+   "parameters": {
+    "features": [
+     "long_context"
+    ],
+    "state": {
+     "kind": "records",
+     "chars": 174112
+    }
+   },
+   "run": 1,
+   "sha256": "55137f0772c848c89ed385807d318960edb92afa7551618c410c6ffd22471d41",
+   "input_tokens": 100097
+  },
+  {
+   "family": "long-state",
+   "parameters": {
+    "features": [
+     "long_context"
+    ],
+    "state": {
+     "kind": "records",
+     "chars": 305047
+    }
+   },
+   "run": 1,
+   "sha256": "6efbb531e8d82b3512a7af9e5484fe7927f86cc5b559ac813239dd71751ad8d6",
+   "input_tokens": 175087
+  },
+  {
+   "family": "long-state",
+   "parameters": {
+    "features": [
+     "long_context"
+    ],
+    "state": {
+     "kind": "records",
+     "chars": 366150
+    }
+   },
+   "run": 1,
+   "sha256": "e453f5ec2a023d6fa7f86b88e4b8b4d7b0327b16766196bd009e296d991092f9",
+   "input_tokens": 210256
+  },
+  {
+   "family": "long-state",
+   "parameters": {
+    "features": [
+     "long_context"
+    ],
+    "state": {
+     "kind": "records",
+     "chars": 435982
+    }
+   },
+   "run": 1,
+   "sha256": "2c0d2b9eb68a406ab348eb2e4a9baee15b5f811ca35ece852fd4e794cec278d1",
+   "input_tokens": 250502
+  },
+  {
+   "family": "long-state",
+   "parameters": {
+    "features": [
+     "long_context"
+    ],
+    "state": {
+     "kind": "prose",
+     "chars": 42000
+    },
+    "questions": {
+     "kind": "choice",
+     "labels": 8,
+     "described": 100,
+     "count": 400
+    }
+   },
+   "run": 1,
+   "sha256": "52234762b0b54bc3baeffaad4ab8b4470859dc046ef61a9bc88c6d310b0e8b80",
+   "input_tokens": 131284
   }
  ]
 }

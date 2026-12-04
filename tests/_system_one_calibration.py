@@ -5,9 +5,12 @@ rebuilds it from them the same on every run: its text is drawn from fixed word l
 linear congruential generator written here, never by a random module whose sequence could
 change between Python versions. The parameters are::
 
-    {"state": {"kind": "x" | "prose" | "records" | "latin" | "cjk", "chars": n},
+    {"features": ["long_context", "images"],
+     "state": {"kind": "x" | "prose" | "records" | "latin" | "cjk" | "picture",
+               "chars": n, "plant": bool, "width": n, "height": n},
      "questions": {"count": n, "kind": "noul" | "choice" | "score", "labels": n,
-                   "described": n, "instruction": n, "structured": bool}}
+                   "described": n, "instruction": n, "structured": bool,
+                   "asks": bool, "known": bool, "picture": "noul" | "box"}}
 
 ``state.chars`` is the length of the text, or of the compact JSON of a ``records`` value,
 at least the length asked and close to it; ``x`` is the one-character state ``"x"``.
@@ -16,7 +19,17 @@ instruction ``"?"`` or ``instruction`` characters of prose, or, ``structured``, 
 of about that length; a ``choice`` of ``labels`` labels and a ``score`` of ``labels`` levels,
 and a ``noul`` of none, or of ``yes`` and ``no`` when ``described``; each label described in
 ``described`` characters of prose, or undescribed at 0. Absent members take these defaults:
-the ``x`` state and one undescribed ``noul`` asking ``"?"``.
+the ``x`` state and one undescribed ``noul`` asking ``"?"``, and no feature.
+
+``features`` names the opt-in features the leaf was built with; they add headers and
+change nothing in the body, but a body sent with other features is another measurement.
+The other members build the bodies that compare the leaf with a feature on and off:
+``plant`` puts the words of :data:`PRESENT` into a ``prose`` state, each a fixed number of
+times; ``asks`` makes each question a real one of its kind, varying by its place, a
+``choice`` over ``labels`` topics and a ``score`` over five levels, with ``instruction``
+characters of prose after it; ``known`` makes each question one whose answer the planted
+state fixes, which :func:`known_answers` gives; ``picture`` is the test card at ``width``
+by ``height`` pixels, and the questions ``picture`` asks of it, ``count`` of them.
 
 ``tests/cassettes/system-one/<model>/calibration.json``, which
 ``scripts/calibrate_system_one.py`` writes from a live run, holds each body's parameters,
@@ -33,11 +46,12 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Final
 
-from idia import JsonPart, JsonValue, Label, Question, State, TextPart, WireRequest
+from idia import ImagePart, JsonPart, JsonValue, Label, Question, State, TextPart, WireRequest
 from idia.providers.system_one import (
     _body,  # pyright: ignore[reportPrivateUsage]
     _sent,  # pyright: ignore[reportPrivateUsage]
 )
+from tests._http import features_dir
 
 
 def _words(text: str) -> tuple[str, ...]:
@@ -117,6 +131,43 @@ _CJK: Final = (
     "北少关并内加化由却代军产入先山五太水万市眼体别处总才场师书比住员九笑性通目华报立马命张活难"
     "ひらがなのカタカナでとはをにがあるいうえお"
 )
+
+PRESENT: Final = ("zebra", "violin", "glacier", "saxophone", "kangaroo", "lighthouse")
+"""The words a planted state names, :data:`PLANTED` times each in order."""
+PLANTED: Final = (1, 2, 3, 4, 1, 2)
+ABSENT: Final = ("penguin", "trumpet", "volcano", "harmonica", "giraffe", "windmill")
+"""Words no generated text holds."""
+KNOWN: Final = tuple(word for pair in zip(PRESENT, ABSENT, strict=True) for word in pair)
+"""The words the ``known`` questions ask about, in order: present and absent by turns."""
+
+_NOUL_ASKS: Final = (
+    "Does the caller sound frustrated?",
+    "Is a refund mentioned?",
+    "Does anyone give a reference number?",
+    "Is the conversation about a delivery?",
+    "Does the agent apologise?",
+)
+_CHOICE_ASKS: Final = (
+    "Which topic is the text mostly about?",
+    "Which topic does the text mention least?",
+    "Which department should handle this?",
+    "Which topic comes up first?",
+    "Which topic would a summary lead with?",
+)
+_SCORE_ASKS: Final = (
+    "How formal is the text?",
+    "How frustrated is the caller?",
+    "How far is the issue resolved?",
+    "How technical is the text?",
+    "How polite is the agent?",
+)
+_TOPICS: Final = _words(
+    "billing delivery broadband mortgage insurance refund warranty password appointment "
+    "complaint cancellation upgrade outage meter tariff parcel boiler voucher overdraft "
+    "subscription installation renewal fraud travel pension tax payroll recruitment "
+    "marketing legal maintenance catering"
+)
+_LEVELS: Final = ("very low", "low", "middling", "high", "very high")
 
 _EMOJI: Final = ("😀", "🎉", "🚀", "🌧️", "☀️", "📦", "✅", "❤️", "🍎", "🐼")
 
@@ -242,14 +293,43 @@ def compact(value: JsonValue) -> str:
     return _sent(value)
 
 
+def planted(text: str) -> str:
+    """``text`` with each word of :data:`PRESENT` put in, after a space, its
+    :data:`PLANTED` number of times, at places spread evenly through it."""
+    words = [word for word, times in zip(PRESENT, PLANTED, strict=True) for _ in range(times)]
+    draw = _Draw(9)
+    for i in range(len(words) - 1, 0, -1):
+        j = draw.below(i + 1)
+        words[i], words[j] = words[j], words[i]
+    out = text
+    for n in range(len(words), 0, -1):
+        at = out.find(" ", len(text) * n // (len(words) + 1))
+        at = len(out) if at < 0 else at
+        out = f"{out[:at]} {words[n - 1]}{out[at:]}"
+    return out
+
+
+def _picture(spec: Parameters) -> State:
+    from tests._system_one_cases import PICTURE, png
+
+    image = ImagePart(
+        data=png(int(spec.get("width", 320)), int(spec.get("height", 320))), media_type="image/png"
+    )
+    return State(parts=(PICTURE.parts[0], image))
+
+
 def _state(spec: Parameters) -> State:
     kind = spec.get("kind", "x")
     chars = int(spec.get("chars", 1))
     if kind == "x":
         return State(parts=(TextPart(text="x"),))
+    if kind == "picture":
+        return _picture(spec)
     if kind == "records":
         return State(parts=(JsonPart(value=records(chars)),))
     text = {"prose": prose, "latin": latin, "cjk": cjk}[kind](chars)
+    if spec.get("plant", False):
+        text = planted(text)
     return State(parts=(TextPart(text=text),))
 
 
@@ -289,17 +369,89 @@ def _labels(spec: Parameters) -> tuple[Label, ...]:
     return tuple(Label(name=f"level {i}", description=description(i)) for i in range(count))
 
 
+def _ask(spec: Parameters, i: int) -> Question:
+    """The ``i``-th real question of an ``asks`` body."""
+    kind = spec.get("kind", "noul")
+    asks = {"noul": _NOUL_ASKS, "choice": _CHOICE_ASKS, "score": _SCORE_ASKS}[kind]
+    instruction = asks[i % len(asks)]
+    if int(spec.get("instruction", 0)):
+        instruction += " Background to the question: " + prose(int(spec["instruction"]), seed=5)
+    labels: tuple[Label, ...] = ()
+    if kind == "choice":
+        labels = tuple(Label(name=topic) for topic in _TOPICS[: int(spec.get("labels", 4))])
+    elif kind == "score":
+        labels = tuple(Label(name=level) for level in _LEVELS)
+    return Question(key=f"q{i:02d}", kind=kind, instruction=instruction, labels=labels)
+
+
+def _known(kind: str, i: int) -> Question:
+    """The ``i``-th question of a ``known`` body, its answer fixed by the planted state."""
+    word = KNOWN[i % len(KNOWN)]
+    if kind == "noul":
+        return Question(
+            key=f"q{i:02d}", kind="noul", instruction=f"Does the text name the word '{word}'?"
+        )
+    if kind == "choice":
+        named = [PRESENT[i % 6], ABSENT[i % 6], ABSENT[(i + 1) % 6], ABSENT[(i + 2) % 6]]
+        turn = i % 4
+        return Question(
+            key=f"q{i:02d}",
+            kind="choice",
+            instruction="Which of these words does the text name?",
+            labels=tuple(Label(name=name) for name in named[turn:] + named[:turn]),
+        )
+    return Question(
+        key=f"q{i:02d}",
+        kind="score",
+        instruction=f"How many times does the text name the word '{word}'?",
+        labels=tuple(
+            Label(name=str(n), description=f"named {n} time{'' if n == 1 else 's'}")
+            for n in range(5)
+        ),
+    )
+
+
+def known_answers(parameters: Parameters) -> dict[str, str]:
+    """The answer each question of a ``known`` body has by construction: ``yes`` or ``no``
+    for a ``noul``, the planted word for a ``choice``, the count for a ``score``."""
+    spec: Parameters = parameters.get("questions", {})
+    if not spec.get("known", False):
+        return {}
+    kind = spec.get("kind", "noul")
+    answers: dict[str, str] = {}
+    for i in range(int(spec.get("count", 1))):
+        word = KNOWN[i % len(KNOWN)]
+        times = PLANTED[PRESENT.index(word)] if word in PRESENT else 0
+        answers[f"q{i:02d}"] = {
+            "noul": "yes" if times else "no",
+            "choice": PRESENT[i % 6],
+            "score": str(times),
+        }[kind]
+    return answers
+
+
 def wire_request(parameters: Parameters) -> WireRequest:
     """The wire request a measured body was sent as, rebuilt from its parameters."""
     spec: Parameters = parameters.get("questions", {})
+    state = _state(parameters.get("state", {}))
+    count = int(spec.get("count", 1))
+    if "picture" in spec:
+        from tests._system_one_cases import PICTURE_QUESTIONS
+
+        return WireRequest(state=state, questions=PICTURE_QUESTIONS[spec["picture"]][:count])
+    if spec.get("asks", False):
+        return WireRequest(state=state, questions=tuple(_ask(spec, i) for i in range(count)))
+    if spec.get("known", False):
+        kind = spec.get("kind", "noul")
+        return WireRequest(state=state, questions=tuple(_known(kind, i) for i in range(count)))
     instruction = _instruction(spec)
     labels = _labels(spec)
     kind = spec.get("kind", "noul")
     questions = tuple(
         Question(key=f"q{i:02d}", kind=kind, instruction=instruction, labels=labels)
-        for i in range(int(spec.get("count", 1)))
+        for i in range(count)
     )
-    return WireRequest(state=_state(parameters.get("state", {})), questions=questions)
+    return WireRequest(state=state, questions=questions)
 
 
 def sent(model: str, request: WireRequest) -> bytes:
@@ -317,9 +469,20 @@ def calibration_path(model: str) -> Path:
     return CASSETTES / model / "calibration.json"
 
 
-def cassette_path(model: str, name: str) -> Path:
-    """A measured body kept whole, out of the harness's served cassettes."""
-    return CASSETTES / model / "base" / "calibration" / f"{name}.json"
+def features(parameters: Parameters) -> frozenset[str]:
+    """The opt-in features a measured body was sent with: none when absent."""
+    return frozenset(parameters.get("features", ()))
+
+
+def cassette_path(model: str, name: str, features: frozenset[str] = frozenset()) -> Path:
+    """A measured body kept whole, out of the harness's served cassettes: under the
+    directory of the features it was sent with."""
+    return CASSETTES / model / features_dir(features) / "calibration" / f"{name}.json"
+
+
+def comparison_path(model: str) -> Path:
+    """The bodies sent with the long-context feature off and on, and what came back."""
+    return CASSETTES / model / "long-context-comparison.json"
 
 
 def load(model: str) -> list[dict[str, Any]]:

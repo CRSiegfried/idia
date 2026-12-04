@@ -1028,11 +1028,28 @@ def test_each_half_of_a_request_estimates_no_more_than_the_whole() -> None:
             assert estimator.estimate(request.state, half).tokens <= whole, len(questions)
 
 
-def _refused_as_too_large(family: str) -> list[Request]:
-    """Each body of ``family`` the wire refused as too large, as a request."""
+_LIMIT_SEARCHES: Final = [
+    pytest.param("question-limit", "request-limit", frozenset[str](), id="base"),
+    pytest.param(
+        "long-context-question-limit",
+        "long-context-request-limit",
+        frozenset({"long_context"}),
+        id="long_context",
+    ),
+]
+"""Each search for the wire's limits: its families and the features its bodies were sent
+with, which build the record preflight is held to."""
+
+
+def _refused_as_too_large(family: str, features: frozenset[str]) -> list[Request]:
+    """Each body of ``family`` the wire refused as too large, as a request; every body of
+    the family was sent with ``features``."""
     requests: list[Request] = []
     for measured in _MEASURED:
-        if measured["family"] == family and measured["input_tokens"] is None:
+        if measured["family"] != family:
+            continue
+        assert calibration.features(measured["parameters"]) == features
+        if measured["input_tokens"] is None:
             assert measured["refused"] == _TOO_LARGE
             asked = calibration.wire_request(measured["parameters"])
             deadline = Deadline.after(5)
@@ -1043,17 +1060,27 @@ def _refused_as_too_large(family: str) -> list[Request]:
     return requests
 
 
-def test_preflight_refuses_each_question_the_wire_refused_as_too_large() -> None:
-    leaf = SystemOne(api_key="k", model=_CALIBRATED)
-    for request in _refused_as_too_large("question-limit"):
+def _calibrated(features: frozenset[str]) -> SystemOne:
+    return SystemOne(api_key="k", model=_CALIBRATED, long_context="long_context" in features)
+
+
+@pytest.mark.parametrize(("question", "request_family", "features"), _LIMIT_SEARCHES)
+def test_preflight_refuses_each_question_the_wire_refused_as_too_large(
+    question: str, request_family: str, features: frozenset[str]
+) -> None:
+    leaf = _calibrated(features)
+    for request in _refused_as_too_large(question, features):
         with pytest.raises(DoesNotFit) as raised:
             _preflight(request, leaf.capabilities, leaf.estimator, Fail())
         assert raised.value.check == "max_question_tokens"
 
 
-def test_preflight_splits_each_request_the_wire_refused_as_too_large() -> None:
-    leaf = SystemOne(api_key="k", model=_CALIBRATED)
-    for request in _refused_as_too_large("request-limit"):
+@pytest.mark.parametrize(("question", "request_family", "features"), _LIMIT_SEARCHES)
+def test_preflight_splits_each_request_the_wire_refused_as_too_large(
+    question: str, request_family: str, features: frozenset[str]
+) -> None:
+    leaf = _calibrated(features)
+    for request in _refused_as_too_large(request_family, features):
         plan = _preflight(request, leaf.capabilities, leaf.estimator, Fail())
         assert len(plan.wire_requests) > 1
 
@@ -1072,16 +1099,63 @@ def test_each_calibration_cassette_is_the_body_sent_and_its_count_estimated(name
     assert answered.usage.input_tokens <= estimate.tokens
 
 
-def test_a_question_over_its_own_limit_is_refused_by_the_wire_as_too_large() -> None:
-    cassette = load_cassette(calibration.cassette_path(_CALIBRATED, "question-refused"))
+@pytest.mark.parametrize(
+    ("name", "features", "questions"),
+    [
+        pytest.param("question-refused", frozenset[str](), 1, id="base-question"),
+        pytest.param("question-refused", frozenset({"long_context"}), 1, id="long-question"),
+        pytest.param("request-refused", frozenset({"long_context"}), 40, id="long-request"),
+    ],
+)
+def test_a_body_over_a_limit_is_refused_by_the_wire_as_too_large(
+    name: str, features: frozenset[str], questions: int
+) -> None:
+    cassette = load_cassette(calibration.cassette_path(_CALIBRATED, name, features))
     request = cassette.wire_request
-    assert len(request.questions) == 1
+    assert len(request.questions) == questions
     response = cassette.response
     wire = Wire(response["body"], status=response["status"], headers=response["headers"])
-    error = _raised(wire.leaf(model=_CALIBRATED), request)
+    error = _raised(wire.leaf(model=_CALIBRATED, long_context="long_context" in features), request)
     assert (error.status_code, error.is_retryable, error.too_large) == (400, False, True)
     assert "max_tokens_exceeded" in error.message
     assert body_key(wire.body_sent) == body_key(cassette.request["body"])
+    sent_header = cassette.request["headers"].get("typesafe-danger-zone-long-context")
+    assert sent_header == ("true" if "long_context" in features else None)
+
+
+_COMPARED: Final = json.loads(calibration.comparison_path(_CALIBRATED).read_text(encoding="utf-8"))
+
+
+def test_each_compared_body_was_sent_off_and_on_by_turns_and_is_rebuilt_as_sent() -> None:
+    assert len(_COMPARED["bodies"]) == 31
+    for body in _COMPARED["bodies"]:
+        parameters = body["parameters"]
+        request = calibration.wire_request(parameters)
+        assert calibration.digest(_CALIBRATED, request) == body["sha256"], parameters
+        base = calibration.features(parameters)
+        sent = [frozenset(run["features"]) for run in sorted(body["runs"], key=_order)]
+        assert sent == [base, base | {"long_context"}] * 3, parameters
+        assert "long_context" not in base
+
+
+def _order(run: Mapping[str, Any]) -> int:
+    return int(run["order"])
+
+
+def test_the_long_context_header_changes_no_count_and_no_model_reported() -> None:
+    """Each compared body was counted the same and answered by the same model on all six
+    sends; the estimate covers each count but that of a picture larger than the one the
+    image figure was measured at, 320 by 320."""
+    estimator = SystemOneEstimator()
+    for body in _COMPARED["bodies"]:
+        request = calibration.wire_request(body["parameters"])
+        [used] = {run["input_tokens"] for run in body["runs"]}
+        assert {run["model"] for run in body["runs"]} == {_CALIBRATED}
+        state = body["parameters"]["state"]
+        if state["kind"] == "picture" and (state["width"], state["height"]) != (320, 320):
+            continue
+        estimate = estimator.estimate(request.state, request.questions)
+        assert used <= estimate.tokens, body["parameters"]
 
 
 @pytest.mark.parametrize("configuration", CONFIGURATIONS, ids=lambda c: c.model)

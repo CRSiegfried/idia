@@ -1,0 +1,25 @@
+{
+ "model": "jev-1.13.0",
+ "about": "Each body's parameters, rebuilt by tests/_system_one_calibration.py, the features it was sent with among them, the SHA-256 of the body sent, and the input tokens the wire counted, or its refusal.",
+ "measurements": [
+  {
+   "family": "long-context-check",
+   "parameters": {
+    "features": [
+     "long_context"
+    ],
+    "state": {
+     "kind": "prose",
+     "chars": 42000
+    },
+    "questions": {
+     "count": 40,
+     "instruction": 8950
+    }
+   },
+   "run": 1,
+   "sha256": "dd6db2badfe21128dc6a83dfd99fdec10a836ccb741b2806e91a81b4b2df4ce2",
+   "input_tokens": 98364
+  }
+ ]
+}
