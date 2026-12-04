@@ -7,6 +7,7 @@ registry, and the ``cloudflare`` router function."""
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import datetime
 import json
 import math
@@ -35,6 +36,7 @@ from idia import (
     Fault,
     ImagePart,
     JsonPart,
+    JsonValue,
     LabelAnswer,
     NoulAnswer,
     ProviderError,
@@ -442,6 +444,26 @@ def test_clef_reads_each_kind() -> None:
         echo=("No rain", "Light rain", "Heavy rain"),
         echo_of="descriptions",
     )
+
+
+def test_each_clef_answer_carries_empty_extras_whatever_else_the_wire_sends() -> None:
+    """The wire sends nothing on a label kind beyond the typed fields; a key it might add is
+    not carried, so every Clef answer's ``extras`` is empty."""
+    added = {"log_probability": -0.1, "confidence_method": "x", "decoder": "y"}
+    noul = {key: {**answer, **added} for key, answer in _NOUL.items()}
+    choice = {key: {**answer, **added} for key, answer in _CHOICE.items()}
+    score = {key: {**answer, **added} for key, answer in _SCORE.items()}
+    wire = _Wire(_ok(_clef_result(noul)), _ok(_clef_result(choice)), _ok(_clef_result(score)))
+    leaf = _clef(wire)
+    answers = [
+        answer
+        for kind in ("noul", "choice", "score")
+        for answer in _call(leaf, clef_request(kind)).answers.values()
+    ]
+    assert answers
+    for answer in answers:
+        assert isinstance(answer, NoulAnswer | LabelAnswer)
+        assert dict(answer.extras) == {}
 
 
 def test_clef_wrong_shapes_are_faults_and_an_extra_key_is_dropped() -> None:
@@ -1298,6 +1320,20 @@ _GENERATED: Final[dict[str, object]] = {
 }
 
 
+_SERVED_EXTRAS: Final[dict[str, JsonValue]] = {
+    key: cast(JsonValue, _GENERATED[key])
+    for key in (
+        "grounding_method",
+        "span_method",
+        "p_null_method",
+        "log_probability",
+        "confidence_method",
+    )
+}
+"""The extras of an answer built by :func:`_served`: the documented keys it sent, in the
+order sent."""
+
+
 def _served(**answer: object) -> dict[str, object]:
     """A generated answer as Clairic now serves it: ``answer`` over the unmapped keys."""
     return {**_GENERATED, **answer}
@@ -1320,7 +1356,11 @@ def _read_served(questions: tuple[Question, ...], answers: Mapping[str, object])
     return _call(_clairic(wire), WireRequest(state=TEXT, questions=questions))
 
 
-def test_clairic_a_served_generated_answer_maps_as_before_and_its_extra_keys_are_not_read() -> None:
+def test_clairic_a_served_generated_answer_maps_as_before_and_carries_its_documented_extras() -> (
+    None
+):
+    """The typed fields map as before; the documented keys the wire sent are the answer's
+    extras, as sent and in the order sent, and its other keys are not read."""
     plain = {"type": "text", "value": "Riverside Rovers", "span": [0, 16]}
     plain |= {"p_null": 0.0036, "confidence": 0.98}
     served = _read_served((_extraction("home", "text"),), {"home": _served(**plain)})
@@ -1331,7 +1371,10 @@ def test_clairic_a_served_generated_answer_maps_as_before_and_its_extra_keys_are
         p_null=0.0036,
         span=Span(part=0, start=0, end=16),
     )
-    assert served.answers["home"] == before.answers["home"] == expected
+    assert before.answers["home"] == expected
+    assert served.answers["home"] == dataclasses.replace(expected, extras=_SERVED_EXTRAS)
+    held = cast(ExtractionAnswer, served.answers["home"]).extras
+    assert list(held.items()) == list(_SERVED_EXTRAS.items())
     assert not any(isinstance(answer, Fault) for answer in served.answers.values())
 
 
@@ -1373,11 +1416,13 @@ def test_clairic_an_answer_reported_invalid_or_incomplete_is_a_fault_and_sibling
         "away": _served(type="text", value="Harbour Town", p_null=0.0, confidence=0.9),
     }
     response = _read_served(questions, answers)
+    confidence = None if "valid" in flags else 0.0
     assert response.answers["home"] == _invalid(
-        observed, ExtractionAnswer(value=None, confidence=0.0, p_null=0.2)
+        observed,
+        ExtractionAnswer(value=None, confidence=confidence, p_null=0.2, extras=_SERVED_EXTRAS),
     )
     assert response.answers["away"] == ExtractionAnswer(
-        value="Harbour Town", confidence=0.9, p_null=0.0
+        value="Harbour Town", confidence=0.9, p_null=0.0, extras=_SERVED_EXTRAS
     )
 
 
@@ -1388,7 +1433,7 @@ def test_clairic_a_reported_failure_reason_is_carried_and_the_mapped_value_kept_
     response = _read_served((_extraction("refunds", "number"),), {"refunds": answer})
     assert response.answers["refunds"] == _invalid(
         "valid:not_in_source",
-        ExtractionAnswer(value=4250.5, confidence=0.0),
+        ExtractionAnswer(value=4250.5, extras=_SERVED_EXTRAS),
         key="refunds",
     )
 
@@ -1438,7 +1483,7 @@ def test_clairic_a_reported_answer_that_maps_to_a_wrong_value_keeps_only_its_rep
 def test_clairic_only_a_false_flag_reports_an_answer_invalid(flag: object) -> None:
     answer = _served(type="text", value="x", valid=flag, complete=flag)
     response = _read_served((_extraction("home", "text"),), {"home": answer})
-    assert response.answers["home"] == ExtractionAnswer(value="x")
+    assert response.answers["home"] == ExtractionAnswer(value="x", extras=_SERVED_EXTRAS)
 
 
 def test_clairic_a_valid_null_answer_is_not_determined_and_no_fault() -> None:
@@ -1446,7 +1491,7 @@ def test_clairic_a_valid_null_answer_is_not_determined_and_no_fault() -> None:
     answer["retry_input_tokens"] = 211
     response = _read_served((_extraction("captain", "text"),), {"captain": answer})
     assert response.answers["captain"] == ExtractionAnswer(
-        value=None, guess=None, confidence=0.96, p_null=0.96
+        value=None, guess=None, confidence=0.96, p_null=0.96, extras=_SERVED_EXTRAS
     )
 
 
@@ -1468,23 +1513,185 @@ def test_clairic_a_list_carries_a_null_span_per_unplaced_item_and_its_p_null() -
     read = _read_served(questions, {"officials": officials, "numbers": numbers}).answers
     assert read["officials"] == ExtractionAnswer(
         items=(
-            ExtractionItem(value="Ana Ruiz"),
-            ExtractionItem(value="Tom Bell", span=Span(part=0, start=92, end=100)),
-            ExtractionItem(value="Ana Ruiz"),
+            ExtractionItem(value="Ana Ruiz", confidence=0.98, p_null=0.001),
+            ExtractionItem(
+                value="Tom Bell",
+                span=Span(part=0, start=92, end=100),
+                confidence=0.97,
+                p_null=0.014,
+            ),
+            ExtractionItem(value="Ana Ruiz", confidence=0.76, p_null=0.085),
         ),
         confidence=0.19,
         p_null=0.001,
+        extras=_SERVED_EXTRAS,
     )
     assert read["numbers"] == ExtractionAnswer(
-        items=(ExtractionItem(value=12), ExtractionItem(value=12)), p_null=0.0002
+        items=(ExtractionItem(value=12), ExtractionItem(value=12)),
+        p_null=0.0002,
+        extras=_SERVED_EXTRAS,
     )
+
+
+def test_clairic_a_list_without_an_array_has_that_figure_none_on_every_item() -> None:
+    question = _extraction("names", "text", is_list=True)
+    base: dict[str, object] = {"type": "list", "value": ["Ana", "Tom"], "confidence": 0.5}
+    for absent in ({}, {"confidences": None, "p_nulls": None, "spans": None}):
+        read = _read((question,), {"names": {**base, **absent}}).answers["names"]
+        assert read == ExtractionAnswer(
+            items=(ExtractionItem(value="Ana"), ExtractionItem(value="Tom")), confidence=0.5
+        )
+    only = {**base, "confidences": [0.9, None], "p_nulls": [None, 0.2]}
+    read = _read((question,), {"names": only}).answers["names"]
+    assert read == ExtractionAnswer(
+        items=(
+            ExtractionItem(value="Ana", confidence=0.9),
+            ExtractionItem(value="Tom", p_null=0.2),
+        ),
+        confidence=0.5,
+    )
+
+
+@pytest.mark.parametrize(
+    ("arrays", "observed"),
+    [
+        ({"confidences": [0.9]}, "1 confidences for 2 items"),
+        ({"p_nulls": [0.1, 0.2, 0.3]}, "3 p_nulls for 2 items"),
+        ({"confidences": []}, "0 confidences for 2 items"),
+        ({"confidences": [0.9, 0.8], "p_nulls": [0.1]}, "1 p_nulls for 2 items"),
+        ({"confidences": "0.9,0.8"}, "confidences '0.9,0.8'"),
+        ({"p_nulls": [0.1, "low"]}, "str"),
+    ],
+)
+def test_clairic_a_list_array_of_another_length_or_shape_is_a_kind_shape_fault(
+    arrays: Mapping[str, object], observed: str
+) -> None:
+    """Never shortened to fit, never zipped short: the question's fault, siblings standing."""
+    questions = (_extraction("names", "text", is_list=True), _extraction("home", "text"))
+    answers = {
+        "names": {"type": "list", "value": ["Ana", "Tom"], **arrays},
+        "home": {"type": "text", "value": "Riverside Rovers"},
+    }
+    read = _read(questions, answers).answers
+    assert read["names"] == Fault(
+        key="names",
+        failures=(idia.RuleFailure(rule=Rule.kind_shape, observed=observed, bound=None),),
+        mapped=None,
+    )
+    assert read["home"] == ExtractionAnswer(value="Riverside Rovers")
+
+
+def test_clairic_a_spans_array_of_another_length_is_a_fault_without_a_text_part() -> None:
+    question = _extraction("names", "text", is_list=True)
+    answer = {"type": "list", "value": ["Ana", "Tom"], "spans": [[0, 3]]}
+    state = State(parts=(ImagePart(data=png()),))
+    fault = _read((question,), {"names": answer}, state=state).answers["names"]
+    assert isinstance(fault, Fault)
+    assert [(f.rule, f.observed) for f in fault.failures] == [
+        (Rule.kind_shape, "1 spans for 2 items")
+    ]
+
+
+def test_clairic_extras_hold_only_the_documented_keys_the_wire_sent() -> None:
+    """None invented: a key the wire left out is absent, and an undocumented key is not
+    carried; each value is as sent, a method name of any shape included."""
+    questions = (
+        _extraction("day", "date"),
+        _extraction("home", "text"),
+        _extraction("names", "text", is_list=True),
+    )
+    answers = {
+        "day": {"type": "date", "value": "2026-10-17", "guess": "2026-10-17", "decoder": "x"},
+        "home": {"type": "text", "value": "x", "log_probability": -0.5, "raw": '"x"'},
+        "names": {
+            "type": "list",
+            "value": ["a"],
+            "confidences": [0.9],
+            "span_method": ["unique_literal_match"],
+            "unit": "none",
+        },
+    }
+    read = _read(questions, answers).answers
+    extras = {key: dict(cast(ExtractionAnswer, read[key]).extras) for key in answers}
+    assert extras == {
+        "day": {},
+        "home": {"log_probability": -0.5},
+        "names": {"span_method": ("unique_literal_match",)},
+    }
+    items = cast(ExtractionAnswer, read["names"]).items
+    assert items is not None
+    assert [dict(item.extras) for item in items] == [{}]
+
+
+def test_clairic_an_extras_value_that_overflowed_to_an_infinity_is_a_kind_shape_fault() -> None:
+    """A number whose exponent overflows reads as an infinity, which no ``extras`` can hold:
+    the answer is not the wire's shape, and the leaf raises nothing but builds the fault."""
+    questions = (
+        _extraction("home", "text"),
+        _extraction("away", "text"),
+        _extraction("deep", "text"),
+    )
+    answers = {
+        "home": {"type": "text", "value": "x", "log_probability": "OVERFLOW"},
+        "away": {"type": "text", "value": "y", "log_probability": -0.5},
+        "deep": {"type": "text", "value": "z", "span_method": {"scale": [1, "OVERFLOW"]}},
+    }
+    content = json.dumps(_envelope(_clairic_result(answers))).replace('"OVERFLOW"', "-1e400")
+    wire = _Wire(httpx2.Response(200, headers={"cf-ai-req-id": _RAY}, content=content.encode()))
+    read = _call(_clairic(wire), WireRequest(state=TEXT, questions=questions)).answers
+    assert read["home"] == Fault(
+        key="home",
+        failures=(
+            idia.RuleFailure(rule=Rule.kind_shape, observed="log_probability -inf", bound=None),
+        ),
+        mapped=None,
+    )
+    assert read["away"] == ExtractionAnswer(value="y", extras={"log_probability": -0.5})
+    deep = read["deep"]
+    assert isinstance(deep, Fault)
+    assert [f.rule for f in deep.failures] == [Rule.kind_shape]
+
+
+def test_clairic_an_invalid_lists_confidence_of_zero_is_none_and_its_items_as_given() -> None:
+    """The 0 written for an answer marked ``valid: false`` measures nothing; an item's
+    figures are as the wire gives them, and an incomplete answer's 0 is kept."""
+    question = _extraction("names", "text", is_list=True)
+    invalid = {
+        "type": "list",
+        "value": ["Ana"],
+        "confidences": [0.0],
+        "confidence": 0,
+        "p_null": 0.3,
+        "valid": False,
+    }
+    read = _read((question,), {"names": invalid}).answers["names"]
+    assert read == _invalid(
+        "valid",
+        ExtractionAnswer(
+            items=(ExtractionItem(value="Ana", confidence=0.0),), confidence=None, p_null=0.3
+        ),
+        key="names",
+    )
+    incomplete = {**invalid, "valid": True, "complete": False}
+    read = _read((question,), {"names": incomplete}).answers["names"]
+    assert isinstance(read, Fault)
+    assert isinstance(read.mapped, ExtractionAnswer)
+    assert read.mapped.confidence == 0.0
+    measured = {**invalid, "confidence": 0.4}
+    read = _read((question,), {"names": measured}).answers["names"]
+    assert isinstance(read, Fault)
+    assert isinstance(read.mapped, ExtractionAnswer)
+    assert read.mapped.confidence == 0.4
 
 
 def test_clairic_a_number_carries_its_span() -> None:
     answer = _served(type="number", value=4250.5, span=[197, 205], p_null=0.0002)
     read = _read_served((_extraction("refunds", "number"),), {"refunds": answer}).answers
     assert read["refunds"] == ExtractionAnswer(
-        value=4250.5, p_null=0.0002, span=Span(part=0, start=197, end=205)
+        value=4250.5,
+        p_null=0.0002,
+        span=Span(part=0, start=197, end=205),
+        extras=_SERVED_EXTRAS,
     )
 
 

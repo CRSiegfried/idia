@@ -238,6 +238,55 @@ def test_every_recorded_text_span_slices_the_state_to_its_value() -> None:
     assert sliced >= 5
 
 
+_CLAIRIC_EXTRAS = (
+    "log_probability",
+    "confidence_method",
+    "p_null_method",
+    "span_method",
+    "grounding_method",
+)
+"""The keys the spec documents for a Clairic answer's ``extras``."""
+
+
+def test_every_recorded_clairic_answer_carries_its_stored_figures_where_the_wire_gave_them() -> (
+    None
+):
+    """Each recorded list's items are its stored ``value``, ``confidences`` and ``p_nulls``
+    element for element, in order, none merged or dropped, each item's ``extras`` empty;
+    each answer's ``extras`` is the documented keys its stored body holds, as stored and in
+    the order stored, and nothing else."""
+    lists = carried = 0
+    for path in sorted(CLAIRIC_DIR.rglob("*.json")):
+        cassette = load_cassette(path)
+        if cassette.expected is None:
+            continue
+        stored = cassette.response["body"]["result"]["answers"]
+        wire_ids = list(cassette.request["body"]["fields"])
+        keys = [question.key for question in cassette.wire_request.questions]
+        for wire_id, key in zip(wire_ids, keys, strict=True):
+            answer = cassette.expected[key]
+            wire = stored[wire_id]
+            assert isinstance(answer, ExtractionAnswer), (path.name, key)
+            extras = [(name, held) for name, held in wire.items() if name in _CLAIRIC_EXTRAS]
+            assert list(answer.extras.items()) == extras, (path.name, key)
+            carried += bool(extras)
+            if answer.items is None:
+                assert wire.get("type") != "list" or wire["value"] is None, (path.name, key)
+                continue
+            lists += 1
+            values = wire["value"]
+            assert len(answer.items) == len(values), (path.name, key)
+            for index, item in enumerate(answer.items):
+                assert item.value == values[index], (path.name, key, index)
+                assert item.confidence == wire["confidences"][index], (path.name, key, index)
+                assert item.p_null == wire["p_nulls"][index], (path.name, key, index)
+                assert not item.extras, (path.name, key, index)
+            assert answer.confidence == wire["confidence"], (path.name, key)
+            assert answer.p_null == wire["p_null"], (path.name, key)
+    assert lists >= 3
+    assert carried >= 5
+
+
 def test_each_recorded_success_plans_one_wire_request_warned_only_of_min_side() -> None:
     """One wire request each, and no warning but the one a state with an image carries:
     ``min_image_side`` is unknown on both leaves."""

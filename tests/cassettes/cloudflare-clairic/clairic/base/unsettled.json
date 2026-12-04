@@ -11,6 +11,13 @@
         "part": 0,
         "start": 0,
         "end": 16
+      },
+      "extras": {
+        "grounding_method": "literal_source",
+        "span_method": "unique_literal_match",
+        "p_null_method": "ar_first_token_null_probability",
+        "log_probability": -0.02023544218351958,
+        "confidence_method": "ar_sequence_probability"
       }
     },
     "captain": {
@@ -19,7 +26,12 @@
       "guess": null,
       "confidence": 0.9611586215201969,
       "p_null": 0.9611586215201969,
-      "span": null
+      "span": null,
+      "extras": {
+        "p_null_method": "ar_first_token_null_probability",
+        "log_probability": -0.039615824818611145,
+        "confidence_method": "ar_sequence_probability"
+      }
     },
     "refunds": {
       "type": "ExtractionAnswer",
@@ -32,6 +44,12 @@
         "part": 0,
         "start": 197,
         "end": 205
+      },
+      "extras": {
+        "p_null_method": "ar_first_token_null_probability",
+        "log_probability": -0.061380191502394155,
+        "confidence_method": "ar_sequence_probability",
+        "span_method": "unique_literal_match"
       }
     }
   },

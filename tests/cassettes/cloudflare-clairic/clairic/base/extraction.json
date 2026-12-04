@@ -11,6 +11,13 @@
         "part": 0,
         "start": 0,
         "end": 16
+      },
+      "extras": {
+        "grounding_method": "literal_source",
+        "span_method": "unique_literal_match",
+        "p_null_method": "ar_first_token_null_probability",
+        "log_probability": -0.02023544218351958,
+        "confidence_method": "ar_sequence_probability"
       }
     },
     "refunds": {
@@ -24,6 +31,12 @@
         "part": 0,
         "start": 197,
         "end": 205
+      },
+      "extras": {
+        "p_null_method": "ar_first_token_null_probability",
+        "log_probability": -0.014066154515603557,
+        "confidence_method": "ar_sequence_probability",
+        "span_method": "unique_literal_match"
       }
     },
     "match_date": {
@@ -57,8 +70,8 @@
             "start": 232,
             "end": 240
           },
-          "confidence": null,
-          "p_null": null
+          "confidence": 0.9993044027776613,
+          "p_null": 8.481047026056575e-05
         },
         {
           "type": "ExtractionItem",
@@ -69,10 +82,15 @@
             "start": 245,
             "end": 253
           },
-          "confidence": null,
-          "p_null": null
+          "confidence": 0.9993396310338134,
+          "p_null": 0.00020342646013480465
         }
-      ]
+      ],
+      "extras": {
+        "p_null_method": "first_item_null_probability",
+        "log_probability": -0.001423062141839182,
+        "confidence_method": "ar_sequence_probability"
+      }
     },
     "inspection": {
       "type": "ExtractionAnswer",
@@ -94,7 +112,12 @@
       "guess": null,
       "confidence": 0.9564237355578756,
       "p_null": 0.9564237355578756,
-      "span": null
+      "span": null,
+      "extras": {
+        "p_null_method": "ar_first_token_null_probability",
+        "log_probability": -0.044554226100444794,
+        "confidence_method": "ar_sequence_probability"
+      }
     }
   },
   "features": [],

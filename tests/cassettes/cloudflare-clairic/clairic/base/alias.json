@@ -11,6 +11,13 @@
         "part": 0,
         "start": 0,
         "end": 16
+      },
+      "extras": {
+        "grounding_method": "literal_source",
+        "span_method": "unique_literal_match",
+        "p_null_method": "ar_first_token_null_probability",
+        "log_probability": -0.02048137786368187,
+        "confidence_method": "ar_sequence_probability"
       }
     },
     "q:match/refunds": {
@@ -24,6 +31,12 @@
         "part": 0,
         "start": 197,
         "end": 205
+      },
+      "extras": {
+        "p_null_method": "ar_first_token_null_probability",
+        "log_probability": -0.016304931574268267,
+        "confidence_method": "ar_sequence_probability",
+        "span_method": "unique_literal_match"
       }
     }
   },

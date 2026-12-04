@@ -12,31 +12,36 @@
           "type": "ExtractionItem",
           "value": "Ana Ruiz",
           "span": null,
-          "confidence": null,
-          "p_null": null
+          "confidence": 0.9763480300166818,
+          "p_null": 0.0010321965156743038
         },
         {
           "type": "ExtractionItem",
           "value": "Tom Bell",
           "span": null,
-          "confidence": null,
-          "p_null": null
+          "confidence": 0.9681435411778929,
+          "p_null": 0.014062761465283572
         },
         {
           "type": "ExtractionItem",
           "value": "Ana Ruiz",
           "span": null,
-          "confidence": null,
-          "p_null": null
+          "confidence": 0.7620294317578382,
+          "p_null": 0.08504817807964037
         },
         {
           "type": "ExtractionItem",
           "value": "Ana Ruiz",
           "span": null,
-          "confidence": null,
-          "p_null": null
+          "confidence": 0.4065214394885891,
+          "p_null": 0.26815122365141647
         }
-      ]
+      ],
+      "extras": {
+        "p_null_method": "first_item_null_probability",
+        "log_probability": -1.6660369176315726,
+        "confidence_method": "ar_sequence_probability"
+      }
     },
     "numbers": {
       "type": "ExtractionAnswer",
@@ -50,24 +55,29 @@
           "type": "ExtractionItem",
           "value": 12,
           "span": null,
-          "confidence": null,
-          "p_null": null
+          "confidence": 0.9957161308691098,
+          "p_null": 0.00023047457031314745
         },
         {
           "type": "ExtractionItem",
           "value": 12,
           "span": null,
-          "confidence": null,
-          "p_null": null
+          "confidence": 0.9755293926804997,
+          "p_null": 0.022968122019156892
         },
         {
           "type": "ExtractionItem",
           "value": 12,
           "span": null,
-          "confidence": null,
-          "p_null": null
+          "confidence": 0.9646901929274191,
+          "p_null": 0.033070475919717665
         }
-      ]
+      ],
+      "extras": {
+        "p_null_method": "first_item_null_probability",
+        "log_probability": -0.6413007410301361,
+        "confidence_method": "ar_sequence_probability"
+      }
     }
   },
   "features": [],
