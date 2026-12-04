@@ -12,7 +12,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Literal, overload
 
 from idia.core import Leaf
-from idia.dispatch import Dispatcher
+from idia.dispatch import Dispatcher, _check_token_limit  # pyright: ignore[reportPrivateUsage]
 from idia.limits import ConcurrencyLimit, RateLimiter
 from idia.providers import (  # pyright: ignore[reportPrivateUsage]
     _load_leaf,  # pyright: ignore[reportPrivateUsage]
@@ -269,6 +269,8 @@ def provider(
     keyword the leaf does not take raises ``TypeError`` naming this call and the registered
     name.
     """
+    # Refused before the leaf is built, so no client the leaf would create is left open.
+    _check_token_limit(max_input_tokens)
     built = _load_leaf(name, "provider", **options)
     return Dispatcher(
         built, retry=retry, concurrency=concurrency, rate=rate, max_input_tokens=max_input_tokens

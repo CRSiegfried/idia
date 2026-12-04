@@ -1338,7 +1338,7 @@ def test_a_preferred_token_limit_above_the_declared_one_is_ignored() -> None:
         dispatcher.plan(request(state=text_state("x" * 100)))
     assert raised.value.limit == 40
     assert raised.value.off_features == frozenset({"long-context"})
-    assert "set on this Dispatcher" not in raised.value.message
+    assert "the Dispatcher's max_input_tokens" not in raised.value.message
 
 
 @pytest.mark.parametrize("value", ["100", 1.5, UNBOUNDED])
@@ -1404,7 +1404,7 @@ def test_halves_are_planned_against_the_lowered_record() -> None:
     ("declared", "says"),
     [
         (262_000, "the model declares 262000"),
-        (None, "the model declares none"),
+        (None, "the model's is unknown"),
         (UNBOUNDED, "the model declares it unbounded"),
     ],
 )
@@ -1419,7 +1419,7 @@ def test_a_state_over_the_preferred_limit_names_it_and_no_off_feature(
     assert (error.check, error.limit, error.observed) == ("max_input_tokens", 40, 100)
     assert error.state_overflow
     assert error.off_features == frozenset()
-    assert error.message.endswith(f"; max_input_tokens 40 is set on this Dispatcher; {says}")
+    assert error.message.endswith(f"; this limit is the Dispatcher's max_input_tokens; {says}")
     assert leaf.calls == []
 
 
@@ -1432,7 +1432,7 @@ def test_a_question_over_the_preferred_limit_names_it_and_no_off_feature() -> No
     assert not error.state_overflow
     assert error.off_features == frozenset()
     assert error.message.endswith(
-        "; max_input_tokens 25 is set on this Dispatcher; the model declares 262000"
+        "; this limit is the Dispatcher's max_input_tokens; the model declares 262000"
     )
 
 
@@ -1447,3 +1447,40 @@ def test_a_state_over_the_preferred_limit_goes_to_the_overflow_policy() -> None:
     (warning,) = response.warnings
     assert (warning.code, warning.field) == (WARNING_OVERFLOW_POLICY, "max_input_tokens")
     assert leaf.calls[0].wire_request.state == text_state("x" * 20)
+
+
+def test_a_policy_state_still_over_the_preferred_limit_names_it_and_no_off_feature() -> None:
+    leaf = Scripted(
+        capabilities=capabilities(max_input_tokens=1000, max_question_tokens=1000),
+        script=[_yes()],
+        estimator=TextChars(),
+    )
+    dispatcher = Dispatcher(leaf, overflow=Shorten(keep=60), max_input_tokens=50)
+    with pytest.raises(DoesNotFit) as raised:
+        dispatcher.plan(request(state=text_state("x" * 100)))
+    error = raised.value
+    assert (error.check, error.limit, error.observed) == ("max_input_tokens", 50, 60)
+    assert error.state_overflow
+    assert error.off_features == frozenset()
+    assert error.message.endswith(
+        "; this limit is the Dispatcher's max_input_tokens; the model declares 1000"
+    )
+    assert leaf.calls == []
+
+
+def test_a_reasks_warnings_come_from_the_lowered_record() -> None:
+    def script(wire_request: WireRequest, deadline: Deadline) -> Item:
+        return {"q": _off_sum() if len(leaf.calls) == 1 else _good()}
+
+    leaf = _counted(script, declared=None)
+    response = _answer(
+        Dispatcher(leaf, reask=True, max_input_tokens=1000), request(choice(), state=text_state())
+    )
+    first, reasked = response.outcomes
+    assert reasked.keys == ("q",)
+    assert len(leaf.calls) == 2
+    assert _input_warnings(first.warnings) == []
+    assert _input_warnings(reasked.warnings) == []
+    assert [w.field for w in reasked.warnings if w.code == WARNING_UNCHECKED_LIMIT] == [
+        "max_question_tokens"
+    ]

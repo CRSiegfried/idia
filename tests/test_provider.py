@@ -54,6 +54,18 @@ def test_no_leaf_takes_a_max_input_tokens_keyword() -> None:
         assert "max_input_tokens" not in inspect.signature(leaf_class).parameters, name
 
 
+@pytest.mark.parametrize(("value", "error"), [(0, ValueError), ("10", TypeError)])
+def test_an_invalid_max_input_tokens_builds_no_leaf(
+    monkeypatch: pytest.MonkeyPatch, value: object, error: type[Exception]
+) -> None:
+    def loaded(*args: object, **kwargs: object) -> None:
+        raise AssertionError("the leaf was built")
+
+    monkeypatch.setattr(_provider, "_load_leaf", loaded)
+    with pytest.raises(error, match="max_input_tokens"):
+        provider("fake", max_input_tokens=value)  # pyright: ignore[reportArgumentType, reportCallIssue]
+
+
 def test_provider_cannot_set_reask(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(providers._REGISTRY, "fake", _Entry(target="tests._fake_leaf:FakeLeaf"))
     assert "reask" not in inspect.signature(provider).parameters

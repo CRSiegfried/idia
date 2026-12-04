@@ -308,14 +308,12 @@ class _Checker:
             # The caller's limit binds: no feature lifts it.
             declared = self.lowered_from.max_input_tokens
             if declared is None:
-                says = "declares none"
+                says = "the model's is unknown"
             elif declared is UNBOUNDED:
-                says = "declares it unbounded"
+                says = "the model declares it unbounded"
             else:
-                says = f"declares {declared}"
-            message = (
-                f"{message}; max_input_tokens {limit} is set on this Dispatcher; the model {says}"
-            )
+                says = f"the model declares {declared}"
+            message = f"{message}; this limit is the Dispatcher's max_input_tokens; {says}"
             off_features = frozenset[str]()
         return DoesNotFit(
             message,
