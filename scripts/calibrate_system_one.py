@@ -6,8 +6,10 @@
 It needs ``IDIA_LIVE=1`` and ``TYPESAFE_API_KEY``, and makes about a hundred calls, one at a
 time; a refused key stops it at once. Each body is built from its parameters by
 ``tests/_system_one_calibration.py`` and sent through the leaf; the input tokens the wire
-counted, or its refusal, are written as they come to
-``tests/cassettes/system-one/<model>/calibration.json``, so an interrupted run goes on where
+counted, or its refusal of the body as too large (a 400 whose ``detail.error_type`` is
+``max_tokens_exceeded``), are written as they come to
+``tests/cassettes/system-one/<model>/calibration.json``. Any other failure, a 429 or a 5xx
+after its retries or another 4xx, stops the run and is not stored; a rerun goes on where
 it stopped (``--fresh`` starts over, ``--family`` runs only the families named). The
 smallest body, the largest structured instruction and the smallest question the wire
 refused are also kept whole as cassettes under ``<model>/base/calibration/``.
@@ -34,7 +36,7 @@ import os
 import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, cast
 
 ROOT: Final = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -63,6 +65,27 @@ _GUESS: Final = {"prose": 0.25, "latin": 0.6, "cjk": 1.5, "records": 0.4}
 
 class Stop(Exception):
     """The wire refused the credentials: nothing more is sent."""
+
+
+def size_refusal(status: object, body: object) -> bool:
+    """Whether a response is the wire's refusal of a body as too large: a 400 whose
+    ``detail.error_type`` is ``max_tokens_exceeded``. Only such a refusal is stored."""
+    if status != 400 or not isinstance(body, dict):
+        return False
+    detail = cast(dict[str, object], body).get("detail")
+    return (
+        isinstance(detail, dict)
+        and cast(dict[str, object], detail).get("error_type") == "max_tokens_exceeded"
+    )
+
+
+def refused_for_size(measurement: Measurement) -> bool:
+    """Whether a stored measurement is a refusal of its body as too large."""
+    refused = measurement.get("refused")
+    if measurement["input_tokens"] is not None or not isinstance(refused, dict):
+        return False
+    stored = cast(dict[str, Any], refused)
+    return size_refusal(stored.get("status"), stored.get("body"))
 
 
 class Run:
@@ -114,8 +137,10 @@ class Run:
     ) -> Measurement:
         """The measurement of one body, from the store or from one call."""
         found = self.find(parameters, run)
-        if found is not None:
+        if found is not None and (found["input_tokens"] is not None or refused_for_size(found)):
             return found
+        if found is not None:
+            self.measurements.remove(found)
         request = bodies.wire_request(parameters)
         for attempt in range(4):
             recorder = RecordingTransport()
@@ -132,7 +157,10 @@ class Run:
                         print(f"  retrying after {error.status_code}: {error}", flush=True)
                         await asyncio.sleep(10 * (attempt + 1))
                         continue
-                    if not recorder.exchanges or error.status_code is None:
+                    if len(recorder.exchanges) != 1:
+                        raise
+                    [(_, received, content)] = recorder.exchanges
+                    if not size_refusal(received.status_code, parse_body(content)):
                         raise
                     measurement = self._refused(family, parameters, run, recorder)
                 else:
@@ -295,16 +323,16 @@ async def _search(
     for measured in run.measurements:
         if measured["family"] == family:
             size = int(measured["parameters"]["questions"]["instruction"])
-            if measured["input_tokens"] is None:
+            if refused_for_size(measured):
                 refused.append(size)
-            else:
+            elif measured["input_tokens"] is not None:
                 answered.append((size, measured["input_tokens"]))
 
     async def probe(size: int) -> None:
         smallest = min(refused, default=None)
         keep_it = keep if smallest is None or size < smallest else None
         measured = await run.measure(family, build(size), keep_refused=keep_it)
-        if measured["input_tokens"] is None:
+        if refused_for_size(measured):
             refused.append(size)
         else:
             answered.append((size, measured["input_tokens"]))
@@ -488,7 +516,7 @@ def _threshold(family: str, measurements: list[Measurement]) -> None:
     refused = [
         int(m["parameters"]["questions"]["instruction"])
         for m in measurements
-        if m["family"] == family and m["input_tokens"] is None
+        if m["family"] == family and refused_for_size(m)
     ]
     if len(answered) < 2 or not refused:
         print(f"{family}: no limit found")

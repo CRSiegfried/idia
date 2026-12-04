@@ -318,7 +318,7 @@ def calibration_path(model: str) -> Path:
 
 
 def cassette_path(model: str, name: str) -> Path:
-    """A measured body kept whole, out of the leaf's own ``*.json`` glob."""
+    """A measured body kept whole, out of the harness's served cassettes."""
     return CASSETTES / model / "base" / "calibration" / f"{name}.json"
 
 

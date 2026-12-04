@@ -91,10 +91,11 @@ _MODELS: Final[Mapping[str, _Model]] = {
     "jev-preview": _Model(box=True),
 }
 
-# The estimator, fitted to jev-1.14.0's counts of input tokens over bodies of 1 to 30,000
-# tokens: English, accented Latin and CJK text with emoji, nested JSON records, and every
-# question shape. Every count came out at or under the estimate before its margin, and at
-# least 0.84 of it. Text is counted by the characters sent: an ASCII letter or space is
+# The estimator, fitted to jev-1.14.0's 77 answered counts of input tokens, 268 to 65,744:
+# 64 bodies of English, accented Latin and CJK text with emoji, nested JSON records, and
+# noul, choice and score questions, 268 to 35,930, and the probes of the two limits. Every
+# count came out at or under the estimate before its margin, and at least 0.85 of it. Box
+# questions were not measured. Text is counted by the characters sent: an ASCII letter or space is
 # cheap, any other ASCII character, a digit or a mark, costs about a token, and text outside
 # ASCII costs by its UTF-8 bytes. A 320 by 320 PNG cost 302 tokens against the same
 # request without it; how the cost grows with size is unknown.
@@ -178,8 +179,10 @@ class SystemOneEstimator:
     description; and a fixed figure per image.
 
     ``image_tokens`` is the figure per image; ``margin`` the fraction preflight adds.
-    Measured on jev-1.14.0, the estimate before its margin covered every count, and was at
-    most a fifth over it. The image figure was measured at one size, 320 by 320 pixels.
+    Measured on jev-1.14.0 over 77 answered counts of 268 to 65,744 input tokens, the
+    estimate before its margin covered every count, each at least 0.85 of it; ``noul``,
+    ``choice`` and ``score`` were measured, ``box`` was not. The image figure was measured
+    at one size, 320 by 320 pixels; a larger image was not.
     """
 
     def __init__(self, *, image_tokens: int = _IMAGE_TOKENS, margin: float = _MARGIN) -> None:

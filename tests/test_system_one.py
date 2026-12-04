@@ -9,6 +9,7 @@ import asyncio
 import base64
 import dataclasses
 import json
+import math
 import subprocess
 import sys
 import warnings
@@ -947,6 +948,26 @@ def test_the_estimate_covers_every_count_of_the_calibration_run() -> None:
                 f"{estimate.tokens} tokens estimated, {used} counted: {measured['parameters']}",
                 stacklevel=1,
             )
+
+
+def test_each_half_of_a_request_estimates_no_more_than_the_whole() -> None:
+    """The state is counted once and each question adds its own cost, so the first half of
+    a request's questions, and the rest, each estimate no more than the whole: over every
+    stored calibration body of several questions, and a request of mixed kinds."""
+    estimator = SystemOneEstimator()
+    requests = [
+        calibration.wire_request(measured["parameters"])
+        for measured in _MEASURED
+        if int(measured["parameters"].get("questions", {}).get("count", 1)) > 1
+    ]
+    requests.append(WireRequest(state=TEXT, questions=(_NOUL, _CHOICE, _SCORE)))
+    assert len(requests) >= 10
+    for request in requests:
+        questions = request.questions
+        whole = estimator.estimate(request.state, questions).tokens
+        middle = math.ceil(len(questions) / 2)
+        for half in (questions[:middle], questions[middle:]):
+            assert estimator.estimate(request.state, half).tokens <= whole, len(questions)
 
 
 def _refused_as_too_large(family: str) -> list[Request]:

@@ -107,9 +107,11 @@ Each answer is mapped to its kind's shape, then `validate_answers` runs over the
 | `returns_refusal`, `recounts_state_per_question`, `truncates_silently` | false |
 
 **The estimator**, `SystemOneEstimator(*, image_tokens=320, margin=0.1)`, counts what the leaf sends: 260 tokens of overhead; the state's JSON as sent, and each question's key, its instruction (a structured one as its JSON) and its criteria, as text, an ASCII letter or space at 5.5 to a token, every other ASCII character, a digit, a mark or a quote, at 1.05 tokens, and text outside ASCII at 2.75 UTF-8 bytes to a token; 8 tokens a question; 7 for each criterion sent, a `choice` label by its name, a `score` level by its description or else its name, a described side of a `noul`; 6 more for a `choice` label sent with its description; and `image_tokens` per image.
-The state is counted once, whatever the number of questions, as the wire counts it, and each question adds its own cost, so a request split in two costs no more than the whole.
-The figures were fitted on `jev-1.14.0` to the input tokens counted for 77 bodies of 268 to 35,930 tokens: English speech, accented Latin text, Chinese and Japanese with emoji, and nested JSON records, from 1,000 characters to about 30,000 tokens; every question kind, with 2 to 128 labels, undescribed or described in 10 to 400 characters, one at a time and 20 at once; and string and structured instructions.
-Every count fell at or under the estimate before its margin, and at least 0.86 of it.
+The state is counted once, whatever the number of questions, as the wire counts it, and each question adds its own cost, so each half of a request split in two estimates no more than the whole.
+The figures were fitted on `jev-1.14.0` to 77 answered counts of input tokens, from 268 to 65,744: 64 bodies of 268 to 35,930 tokens, varying the state, the questions and the instructions, and the probes of the two limits below.
+The bodies held English speech, accented Latin text, Chinese and Japanese with emoji, and nested JSON records, from 1,000 characters to about 30,000 tokens; `noul`, `choice` and `score` questions, with 2 to 128 labels, undescribed or described in 10 to 400 characters, one at a time and 20 at once; and string and structured instructions.
+Every count fell at or under the estimate before its margin, and at least 0.85 of it.
+`box` questions were not measured, nor any image larger than 320 by 320.
 `scripts/calibrate_system_one.py` repeats the measurement for a model and prints the figures it fits.
 The image figure was measured at one size: a 320 by 320 PNG cost about 300 tokens; the probes of the minimum side, at 280 by 280 and 280 by 320, used 498 and 538 input tokens in all, within the estimate and its margin.
 
