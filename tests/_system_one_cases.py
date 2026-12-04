@@ -283,7 +283,7 @@ def record(model: str, features: frozenset[str]) -> Capabilities:
         image_carriers=frozenset({"placeholder"}) if images else frozenset(),
         max_input_tokens=262_144 if long_context else 65_536,
         max_question_tokens=262_144 if long_context else 32_768,
-        max_body_bytes=32 * 1024 * 1024,
+        max_body_bytes=30 * 1024 * 1024,
         max_questions=UNBOUNDED,
         max_text_parts=UNBOUNDED,
         max_images=UNBOUNDED if images else 0,

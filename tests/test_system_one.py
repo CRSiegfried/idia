@@ -54,11 +54,13 @@ from idia import (
     WireResponse,
     providers,
 )
-from idia.fit import _preflight
+from idia.fit import _preflight, _question_bytes, _state_bytes
 from idia.providers.http import HttpLeaf
 from idia.providers.system_one import (
+    _ENVELOPE_ALLOWANCE,
     _MAX_IMAGE_SIDE,
     _MIN_IMAGE_SIDE,
+    _WIRE_BODY_BYTES,
     SystemOne,
     SystemOneEstimator,
 )
@@ -213,13 +215,163 @@ def test_the_record_states_every_field() -> None:
         10,
         1,
     )
-    assert capabilities.max_body_bytes == 33_554_432
+    assert capabilities.max_body_bytes == 31_457_280
     assert capabilities.returns_refusal is False
     assert capabilities.calibrated
     assert capabilities.snapshot_pinnable
     assert capabilities.truncates_silently is False
     assert "noul" not in capabilities.confidence
     assert capabilities.opt_in_features == {"long_context", "images"}
+
+
+# ----------------------------------------------------------------------------------------
+# The body limit
+# ----------------------------------------------------------------------------------------
+
+_WIRE_CAP: Final = 33_554_432
+"""The most bytes the wire takes in a body: one byte more was refused with a 413."""
+_BYTES_PER_TOKEN: Final = 4.77
+"""The most bytes the leaf adds to Fit's measure for each estimated token: an escaped
+control character, 5 bytes more than it measures, at 1.05 tokens."""
+_FIXED_BYTES: Final = 59
+"""The bytes the leaf adds to Fit's measure whatever is sent."""
+
+
+def _sent_bytes(wire_request: WireRequest) -> int:
+    """The length of the body the leaf sends for ``wire_request``, caught by a mock; the
+    answers, faulted as missing, do not matter."""
+    wire = _answering({})
+    _call(wire.leaf(images=True), wire_request)
+    [request] = wire.sent
+    return len(request.content)
+
+
+def _fit_measure(wire_request: WireRequest) -> int:
+    return _state_bytes(wire_request.state) + sum(map(_question_bytes, wire_request.questions))
+
+
+@pytest.mark.parametrize("long_context", [False, True])
+@pytest.mark.parametrize("images", [False, True])
+def test_the_record_declares_the_body_limit_net_of_the_envelope(
+    long_context: bool, images: bool
+) -> None:
+    capabilities = SystemOne(api_key="k", long_context=long_context, images=images).capabilities
+    assert capabilities.max_body_bytes == _WIRE_BODY_BYTES - _ENVELOPE_ALLOWANCE == 31_457_280
+    assert _WIRE_BODY_BYTES == _WIRE_CAP
+
+
+_X: Final = State(parts=(TextPart(text="x"),))
+
+
+def _keyed(n: int) -> str:
+    return chr(97 + n % 26) * (1 + n // 26)
+
+
+_ENVELOPES: Final = {
+    "control-characters": (_X, [Question(key="a", kind="noul", instruction="\x01" * 10_000)]),
+    "quotes": (_X, [Question(key="a", kind="noul", instruction='"' * 10_000)]),
+    "backslashes": (_X, [Question(key="a", kind="noul", instruction="\\" * 10_000)]),
+    "many-nouls": (
+        _X,
+        [Question(key=_keyed(i), kind="noul", instruction="?") for i in range(2_000)],
+    ),
+    "many-labels": (
+        _X,
+        [
+            Question(
+                key="a",
+                kind="choice",
+                instruction="?",
+                labels=tuple(Label(name=_keyed(i)) for i in range(255)),
+            )
+        ],
+    ),
+    "described-labels": (
+        _X,
+        [
+            Question(
+                key="a",
+                kind="choice",
+                instruction="?",
+                labels=(Label(name="\x01" * 100, description="\x01" * 1_000), Label(name="b")),
+            )
+        ],
+    ),
+    "described-noul": (
+        _X,
+        [
+            Question(
+                key="a",
+                kind="noul",
+                instruction="?",
+                labels=(Label(name="yes", description="y"), Label(name="no", description="n")),
+            )
+        ],
+    ),
+    "state-escapes": (
+        State(parts=(TextPart(text='\x01"\\' * 5_000),)),
+        [Question(key="a", kind="noul", instruction="?")],
+    ),
+    "many-parts": (
+        State(parts=tuple(TextPart(text="a") for _ in range(1_000))),
+        [Question(key="a", kind="noul", instruction="?")],
+    ),
+    "many-images": (
+        State(parts=tuple(ImagePart(data=png_header(280, 280)) for _ in range(100))),
+        [Question(key="a", kind="noul", instruction="?")],
+    ),
+}
+"""A body heaviest in each thing the leaf adds to Fit's measure."""
+
+
+@pytest.mark.parametrize("name", list(_ENVELOPES))
+def test_the_envelope_adds_at_most_the_allowance_per_estimated_token(name: str) -> None:
+    state, questions = _ENVELOPES[name]
+    wire_request = WireRequest(state=state, questions=tuple(questions))
+    added = _sent_bytes(wire_request) - _fit_measure(wire_request)
+    tokens = SystemOneEstimator().estimate(state, questions).tokens
+    assert 0 < added <= _BYTES_PER_TOKEN * tokens + _FIXED_BYTES
+    # Within the long-context limit with its margin, what the leaf adds stays under the
+    # allowance the record takes off the wire's cap.
+    assert _BYTES_PER_TOKEN * 262_144 / 1.1 + _FIXED_BYTES < _ENVELOPE_ALLOWANCE
+
+
+@pytest.mark.parametrize("long_context", [False, True])
+def test_a_body_at_the_declared_limit_stays_under_the_wire_cap(long_context: bool) -> None:
+    """Two images filling the declared limit but for the room the questions take, and
+    questions of escaped characters past the token limit: Fit packs them so that each wire
+    request is within both, and each body the leaf sends is within the wire's cap."""
+    leaf = SystemOne(api_key="k", long_context=long_context, images=True)
+    limit = leaf.capabilities.max_body_bytes
+    assert isinstance(limit, int)
+    room = 300_000 if long_context else 60_000
+    each = 3 * ((limit - room) // 8)
+    images = tuple(ImagePart(data=png_header(1_568, 1_568, size=each)) for _ in range(2))
+    questions = tuple(
+        Question(key=f"q{i:03d}", kind="noul", instruction="\x01" * 1_000)
+        for i in range(2 * room // 1_000)
+    )
+    request = Request(state=State(parts=images), questions=questions, deadline=Deadline.after(5))
+    plan = Dispatcher(leaf).plan(request)
+    assert len(plan.wire_requests) > 1
+    for wire_request in plan.wire_requests:
+        measured = _fit_measure(wire_request)
+        assert limit - room < measured <= limit
+        sent = _sent_bytes(wire_request)
+        escaped = sum(len(str(question.instruction)) for question in wire_request.questions)
+        assert sent - measured > 5 * escaped  # each escape adds 5 bytes, besides the rest
+        assert sent <= _WIRE_CAP
+
+
+def test_a_state_over_the_declared_body_limit_does_not_fit_and_makes_no_call() -> None:
+    limit = 31_457_280
+    data = png_header(1_568, 1_568, size=3 * (limit // 8) + 1)
+    state = State(parts=(ImagePart(data=data), ImagePart(data=data)))
+    assert _state_bytes(state) > limit
+    wire, refused = _ask(WITH_IMAGES, _one(_NOUL, state))
+    assert isinstance(refused, DoesNotFit)
+    assert (refused.check, refused.limit) == ("max_body_bytes", limit)
+    assert wire.sent == []
 
 
 def test_an_unknown_model_is_refused_at_construction() -> None:

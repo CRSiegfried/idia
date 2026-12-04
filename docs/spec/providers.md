@@ -98,7 +98,7 @@ Each answer is mapped to its kind's shape, then `validate_answers` runs over the
 | `opt_in_features` | `long_context` and `images`, on every model |
 | `feature_kinds`, `feature_modalities` | `images` adds the image modality on every model, and `box` on `jev-1.14.0` and `jev-preview`; there is no `feature_kinds` entry on the others, and `long_context` is in neither map. The maps are the same whatever is enabled |
 | `max_input_tokens`, `max_question_tokens` | 262,144 each with `long_context`, the default; 65,536 and 32,768 without. Each is the round figure the largest count the wire answered reached (below), on every model |
-| `max_body_bytes` | 33,554,432 |
+| `max_body_bytes` | 31,457,280: the wire's 33,554,432 less 2 MiB, more than the leaf's JSON around the payload adds to Fit's measure of a request within `max_input_tokens`, with or without either feature |
 | `max_images`, `max_images_per_question` | `UNBOUNDED` with `images`; 0 without |
 | `max_image_bytes`, `max_total_image_bytes` | 16,777,216 and 33,554,432, with or without `images` |
 | `min_image_side`, `max_image_side`, `image_media_types` | 280; 1,568; `image/png` and `image/jpeg`, with or without `images` |
@@ -111,6 +111,10 @@ Each answer is mapped to its kind's shape, then `validate_answers` runs over the
 | `calibrated`, `snapshot_pinnable` | true |
 | `carries_noul_descriptions`, `carries_structured_instructions` | true |
 | `returns_refusal`, `recounts_state_per_question`, `truncates_silently` | false |
+
+Fit's body measure counts the payload, not the JSON the leaf wraps around it: the body's keys, each question's keys and type, a `choice`'s `null`s, quotes and escapes, and each asset's entry.
+These add at most 53 bytes a question, 8 a criterion and 5 an escaped character, under 4.77 bytes an estimated token and 59 bytes besides, so under 1,140,000 bytes within the token limit with the estimator's margin, and a request Fit plans is never refused for its body size.
+A request planned with another estimator, or against a record whose `max_input_tokens` is higher or unknown, loses that assurance.
 
 **The estimator**, `SystemOneEstimator(*, margin=0.1)`, counts what the leaf sends: 260 tokens of overhead; the state's JSON as sent, and each question's key, its instruction (a structured one as its JSON) and its criteria, as text, an ASCII letter or space at 5.5 to a token, every other ASCII character, a digit, a mark or a quote, at 1.05 tokens, and text outside ASCII at 2.75 UTF-8 bytes to a token; 8 tokens a question; 7 for each criterion sent, a `choice` label by its name, a `score` level by its description or else its name, a described side of a `noul`; 6 more for a `choice` label sent with its description; and 2 tokens for each 28 by 28 pixel tile of an image, a part tile counted whole, where its PNG or JPEG header gives its size, or 6,272 tokens, the cost of a square at the 1,568 pixels System One declares as `max_image_side`, where its size cannot be read or its header reads a side of 0. The image cost was fitted on PNGs at 25 sizes from 280 to 1,568 a side, every count exactly so; JPEG was not measured and is costed by its size in pixels.
 The state is counted once, whatever the number of questions, as the wire counts it, and each question adds its own cost, so each half of a request split in two estimates no more than the whole.
@@ -130,7 +134,8 @@ With it the header lifts the per-question limit to the request's: one question w
 The record declares the round figure each largest answered count reaches, 32,768 and 65,536 without the header and 262,144 for both with it; preflight checks them against the estimate with its margin, which stays under every refusal.
 On `jev-1.13.0`, with the header, a request of 40 questions at 98,364 input tokens and a single question at 39,990, past the 32,768 without it, were answered; its limits were not searched further, and the same limits are declared for every model.
 Sending the same 31 bodies with the header off and on by turns, at 600 to 50,000 tokens, of every kind and over pictures, changed no count, no model reported and no response header, and moved answers no more, on average, than sending the same body again did.
-Neither is retried.
+A body past 33,554,432 bytes is refused with 413 and `{"detail": {"error_type": "api_usage_error", "message": "Request body of at least 33554433 bytes exceeds the hard maximum of 33554432 bytes."}}`, measured on `jev-1.14.0` with the smallest body padded with whitespace to 33,554,432 bytes, answered, and to one byte more, refused.
+None of these is retried.
 System One's `map_status` marks a 400 whose body's `detail.error_type` is exactly `max_tokens_exceeded` too large, so Dispatch sends a refused wire request of more than one question again as [two halves](dispatch.md#a-wire-request-refused-as-too-large); a wire request of one question refused so is not split, and a half holding a question over its own limit is refused again; every other status takes the table as it stands, a 413 marked too large among it.
 Every 429 takes the table's default and is retryable, a quota exhausted included, since no recorded response shows how the wire marks one; the retries end at the deadline.
 

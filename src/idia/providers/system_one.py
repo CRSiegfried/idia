@@ -141,6 +141,17 @@ _REQUEST_LIMIT: Final = 65_536
 _QUESTION_LIMIT: Final = 32_768
 _LONG_CONTEXT_LIMIT: Final = 262_144
 
+# The wire refuses a body past 33,554,432 bytes with a 413 ("exceeds the hard maximum of
+# 33554432 bytes"), measured on jev-1.14.0 with the smallest body padded with whitespace
+# to that size, answered, and to one byte more, refused. Fit measures the payload, not the
+# JSON the leaf wraps around it: the body's keys, each question's keys and type, a choice's
+# nulls, quotes and escapes, and each asset's entry. That grows with what is sent, by at most
+# 53 bytes a question, 8 a criterion and 5 an escaped character, under 4.77 bytes an
+# estimated token and 59 bytes besides, so under 1,140,000 bytes for a request within the
+# long-context limit with its margin. The record declares the cap less 2 MiB.
+_WIRE_BODY_BYTES: Final = 33_554_432
+_ENVELOPE_ALLOWANCE: Final = 2 * 1024 * 1024
+
 
 def _record(model: str, *, long_context: bool, images: bool) -> Capabilities:
     """The record a System One leaf declares for ``model`` with the features given.
@@ -165,7 +176,7 @@ def _record(model: str, *, long_context: bool, images: bool) -> Capabilities:
         image_carriers=frozenset({"placeholder"} if images else ()),
         max_input_tokens=_LONG_CONTEXT_LIMIT if long_context else _REQUEST_LIMIT,
         max_question_tokens=_LONG_CONTEXT_LIMIT if long_context else _QUESTION_LIMIT,
-        max_body_bytes=33_554_432,
+        max_body_bytes=_WIRE_BODY_BYTES - _ENVELOPE_ALLOWANCE,
         max_questions=UNBOUNDED,
         max_text_parts=UNBOUNDED,
         max_images=UNBOUNDED if images else 0,
