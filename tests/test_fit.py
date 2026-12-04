@@ -7,12 +7,14 @@ from __future__ import annotations
 import asyncio
 import base64
 import dataclasses
+import random
 from collections.abc import Sequence
 from types import MappingProxyType
 from typing import Any, Final, cast
 
 import pytest
 
+import idia.fit
 from idia import (
     UNBOUNDED,
     WARNING_OVERFLOW_POLICY,
@@ -42,8 +44,6 @@ from idia.fit import FitPlan, _check_composite, _halves, _merge, _preflight
 from idia.providers.scripted import Scripted
 
 from ._support import box, capabilities, choice, extraction, noul, png_header, score, text_state
-
-DEADLINE = Deadline.after(60)
 
 
 class Linear:
@@ -84,7 +84,7 @@ class Shorten:
 
 
 def _request(*questions: Question, state: State | None = None) -> Request:
-    return Request(state=state or text_state(), questions=questions, deadline=DEADLINE)
+    return Request(state=state or text_state(), questions=questions, deadline=Deadline.after(60))
 
 
 def _plan(
@@ -1027,7 +1027,9 @@ def test_every_wire_request_carries_the_state_and_instructions_as_given() -> Non
         Question(key=f"q{index}", kind="noul", instruction=STRUCTURED) for index in range(5)
     )
     options = {"zeta": 1, "alpha": {"y": 2, "b": 3}}
-    request = Request(state=state, questions=questions, deadline=DEADLINE, options=options)
+    request = Request(
+        state=state, questions=questions, deadline=Deadline.after(60), options=options
+    )
     assert _ordered(request.options) == [("zeta", 1), ("alpha", [("y", 2), ("b", 3)])]
     plan = _plan(request, max_questions=2, modalities=frozenset({"text", "json"}))
     assert len(plan.wire_requests) == 3
@@ -1072,3 +1074,92 @@ def test_a_policys_state_is_planned_as_returned() -> None:
     assert part.value == given
     assert planned != _ordered(given)
     assert planned == _ordered({"z": 4, "m": {"a": 3, "b": 2}, "a": 1})
+
+
+# ----------------------------------------------------------------------------------------
+# Packing measures each question once
+# ----------------------------------------------------------------------------------------
+
+
+def _random_questions(rng: random.Random, count: int) -> tuple[Question, ...]:
+    questions: list[Question] = []
+    for index in range(count):
+        roll = rng.random()
+        instruction = "x" * rng.randint(1, 40)
+        if roll < 0.4:
+            questions.append(noul(f"q{index}"))
+        elif roll < 0.8:
+            names = tuple(f"l{n}" for n in range(rng.randint(2, 6)))
+            labels = tuple(Label(name=name, description="d" * rng.randint(1, 9)) for name in names)
+            questions.append(
+                Question(key=f"q{index}", kind="choice", instruction=instruction, labels=labels)
+            )
+        else:
+            questions.append(
+                Question(
+                    key=f"q{index}", kind="extraction", instruction=instruction, value_type="text"
+                )
+            )
+    return tuple(questions)
+
+
+def _reference_chunks(
+    state: State, questions: Sequence[Question], max_questions: int, options: int, body: int
+) -> list[tuple[str, ...]]:
+    """The greedy packing measured afresh over every candidate chunk, as a reference."""
+
+    def fits(chunk: Sequence[Question]) -> bool:
+        return (
+            len(chunk) <= max_questions
+            and sum(idia.fit._options(q) for q in chunk) <= options
+            and idia.fit._state_bytes(state) + sum(idia.fit._question_bytes(q) for q in chunk)
+            <= body
+        )
+
+    if fits(questions):
+        return [tuple(q.key for q in questions)]
+    chunks: list[tuple[str, ...]] = []
+    current: list[Question] = []
+    for question in questions:
+        if current and fits([*current, question]):
+            current.append(question)
+            continue
+        if current:
+            chunks.append(tuple(q.key for q in current))
+        current = [question]
+    chunks.append(tuple(q.key for q in current))
+    return chunks
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_packing_by_running_totals_plans_as_measuring_each_chunk_afresh(seed: int) -> None:
+    rng = random.Random(seed)
+    questions = _random_questions(rng, rng.randint(1, 120))
+    state = text_state("s" * rng.randint(0, 50))
+    max_questions = rng.randint(6, 40)
+    options = rng.randint(6, 60)
+    body = idia.fit._state_bytes(state) + rng.randint(200, 2000)
+    plan = _plan(
+        _request(*questions, state=state),
+        max_questions=max_questions,
+        max_total_options=options,
+        max_body_bytes=body,
+        max_input_tokens=UNBOUNDED,
+        kinds=frozenset({"noul", "choice", "extraction"}),
+    )
+    assert _keys(plan) == _reference_chunks(state, questions, max_questions, options, body)
+
+
+def test_packing_measures_each_questions_bytes_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    measured: list[str] = []
+    real = idia.fit._question_bytes
+
+    def counting(question: Question) -> int:
+        measured.append(question.key)
+        return real(question)
+
+    monkeypatch.setattr(idia.fit, "_question_bytes", counting)
+    questions = tuple(noul(f"q{index}") for index in range(200))
+    plan = _plan(_request(*questions), max_questions=7, max_total_options=11, max_body_bytes=10**6)
+    assert len(plan.wire_requests) == 40
+    assert measured == [question.key for question in questions]

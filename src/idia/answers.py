@@ -18,6 +18,7 @@ from idia.core import (
     WARNING_CHOSEN_BELOW_MAX,
     WARNING_EXTRA_ANSWER_KEY,
     Answer,
+    Box,
     BoxAnswer,
     ExtractionAnswer,
     ExtractionItem,
@@ -211,9 +212,54 @@ def _expected_level_bound(n: int, rounding: Rounding) -> float:
     )
 
 
+def _label_form(answer: LabelAnswer) -> list[RuleFailure]:
+    """``kind_shape`` for each field a label answer's rules cannot read, observed as the
+    field and its type: ``probabilities`` that is not a tuple, an entry that is not a pair,
+    a name that is not a string, an ``echo`` that is not ``None`` or a tuple of strings, a
+    ``chosen`` that is not ``None`` or a string. A probability that is not a number is left
+    to ``not_finite``."""
+    failures: list[RuleFailure] = []
+    probabilities = cast(object, answer.probabilities)
+    if not isinstance(probabilities, tuple):
+        failures.append(_form(f"LabelAnswer.probabilities: {type(probabilities).__name__}"))
+    else:
+        for index, entry in enumerate(cast(tuple[object, ...], probabilities)):
+            if not isinstance(entry, tuple):
+                failures.append(
+                    _form(f"LabelAnswer.probabilities[{index}]: {type(entry).__name__}")
+                )
+                continue
+            pair = cast(tuple[object, ...], entry)
+            if len(pair) != 2:
+                failures.append(
+                    _form(f"LabelAnswer.probabilities[{index}]: tuple of length {len(pair)}")
+                )
+            elif not isinstance(pair[0], str):
+                failures.append(
+                    _form(f"LabelAnswer.probabilities[{index}][0]: {type(pair[0]).__name__}")
+                )
+    echo = cast(object, answer.echo)
+    if echo is not None:
+        if not isinstance(echo, tuple):
+            failures.append(_form(f"LabelAnswer.echo: {type(echo).__name__}"))
+        else:
+            failures.extend(
+                _form(f"LabelAnswer.echo[{index}]: {type(name).__name__}")
+                for index, name in enumerate(cast(tuple[object, ...], echo))
+                if not isinstance(name, str)
+            )
+    chosen = cast(object, answer.chosen)
+    if chosen is not None and not isinstance(chosen, str):
+        failures.append(_form(f"LabelAnswer.chosen: {type(chosen).__name__}"))
+    return failures
+
+
 def _label_failures(
     question: Question, answer: LabelAnswer, rounding: Rounding
 ) -> list[RuleFailure]:
+    form = _label_form(answer)
+    if form:
+        return form
     failures: list[RuleFailure] = []
     asked = tuple(label.name for label in question.labels)
     names = tuple(name for name, _ in answer.probabilities)
@@ -360,7 +406,9 @@ def _items_failures(question: Question, items: object) -> list[RuleFailure]:
 
 
 def _box_failures(answer: BoxAnswer) -> list[RuleFailure]:
-    region = answer.region
+    region = cast(object, answer.region)
+    if not isinstance(region, Box):
+        return [_form(f"BoxAnswer.region: {type(region).__name__}")]
     failures: list[RuleFailure] = []
     for edge in (region.top, region.left, region.bottom, region.right):
         failures.extend(_unit_interval(edge, Rule.box_range))

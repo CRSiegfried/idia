@@ -10,7 +10,12 @@ from __future__ import annotations
 import asyncio
 import time
 
-from idia.core import Deadline, DeadlineExceeded
+from idia.core import (
+    Deadline,
+    DeadlineExceeded,
+    _check_int,  # pyright: ignore[reportPrivateUsage]
+    _check_number,  # pyright: ignore[reportPrivateUsage]
+)
 
 
 class ConcurrencyLimit:
@@ -20,11 +25,14 @@ class ConcurrencyLimit:
     it before a retry sleep and takes it again for the next attempt. It wraps an
     :class:`asyncio.Semaphore` made for the running event loop and made again when the loop
     changes, so it serves successive ``asyncio.run`` calls; the limit holds within one loop.
+
+    ``limit`` is an int of at least 1: another type, a bool included, raises ``TypeError``,
+    a lower int ``ValueError``.
     """
 
     def __init__(self, limit: int) -> None:
-        if isinstance(limit, bool) or limit < 1:
-            raise ValueError("limit is at least 1")
+        if _check_int("ConcurrencyLimit", "limit", limit) < 1:
+            raise ValueError(f"ConcurrencyLimit.limit must be at least 1, got {limit}")
         self.limit = limit
         self._loop: asyncio.AbstractEventLoop | None = None
         self._semaphore: asyncio.Semaphore | None = None
@@ -62,11 +70,15 @@ class RateLimiter:
     first call waits for one, whereas ``RateLimiter(1, 2.0)`` is one call every two seconds
     with no first wait. When the bucket is empty the caller waits for the next token, unless that
     wait would end after the deadline, in which case it raises at once, consuming nothing.
+
+    ``rate`` and ``per`` are finite numbers above 0: another type, a bool included, raises
+    ``TypeError``; zero, a negative or a value that is not finite ``ValueError``.
     """
 
     def __init__(self, rate: float, per: float = 1.0) -> None:
-        if rate <= 0 or per <= 0:
-            raise ValueError("rate and per are above 0")
+        for name, value in (("rate", rate), ("per", per)):
+            if _check_number("RateLimiter", name, value) <= 0:
+                raise ValueError(f"RateLimiter.{name} must be above 0, got {value!r}")
         self.rate = float(rate)
         self.per = float(per)
         self._tokens = self.rate

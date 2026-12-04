@@ -590,10 +590,28 @@ class _Checker:
             tokens += (len(chunk) - 1) * self._state_tokens
         return tokens
 
+    def measures(
+        self, state: State, questions: Sequence[Question]
+    ) -> tuple[int, list[tuple[int, int]]]:
+        """The state's bytes and each question's options and bytes, each measured once and
+        only where its limit is known; an unmeasured figure is 0."""
+        options = _known(self.capabilities.max_total_options) is not None
+        body = _known(self.capabilities.max_body_bytes) is not None
+        state_bytes = _state_bytes(state) if body else 0
+        return state_bytes, [
+            (_options(question) if options else 0, _question_bytes(question) if body else 0)
+            for question in questions
+        ]
+
     def packable_failure(
-        self, state: State, chunk: tuple[Question, ...], estimator: TokenEstimator
+        self,
+        state: State,
+        chunk: tuple[Question, ...],
+        estimator: TokenEstimator,
+        tally: _Tally,
     ) -> DoesNotFit | None:
-        """The first packable limit ``chunk`` with the state breaks, or ``None``."""
+        """The first packable limit ``chunk`` with the state breaks, or ``None``. ``tally``
+        is the chunk's running totals: its options, and its bytes with the state's."""
         for name in _PACKABLE:
             limit = _known(getattr(self.capabilities, name))
             if limit is None:
@@ -601,9 +619,9 @@ class _Checker:
             if name == "max_questions":
                 observed = len(chunk)
             elif name == "max_total_options":
-                observed = sum(_options(question) for question in chunk)
+                observed = tally.options
             elif name == "max_body_bytes":
-                observed = _state_bytes(state) + sum(_question_bytes(q) for q in chunk)
+                observed = tally.body_bytes
             else:
                 observed = self.input_tokens(state, chunk, estimator)
             if observed > limit:
@@ -624,24 +642,49 @@ class _Checker:
         otherwise the questions partitioned greedily, in order, into chunks that each fit.
 
         The whole request is estimated first, so one wire request is planned whenever it
-        fits, however the estimator behaves on the prefixes."""
+        fits, however the estimator behaves on the prefixes. Each question's options and
+        bytes are measured once and kept as running totals; the token estimate is taken
+        over each chunk as a whole."""
+        state_bytes, measures = self.measures(state, questions)
+        empty = _Tally(options=0, body_bytes=state_bytes)
         whole = tuple(questions)
-        if self.packable_failure(state, whole, estimator) is None:
+        total = empty
+        for measure in measures:
+            total = total.plus(measure)
+        if self.packable_failure(state, whole, estimator, total) is None:
             return [whole]
         chunks: list[tuple[Question, ...]] = []
         current: tuple[Question, ...] = ()
-        for question in questions:
-            if current and self.packable_failure(state, (*current, question), estimator) is None:
-                current = (*current, question)
+        tally = empty
+        for question, measure in zip(questions, measures, strict=True):
+            grown = tally.plus(measure)
+            if (
+                current
+                and self.packable_failure(state, (*current, question), estimator, grown) is None
+            ):
+                current, tally = (*current, question), grown
                 continue
             if current:
                 chunks.append(current)
-            failure = self.packable_failure(state, (question,), estimator)
+            alone = empty.plus(measure)
+            failure = self.packable_failure(state, (question,), estimator, alone)
             if failure is not None:
                 raise failure
-            current = (question,)
+            current, tally = (question,), alone
         chunks.append(current)
         return chunks
+
+
+@dataclass(frozen=True, slots=True)
+class _Tally:
+    """A chunk's running totals for packing: its options, and its bytes with the state's."""
+
+    options: int
+    body_bytes: int
+
+    def plus(self, measure: tuple[int, int]) -> _Tally:
+        options, size = measure
+        return _Tally(options=self.options + options, body_bytes=self.body_bytes + size)
 
 
 def _unchecked(

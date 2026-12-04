@@ -379,6 +379,67 @@ def test_every_label_rule_is_run_and_each_failure_is_recorded() -> None:
     assert Rule.confidence_range in rules
 
 
+_GOOD = (("red", 0.2), ("green", 0.3), ("blue", 0.5))
+
+
+@pytest.mark.parametrize(
+    ("fields", "observed"),
+    [
+        ({"probabilities": None}, "LabelAnswer.probabilities: NoneType"),
+        ({"probabilities": list(_GOOD)}, "LabelAnswer.probabilities: list"),
+        (
+            {"probabilities": (("red", 0.2), 1, ("blue", 0.8))},
+            "LabelAnswer.probabilities[1]: int",
+        ),
+        (
+            {"probabilities": (("red", 0.2), ["green", 0.3], ("blue", 0.5))},
+            "LabelAnswer.probabilities[1]: list",
+        ),
+        (
+            {"probabilities": (("red", 0.2), ("green", 0.3, 0.0), ("blue", 0.5))},
+            "LabelAnswer.probabilities[1]: tuple of length 3",
+        ),
+        (
+            {"probabilities": (("red", 0.2), (["green"], 0.3), ("blue", 0.5))},
+            "LabelAnswer.probabilities[1][0]: list",
+        ),
+        (
+            {"probabilities": (("red", 0.2), (7, 0.3), ("blue", 0.5))},
+            "LabelAnswer.probabilities[1][0]: int",
+        ),
+        ({"echo": ["red", "green", "blue"], "echo_of": "names"}, "LabelAnswer.echo: list"),
+        ({"echo": ("red", 2, "blue"), "echo_of": "names"}, "LabelAnswer.echo[1]: int"),
+        ({"chosen": ["blue"]}, "LabelAnswer.chosen: list"),
+        ({"chosen": 2}, "LabelAnswer.chosen: int"),
+    ],
+)
+def test_a_malformed_label_answer_is_a_kind_shape_fault_not_a_raise(
+    fields: dict[str, Any], observed: str
+) -> None:
+    answer = LabelAnswer(**{"probabilities": _GOOD, **fields})  # pyright: ignore[reportArgumentType]
+    result = validate(choice(), answer, UNROUNDED)
+    assert result == Fault(
+        key="q",
+        failures=(RuleFailure(rule=Rule.kind_shape, observed=observed, bound=None),),
+        mapped=answer,
+    )
+
+
+def test_a_probability_that_is_not_a_number_stays_not_finite_beside_a_good_form() -> None:
+    answer = LabelAnswer(probabilities=cast(Any, (("red", True), ("green", "a"), ("blue", 0.5))))
+    assert _rules(validate(choice(), answer, UNROUNDED)) == [Rule.not_finite, Rule.not_finite]
+
+
+def test_every_malformed_label_field_is_named_and_no_other_rule_runs() -> None:
+    answer = LabelAnswer(probabilities=cast(Any, (("red", 2.0), 1)), chosen=cast(Any, 3))
+    result = validate(choice(), answer, UNROUNDED)
+    assert isinstance(result, Fault)
+    assert [(failure.rule, failure.observed) for failure in result.failures] == [
+        (Rule.kind_shape, "LabelAnswer.probabilities[1]: int"),
+        (Rule.kind_shape, "LabelAnswer.chosen: int"),
+    ]
+
+
 # ----------------------------------------------------------------------------------------
 # extraction
 # ----------------------------------------------------------------------------------------
@@ -663,6 +724,25 @@ def test_box_fraction_outside_unit_interval_is_a_fault() -> None:
     assert _rules(validate(box(), BoxAnswer(region=good.region, confidence=-1), UNROUNDED)) == [
         Rule.confidence_range
     ]
+
+
+@pytest.mark.parametrize(
+    ("region", "observed"),
+    [
+        (None, "BoxAnswer.region: NoneType"),
+        ({"top": 0.1, "left": 0.1, "bottom": 0.2, "right": 0.2}, "BoxAnswer.region: dict"),
+        ((0.1, 0.1, 0.2, 0.2), "BoxAnswer.region: tuple"),
+    ],
+)
+def test_a_box_answer_whose_region_is_no_box_is_a_kind_shape_fault_not_a_raise(
+    region: object, observed: str
+) -> None:
+    answer = BoxAnswer(region=cast(Box, region), confidence=5.0)
+    assert validate(box(), answer, UNROUNDED) == Fault(
+        key="q",
+        failures=(RuleFailure(rule=Rule.kind_shape, observed=observed, bound=None),),
+        mapped=answer,
+    )
 
 
 # ----------------------------------------------------------------------------------------

@@ -9,6 +9,12 @@ from __future__ import annotations
 
 import random
 from dataclasses import dataclass
+from typing import cast
+
+from idia.core import (
+    _check_int,  # pyright: ignore[reportPrivateUsage]
+    _check_number,  # pyright: ignore[reportPrivateUsage]
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -20,6 +26,11 @@ class RetryPolicy:
     ``honour_retry_after`` is set, used exactly as given; otherwise
     ``base_delay * 2 ** (failures - 1)``, the exponent stopping at 1000, spread by up to
     ``jitter`` either way.
+
+    ``attempts`` is an int of at least 1; ``base_delay`` a finite number of at least 0;
+    ``jitter`` a finite number from 0 to 1; ``honour_retry_after`` a bool. A bool is no
+    number here. A value of the wrong type raises ``TypeError``, one out of range or not
+    finite ``ValueError``.
     """
 
     attempts: int = 3
@@ -28,18 +39,30 @@ class RetryPolicy:
     honour_retry_after: bool = True
 
     def __post_init__(self) -> None:
-        if isinstance(self.attempts, bool) or self.attempts < 1:
-            raise ValueError("attempts is at least 1: every wire request gets one call")
-        if self.base_delay < 0:
-            raise ValueError("base_delay is at least 0")
-        if not 0 <= self.jitter <= 1:
-            raise ValueError("jitter is a fraction between 0 and 1")
+        attempts = _check_int("RetryPolicy", "attempts", self.attempts)
+        if attempts < 1:
+            raise ValueError(
+                f"RetryPolicy.attempts must be at least 1, got {attempts}: "
+                "every wire request gets one call"
+            )
+        base_delay = _check_number("RetryPolicy", "base_delay", self.base_delay)
+        if base_delay < 0:
+            raise ValueError(f"RetryPolicy.base_delay must be at least 0, got {base_delay!r}")
+        jitter = _check_number("RetryPolicy", "jitter", self.jitter)
+        if not 0 <= jitter <= 1:
+            raise ValueError(f"RetryPolicy.jitter must be between 0 and 1, got {jitter!r}")
+        honour = cast(object, self.honour_retry_after)
+        if not isinstance(honour, bool):
+            raise TypeError(
+                f"RetryPolicy.honour_retry_after must be a bool, got {type(honour).__name__}"
+            )
 
     @classmethod
     def without_delay(cls, attempts: int = 3) -> RetryPolicy:
         """A policy that makes up to ``attempts`` calls with no wait between them: no base
         delay, no jitter, ``retry_after`` ignored. The form a replay and the conformance suite use,
-        so a recorded retry does not sleep again."""
+        so a recorded retry does not sleep again. ``attempts`` is checked as the constructor
+        checks it."""
         return cls(attempts=attempts, base_delay=0.0, jitter=0.0, honour_retry_after=False)
 
     def delay(self, failures: int, retry_after: float | None) -> float:

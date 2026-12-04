@@ -341,6 +341,23 @@ def _check_type(
         raise TypeError(f"{owner}.{name} must be {what}, got {type(value).__name__}")
 
 
+def _check_int(owner: str, name: str, value: object) -> int:
+    """Refuse a field that is not an int, a bool counting as none, with ``TypeError``."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise TypeError(f"{owner}.{name} must be an int, got {type(value).__name__}")
+    return value
+
+
+def _check_number(owner: str, name: str, value: object) -> float:
+    """Refuse a field that is not an int or a float, a bool counting as neither, with
+    ``TypeError``, then one that is not finite as a float with ``ValueError``."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise TypeError(f"{owner}.{name} must be a number, got {type(value).__name__}")
+    if not _finite(value):
+        raise ValueError(f"{owner}.{name} must be finite, got {value!r}")
+    return value
+
+
 def _check_text(owner: str, name: str, value: object, hint: str = "") -> None:
     """Refuse a field that is not a ``str``, then an empty one with ``ValueError``."""
     _check_type(owner, name, value, str, "a str")
@@ -641,36 +658,40 @@ class Question:
         if value_type in _CANDIDATE_VALUE_TYPES:
             raise KindNotInRelease(value_type, candidate=True)
         if value_type is not None and value_type not in _VALUE_TYPES:
-            raise ValueError(f"{value_type!r} is not a value type")
+            raise ValueError(f"Question.value_type: {value_type!r} is not a value type")
         if kind in ("choice", "score"):
             if not self.labels:
-                raise ValueError(f"a {kind} question needs labels")
+                raise ValueError(f"Question.labels: a {kind} question needs labels")
             if kind == "choice" and len(self.labels) < 2:
-                raise ValueError("a choice question needs at least two labels")
+                raise ValueError("Question.labels: a choice question needs at least two labels")
             names = [label.name for label in self.labels]
             if len(set(names)) != len(names):
-                raise ValueError("label names must be unique within a question")
+                raise ValueError("Question.labels: label names must be unique within a question")
         elif kind == "noul" and self.labels:
             names = tuple(label.name for label in self.labels)
             if names != _NOUL_LABELS:
                 raise ValueError(
-                    f"a noul question's labels are none, or yes then no, not {list(names)}"
+                    "Question.labels: a noul question's labels are none, or yes then no, "
+                    f"not {list(names)}"
                 )
             if all(label.description is None for label in self.labels):
                 raise ValueError(
-                    "a noul question's yes and no labels need at least one description; "
+                    "Question.labels: a noul question's yes and no labels need at least one "
+                    "description; "
                     "use no labels for none"
                 )
         elif self.labels:
-            raise ValueError(f"a {kind} question takes no labels")
+            raise ValueError(f"Question.labels: a {kind} question takes no labels")
         if kind == "extraction":
             if value_type is None:
-                raise ValueError("an extraction question declares its value type")
+                raise ValueError(
+                    "Question.value_type: an extraction question declares its value type"
+                )
         else:
             if value_type is not None:
-                raise ValueError(f"a {kind} question declares no value type")
+                raise ValueError(f"Question.value_type: a {kind} question declares no value type")
             if self.is_list:
-                raise ValueError(f"a {kind} question cannot ask for a list")
+                raise ValueError(f"Question.is_list: a {kind} question cannot ask for a list")
 
 
 _NOUL_LABELS: Final = ("yes", "no")
@@ -829,10 +850,21 @@ class Rounding:
     """The decimals a provider rounds its probabilities and its expected level to.
 
     ``None`` means unrounded. The sum tolerance in answer validation follows from it.
+    Each is an int or ``None``; anything else, a bool included, raises ``TypeError``.
     """
 
     probability_decimals: int | None
     score_decimals: int | None
+
+    def __post_init__(self) -> None:
+        for name in ("probability_decimals", "score_decimals"):
+            decimals: object = getattr(self, name)
+            if decimals is not None and (
+                isinstance(decimals, bool) or not isinstance(decimals, int)
+            ):
+                raise TypeError(
+                    f"Rounding.{name} must be an int or None, got {type(decimals).__name__}"
+                )
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -1044,14 +1076,8 @@ class TokenEstimate:
     margin: float
 
     def __post_init__(self) -> None:
-        tokens = cast(object, self.tokens)
-        margin = cast(object, self.margin)
-        if isinstance(tokens, bool) or not isinstance(tokens, int):
-            raise TypeError(f"TokenEstimate.tokens must be an int, got {type(tokens).__name__}")
-        if isinstance(margin, bool) or not isinstance(margin, (int, float)):
-            raise TypeError(f"TokenEstimate.margin must be a number, got {type(margin).__name__}")
-        if not _finite(margin):
-            raise ValueError(f"TokenEstimate.margin must be finite, got {margin!r}")
+        tokens = _check_int("TokenEstimate", "tokens", self.tokens)
+        margin = _check_number("TokenEstimate", "margin", self.margin)
         if tokens < 0 or margin < 0:
             raise ValueError("tokens and margin are at least 0")
 

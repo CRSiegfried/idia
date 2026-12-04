@@ -400,6 +400,33 @@ def test_a_choice_value_that_is_not_a_string_is_a_kind_shape_fault(
     )
 
 
+def test_a_repeated_choice_value_reaches_validation_and_faults_with_siblings_standing() -> None:
+    repeated = _choice_answer(
+        probabilities=[
+            {"value": "sun", "probability": 0.1},
+            {"value": "rain", "probability": 0.45},
+            {"value": "snow", "probability": 0.05},
+            {"value": "rain", "probability": 0.4},
+        ]
+    )
+    sibling = {"type": "predicate", "name": "q1", "probability": 0.3}
+    wire_request = WireRequest(state=TEXT, questions=(_CHOICE, _NOUL))
+    response = _call(_answering([repeated, sibling]).leaf(), wire_request)
+    fault = response.answers[_CHOICE.key]
+    assert isinstance(fault, Fault)
+    assert fault.failures[0] == RuleFailure(
+        rule=Rule.labels_mismatch, observed="rain,rain,sun,snow", bound=None
+    )
+    assert isinstance(fault.mapped, LabelAnswer)
+    assert fault.mapped.probabilities == (
+        ("rain", 0.45),
+        ("rain", 0.4),
+        ("sun", 0.1),
+        ("snow", 0.05),
+    )
+    assert response.answers[_NOUL.key] == NoulAnswer(probability=0.3)
+
+
 def test_a_repeated_name_keeps_the_first_answer_and_warns() -> None:
     wire = _answering(
         [

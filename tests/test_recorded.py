@@ -46,7 +46,6 @@ from idia.providers.recorded import Recorded, ReplayMiss
 from idia.providers.scripted import Item, Scripted, ScriptFunction
 from tests._support import capabilities, noul, text_state
 
-DEADLINE = Deadline.after(60.0)
 SCRIPTED_NOT_APPLICABLE = frozenset({"L9", "L12", "L13", "L15", "L24", "L30"})
 
 
@@ -59,7 +58,7 @@ def _scripted(*items: Item, name: str = "scripted", model: str = "scripted-1") -
 
 
 def _call(leaf: Leaf, wire_request: WireRequest) -> WireResponse:
-    return asyncio.run(leaf.call(wire_request, DEADLINE))
+    return asyncio.run(leaf.call(wire_request, Deadline.after(60.0)))
 
 
 def _answer(p: float) -> dict[str, NoulAnswer]:

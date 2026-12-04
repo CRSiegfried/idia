@@ -435,9 +435,9 @@ def _map(question: Question, answer: Mapping[str, JsonValue]) -> MappedAnswer:
         odd = [value for value in values if not isinstance(value, str)]
         if odd:
             raise _Shape(type(odd[0]).__name__)
-        probabilities = {
-            cast(str, entry.get("value")): _number(entry.get("probability")) for entry in entries
-        }
+        probabilities = [
+            (cast(str, entry.get("value")), _number(entry.get("probability"))) for entry in entries
+        ]
         return LabelAnswer(
             probabilities=_in_label_order(question, probabilities),
             confidence=confidence,
@@ -467,11 +467,12 @@ def _map(question: Question, answer: Mapping[str, JsonValue]) -> MappedAnswer:
 
 
 def _in_label_order(
-    question: Question, probabilities: Mapping[str, float]
+    question: Question, probabilities: Sequence[tuple[str, float]]
 ) -> tuple[tuple[str, float], ...]:
     """The wire's probabilities in the order asked, then any the wire added; a label the
-    wire left out stays out, for validation to fault."""
+    wire left out stays out, and one it gave twice is kept twice, each where its name falls,
+    for validation to fault."""
     names = [label.name for label in question.labels]
-    asked = [(name, probabilities[name]) for name in names if name in probabilities]
-    added = [(name, p) for name, p in probabilities.items() if name not in names]
+    asked = [entry for name in names for entry in probabilities if entry[0] == name]
+    added = [entry for entry in probabilities if entry[0] not in names]
     return tuple(asked + added)

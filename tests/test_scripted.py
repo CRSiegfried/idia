@@ -45,15 +45,16 @@ from idia.providers.scripted import (
 )
 from tests._support import FixedEstimator, capabilities, choice, extraction, noul, text_state
 
-DEADLINE = Deadline.after(60.0)
-
 
 def _wire(*questions: idia.Question, state: State | None = None) -> WireRequest:
     return WireRequest(state=state or text_state(), questions=questions or (noul(),))
 
 
-def _call(leaf: Scripted, wire_request: WireRequest) -> WireResponse:
-    return asyncio.run(leaf.call(wire_request, DEADLINE))
+def _call(
+    leaf: Scripted, wire_request: WireRequest, deadline: Deadline | None = None
+) -> WireResponse:
+    """Call the leaf once, under ``deadline`` or a fresh minute from now."""
+    return asyncio.run(leaf.call(wire_request, deadline or Deadline.after(60.0)))
 
 
 def _yes(p: float = 0.7) -> dict[str, MappedAnswer]:
@@ -82,20 +83,22 @@ def test_scripted_leaf_takes_its_name_model_and_estimator_from_the_test() -> Non
 def test_scripted_leaf_logs_each_wire_request_in_order() -> None:
     leaf = Scripted(capabilities=capabilities(), script=[_yes(0.1), _yes(0.2)])
     first, second = _wire(noul()), _wire(noul(), state=text_state("other"))
-    _call(leaf, first)
-    _call(leaf, second)
+    deadline = Deadline.after(60.0)
+    _call(leaf, first, deadline)
+    _call(leaf, second, deadline)
     assert leaf.calls == [
-        ScriptedCall(wire_request=first, deadline=DEADLINE),
-        ScriptedCall(wire_request=second, deadline=DEADLINE),
+        ScriptedCall(wire_request=first, deadline=deadline),
+        ScriptedCall(wire_request=second, deadline=deadline),
     ]
 
 
 def test_scripted_leaf_logs_a_call_before_raising() -> None:
     leaf = Scripted(capabilities=capabilities(), script=[ProviderError("boom")])
     wire_request = _wire()
+    deadline = Deadline.after(60.0)
     with pytest.raises(ProviderError):
-        _call(leaf, wire_request)
-    assert leaf.calls == [ScriptedCall(wire_request=wire_request, deadline=DEADLINE)]
+        _call(leaf, wire_request, deadline)
+    assert leaf.calls == [ScriptedCall(wire_request=wire_request, deadline=deadline)]
 
 
 def test_scripted_leaf_raises_a_scripted_provider_error() -> None:
@@ -295,12 +298,13 @@ def test_callable_script_receives_the_wire_request_and_deadline() -> None:
         return Reply(answers=answer(wire_request, deadline))
 
     wire_request = _wire(noul("x"), noul("y"))
+    deadline = Deadline.after(60.0)
     for script in (answer, answer_async):
         seen.clear()
         leaf = Scripted(capabilities=capabilities(), script=script)
-        response = _call(leaf, wire_request)
+        response = _call(leaf, wire_request, deadline)
         assert set(response.answers) == {"x", "y"}
-        assert seen[0] == (wire_request, DEADLINE)
+        assert seen[0] == (wire_request, deadline)
         assert len(leaf.calls) == 1
 
     def fail(wire_request: WireRequest, deadline: Deadline) -> ProviderError:
@@ -359,7 +363,8 @@ def test_overlapping_calls_get_distinct_request_ids() -> None:
     leaf = Scripted(capabilities=capabilities(), script=answer)
 
     async def both() -> tuple[WireResponse, WireResponse]:
-        return await asyncio.gather(leaf.call(_wire(), DEADLINE), leaf.call(_wire(), DEADLINE))
+        deadline = Deadline.after(60.0)
+        return await asyncio.gather(leaf.call(_wire(), deadline), leaf.call(_wire(), deadline))
 
     responses = asyncio.run(both())
     assert sorted(r.request_id or "" for r in responses) == ["scripted-1", "scripted-2"]

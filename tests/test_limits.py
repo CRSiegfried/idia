@@ -5,6 +5,8 @@
 from __future__ import annotations
 
 import asyncio
+import math
+import re
 import time
 from collections.abc import Awaitable, Callable
 
@@ -40,16 +42,60 @@ def _slow(item: Item, seconds: float) -> Callable[[WireRequest, Deadline], Await
     return script
 
 
-@pytest.mark.parametrize("limit", [0, -1, True])
-def test_concurrency_limit_refuses_bad_values(limit: int) -> None:
-    with pytest.raises(ValueError, match="at least 1"):
+@pytest.mark.parametrize("limit", [0, -1])
+def test_concurrency_limit_refuses_a_limit_below_one(limit: int) -> None:
+    with pytest.raises(
+        ValueError, match=rf"^ConcurrencyLimit\.limit must be at least 1, got {limit}"
+    ):
         ConcurrencyLimit(limit)
 
 
-@pytest.mark.parametrize(("rate", "per"), [(0, 1.0), (-1, 1.0), (1, 0.0)])
-def test_rate_limiter_refuses_bad_values(rate: float, per: float) -> None:
-    with pytest.raises(ValueError, match="above 0"):
+@pytest.mark.parametrize(
+    ("limit", "type_name"),
+    [(True, "bool"), (2.5, "float"), (math.nan, "float"), (math.inf, "float"), ("a", "str")],
+)
+def test_concurrency_limit_refuses_a_limit_that_is_no_int(limit: object, type_name: str) -> None:
+    with pytest.raises(
+        TypeError, match=rf"^ConcurrencyLimit\.limit must be an int, got {type_name}"
+    ):
+        ConcurrencyLimit(limit)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    ("rate", "per", "message"),
+    [
+        (0, 1.0, "RateLimiter.rate must be above 0, got 0"),
+        (-1, 1.0, "RateLimiter.rate must be above 0, got -1"),
+        (1, 0.0, "RateLimiter.per must be above 0, got 0.0"),
+        (math.nan, 1.0, "RateLimiter.rate must be finite, got nan"),
+        (math.inf, 1.0, "RateLimiter.rate must be finite, got inf"),
+        (1, math.nan, "RateLimiter.per must be finite, got nan"),
+        (1, math.inf, "RateLimiter.per must be finite, got inf"),
+    ],
+)
+def test_rate_limiter_refuses_values_out_of_range(rate: float, per: float, message: str) -> None:
+    with pytest.raises(ValueError, match=f"^{re.escape(message)}"):
         RateLimiter(rate, per=per)
+
+
+@pytest.mark.parametrize(
+    ("rate", "per", "message"),
+    [
+        (True, 1.0, "RateLimiter.rate must be a number, got bool"),
+        ("a", 1.0, "RateLimiter.rate must be a number, got str"),
+        (1, True, "RateLimiter.per must be a number, got bool"),
+        (1, "a", "RateLimiter.per must be a number, got str"),
+    ],
+)
+def test_rate_limiter_refuses_values_of_the_wrong_type(
+    rate: object, per: object, message: str
+) -> None:
+    with pytest.raises(TypeError, match=f"^{re.escape(message)}"):
+        RateLimiter(rate, per=per)  # type: ignore[arg-type]
+
+
+def test_rate_limiter_takes_a_fractional_rate() -> None:
+    assert RateLimiter(2.5, per=0.5).rate == 2.5
 
 
 def test_concurrency_limit_holds_a_second_caller_until_the_first_releases() -> None:

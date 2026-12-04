@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import dataclasses
+import math
+import re
 
 import pytest
 
@@ -22,18 +24,62 @@ def test_retry_policy_defaults_and_is_frozen() -> None:
 
 
 @pytest.mark.parametrize(
-    "overrides",
+    ("overrides", "message"),
     [
-        {"attempts": 0},
-        {"attempts": True},
-        {"base_delay": -0.1},
-        {"jitter": -0.1},
-        {"jitter": 1.5},
+        ({"attempts": 0}, "RetryPolicy.attempts must be at least 1, got 0"),
+        ({"base_delay": -0.1}, "RetryPolicy.base_delay must be at least 0, got -0.1"),
+        ({"base_delay": math.nan}, "RetryPolicy.base_delay must be finite, got nan"),
+        ({"base_delay": math.inf}, "RetryPolicy.base_delay must be finite, got inf"),
+        ({"jitter": -0.1}, "RetryPolicy.jitter must be between 0 and 1, got -0.1"),
+        ({"jitter": 1.5}, "RetryPolicy.jitter must be between 0 and 1, got 1.5"),
+        ({"jitter": math.nan}, "RetryPolicy.jitter must be finite, got nan"),
+        ({"jitter": math.inf}, "RetryPolicy.jitter must be finite, got inf"),
     ],
 )
-def test_retry_policy_refuses_bad_values(overrides: dict[str, object]) -> None:
-    with pytest.raises(ValueError, match=r"at least|fraction"):
+def test_retry_policy_refuses_values_out_of_range(
+    overrides: dict[str, object], message: str
+) -> None:
+    with pytest.raises(ValueError, match=f"^{re.escape(message)}"):
         RetryPolicy(**overrides)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"attempts": True}, "RetryPolicy.attempts must be an int, got bool"),
+        ({"attempts": 2.5}, "RetryPolicy.attempts must be an int, got float"),
+        ({"attempts": math.nan}, "RetryPolicy.attempts must be an int, got float"),
+        ({"attempts": math.inf}, "RetryPolicy.attempts must be an int, got float"),
+        ({"attempts": "a"}, "RetryPolicy.attempts must be an int, got str"),
+        ({"base_delay": True}, "RetryPolicy.base_delay must be a number, got bool"),
+        ({"base_delay": "a"}, "RetryPolicy.base_delay must be a number, got str"),
+        ({"jitter": True}, "RetryPolicy.jitter must be a number, got bool"),
+        ({"jitter": "a"}, "RetryPolicy.jitter must be a number, got str"),
+        ({"honour_retry_after": 1}, "RetryPolicy.honour_retry_after must be a bool, got int"),
+        ({"honour_retry_after": "a"}, "RetryPolicy.honour_retry_after must be a bool, got str"),
+    ],
+)
+def test_retry_policy_refuses_values_of_the_wrong_type(
+    overrides: dict[str, object], message: str
+) -> None:
+    with pytest.raises(TypeError, match=f"^{re.escape(message)}"):
+        RetryPolicy(**overrides)  # type: ignore[arg-type]
+
+
+def test_retry_policy_takes_an_int_delay_and_jitter() -> None:
+    policy = RetryPolicy(base_delay=2, jitter=1)
+    assert (policy.base_delay, policy.jitter) == (2, 1)
+
+
+@pytest.mark.parametrize(
+    ("attempts", "error"),
+    [(0, ValueError), (True, TypeError), (2.5, TypeError), (math.nan, TypeError), ("a", TypeError)],
+)
+def test_without_delay_checks_attempts_as_the_constructor_does(
+    attempts: object, error: type[Exception]
+) -> None:
+    with pytest.raises(error, match=r"^RetryPolicy\.attempts must be"):
+        RetryPolicy.without_delay(attempts=attempts)  # type: ignore[arg-type]
 
 
 def test_retry_after_is_used_as_given() -> None:

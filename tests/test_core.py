@@ -8,6 +8,7 @@ import ast
 import dataclasses
 import datetime
 import math
+import re
 import sys
 import time
 import typing
@@ -385,23 +386,73 @@ def test_unknown_kind_raises_kind_not_in_release_with_candidate_false() -> None:
 
 
 @pytest.mark.parametrize(
-    "fields",
+    ("fields", "message"),
     [
-        {"kind": "choice"},
-        {"kind": "score"},
-        {"kind": "choice", "labels": (Label(name="only"),)},
-        {"kind": "choice", "labels": (Label(name="a"), Label(name="a"))},
-        {"kind": "extraction"},
-        {"kind": "extraction", "value_type": "colour"},
-        {"kind": "noul", "labels": (Label(name="yes"), Label(name="no"))},
-        {"kind": "box", "labels": (Label(name="here"),)},
-        {"kind": "noul", "is_list": True},
-        {"kind": "noul", "value_type": "text"},
+        ({"kind": "choice"}, "Question.labels: a choice question needs labels"),
+        ({"kind": "score"}, "Question.labels: a score question needs labels"),
+        (
+            {"kind": "choice", "labels": (Label(name="only"),)},
+            "Question.labels: a choice question needs at least two labels",
+        ),
+        (
+            {"kind": "choice", "labels": (Label(name="a"), Label(name="a"))},
+            "Question.labels: label names must be unique within a question",
+        ),
+        (
+            {"kind": "noul", "labels": (Label(name="no"), Label(name="yes"))},
+            "Question.labels: a noul question's labels are none, or yes then no, not",
+        ),
+        (
+            {"kind": "noul", "labels": (Label(name="yes"), Label(name="no"))},
+            "Question.labels: a noul question's yes and no labels need at least one description",
+        ),
+        (
+            {"kind": "box", "labels": (Label(name="here"),)},
+            "Question.labels: a box question takes no labels",
+        ),
+        (
+            {"kind": "extraction"},
+            "Question.value_type: an extraction question declares its value type",
+        ),
+        (
+            {"kind": "extraction", "value_type": "colour"},
+            "Question.value_type: 'colour' is not a value type",
+        ),
+        (
+            {"kind": "noul", "value_type": "text"},
+            "Question.value_type: a noul question declares no value type",
+        ),
+        (
+            {"kind": "noul", "is_list": True},
+            "Question.is_list: a noul question cannot ask for a list",
+        ),
     ],
 )
-def test_malformed_question_raises_value_error(fields: dict[str, object]) -> None:
-    with pytest.raises(ValueError, match=r"question|label|value type|list"):
+def test_malformed_question_raises_value_error_naming_the_field(
+    fields: dict[str, object], message: str
+) -> None:
+    with pytest.raises(ValueError, match=f"^{re.escape(message)}"):
         Question(key="q", instruction="?", **fields)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("field", ["probability_decimals", "score_decimals"])
+@pytest.mark.parametrize(
+    ("decimals", "type_name"),
+    [(True, "bool"), (2.5, "float"), (math.nan, "float"), (math.inf, "float"), ("a", "str")],
+)
+def test_rounding_refuses_decimals_that_are_no_int(
+    field: str, decimals: object, type_name: str
+) -> None:
+    fields: dict[str, object] = {"probability_decimals": 2, "score_decimals": None, field: decimals}
+    with pytest.raises(
+        TypeError, match=rf"^Rounding\.{field} must be an int or None, got {type_name}$"
+    ):
+        Rounding(**fields)  # type: ignore[arg-type]
+
+
+def test_rounding_takes_ints_and_none() -> None:
+    assert Rounding(probability_decimals=None, score_decimals=3).score_decimals == 3
+    assert Rounding(probability_decimals=0, score_decimals=None).probability_decimals == 0
 
 
 def test_well_formed_questions_build() -> None:
