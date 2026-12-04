@@ -1022,6 +1022,7 @@ _LIMIT_FIELDS: Final = (
     "max_question_tokens",
     "max_body_bytes",
     "max_questions",
+    "max_text_parts",
     "max_images",
     "max_images_per_question",
     "max_image_bytes",
@@ -1093,6 +1094,12 @@ class Capabilities:
     modality. A leaf's record may not declare a known ``min_image_side`` above a known
     ``max_image_side``, which would refuse every image.
 
+    ``max_text_parts`` caps the state's text parts; a leaf's record may not declare 0
+    beside the text modality. ``value_types`` holds the value types an ``extraction``
+    asking for one value may declare, and ``list_value_types`` those one asking for a
+    list may; ``None`` is unknown. Neither is judged without the ``extraction`` kind, and a
+    leaf's record may not leave both known and empty beside it.
+
     ``carries_noul_descriptions`` says whether the leaf sends a ``noul``'s ``yes`` and ``no``
     label descriptions, and ``carries_structured_instructions`` whether it sends an
     instruction that is a JSON object or array rather than a string. False means the leaf
@@ -1111,6 +1118,7 @@ class Capabilities:
     max_question_tokens: Limit
     max_body_bytes: Limit
     max_questions: Limit
+    max_text_parts: Limit
     max_images: Limit
     max_images_per_question: Limit
     max_image_bytes: Limit
@@ -1122,6 +1130,8 @@ class Capabilities:
     min_image_side: int | None
     max_image_side: Limit
     image_media_types: frozenset[str] | None
+    value_types: frozenset[ValueType] | None
+    list_value_types: frozenset[ValueType] | None
     key_patterns: tuple[str, ...]
     recounts_state_per_question: bool
     returns_refusal: bool
@@ -1162,6 +1172,11 @@ class Capabilities:
                     raise ValueError(f"Capabilities.{name} must be a non-negative int or None")
         _check_media_types(self)
         _check_image_caps(self)
+        _check_value_types(self)
+        if not self.composite and self.max_text_parts == 0 and "text" in self.modalities:
+            raise ValueError(
+                "max_text_parts is 0 beside the text modality; a cap of 0 refuses every text part"
+            )
         if not self.composite and self.truncates_silently is True and self.max_input_tokens is None:
             raise ValueError(
                 "a leaf that truncates silently must declare max_input_tokens; "
@@ -1197,6 +1212,38 @@ def _check_media_types(record: Capabilities) -> None:
     if not record.composite and not types and "image" in record.modalities:
         raise ValueError(
             "image_media_types is empty beside the image modality; an empty set refuses every image"
+        )
+
+
+def _check_value_types(record: Capabilities) -> None:
+    """Refuse a ``value_types`` or ``list_value_types`` that is not a set of value types,
+    a candidate value type among those refused, and freeze each. A leaf's record may not
+    leave both known and empty beside the extraction kind, which would refuse every
+    extraction question; either may be empty alone."""
+    for name in ("value_types", "list_value_types"):
+        types: object = getattr(record, name)
+        if types is None:
+            continue
+        _check_type("Capabilities", name, types, (set, frozenset), "a set or None")
+        held = cast(frozenset[object], types)
+        for value_type in sorted(held, key=str):
+            _check_type("Capabilities", f"{name}[]", value_type, str, "a str")
+            if value_type not in _VALUE_TYPES:
+                raise ValueError(
+                    f"Capabilities.{name} holds {value_type!r}, which is not a value type"
+                )
+        object.__setattr__(record, name, frozenset(held))
+    if (
+        not record.composite
+        and "extraction" in record.kinds
+        and record.value_types is not None
+        and record.list_value_types is not None
+        and not record.value_types
+        and not record.list_value_types
+    ):
+        raise ValueError(
+            "value_types and list_value_types are both empty beside the extraction kind; "
+            "they refuse every extraction question"
         )
 
 

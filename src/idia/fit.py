@@ -59,6 +59,7 @@ from idia.core import (
     TextPart,
     TokenEstimate,
     TokenEstimator,
+    ValueType,
     WireRequest,
     _declared_media_type,  # pyright: ignore[reportPrivateUsage]
     _image_media_type,  # pyright: ignore[reportPrivateUsage]
@@ -150,6 +151,7 @@ _WARNED: Final = (
     "max_question_tokens",
     "max_body_bytes",
     "max_questions",
+    "max_text_parts",
     "max_images",
     "max_images_per_question",
     "max_image_bytes",
@@ -161,6 +163,8 @@ _WARNED: Final = (
     "max_levels",
     "min_levels",
     "max_total_options",
+    "value_types",
+    "list_value_types",
 )
 
 
@@ -188,6 +192,7 @@ def _preflight(  # pyright: ignore[reportUnusedFunction]
     checker.state(request.state)
     checker.keys(questions)
     checker.options(questions)
+    checker.value_types(questions)
     checker.wording(questions)
 
     state = request.state
@@ -390,6 +395,8 @@ class _Checker:
 
     def state(self, state: State) -> None:
         self.modalities(state)
+        texts = _text_count(state)
+        self.limit("max_text_parts", texts, f"the state has {texts} text parts")
         images = _image_count(state)
         if images and not self.capabilities.image_carriers:
             raise self.fail(
@@ -519,6 +526,48 @@ class _Checker:
                 least = self.capabilities.min_levels
                 if least is not None and count < least:
                     raise self.fail(f"{what}: min_levels is {least}", "min_levels", count, least)
+
+    def value_types(self, questions: Sequence[Question]) -> None:
+        """Each ``extraction`` asking for one value against ``value_types``, then each
+        asking for a list against ``list_value_types``; an unknown set is not checked, and
+        every failing key is named, in question order."""
+        record = self.capabilities
+        self._value_types(
+            [q for q in questions if q.kind == "extraction" and not q.is_list],
+            "value_types",
+            record.value_types,
+            "value types not in value_types",
+            "{key!r} asks for {value_type}",
+        )
+        self._value_types(
+            [q for q in questions if q.kind == "extraction" and q.is_list],
+            "list_value_types",
+            record.list_value_types,
+            "list item types not in list_value_types",
+            "{key!r} asks for a list of {value_type}",
+        )
+
+    def _value_types(
+        self,
+        questions: Sequence[Question],
+        field: str,
+        declared: frozenset[ValueType] | None,
+        what: str,
+        each: str,
+    ) -> None:
+        if declared is None:
+            return
+        failing = [q for q in questions if q.value_type not in declared]
+        if not failing:
+            return
+        named = ", ".join(each.format(key=q.key, value_type=q.value_type) for q in failing)
+        allowed = ", ".join(sorted(declared)) or "none"
+        raise self.fail(
+            f"{what}: {named}; {field} is {allowed}",
+            field,
+            frozenset(q.value_type for q in failing),
+            declared,
+        )
 
     def state_overflow(
         self, state: State, estimator: TokenEstimator
@@ -708,12 +757,19 @@ def _unchecked(
         "max_question_tokens": True,
         "max_body_bytes": True,
         "max_questions": True,
+        "max_text_parts": _text_count(state) >= 2,
         "max_images": images,
         "max_images_per_question": images,
         "max_labels": "choice" in kinds,
         "max_levels": "score" in kinds,
         "min_levels": "score" in kinds,
         "max_total_options": any(_options(question) for question in chunk),
+        "value_types": any(
+            question.kind == "extraction" and not question.is_list for question in chunk
+        ),
+        "list_value_types": any(
+            question.kind == "extraction" and question.is_list for question in chunk
+        ),
     }
     warnings = [
         Notice(
@@ -791,6 +847,10 @@ def _modality(part: TextPart | JsonPart | ImagePart) -> Modality:
     if isinstance(part, JsonPart):
         return "json"
     return "image"
+
+
+def _text_count(state: State) -> int:
+    return sum(isinstance(part, TextPart) for part in state.parts)
 
 
 def _image_count(state: State) -> int:

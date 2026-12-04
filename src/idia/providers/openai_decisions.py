@@ -23,6 +23,7 @@ from openai import AsyncOpenAI
 
 from idia.answers import validate_answers
 from idia.core import (
+    UNBOUNDED,
     WARNING_EXTRA_ANSWER_KEY,
     WARNING_NO_SNAPSHOT,
     Capabilities,
@@ -91,6 +92,7 @@ def _record() -> Capabilities:
         max_question_tokens=None,
         max_body_bytes=None,
         max_questions=200,
+        max_text_parts=UNBOUNDED,
         max_images=128,
         max_images_per_question=128,
         max_image_bytes=None,
@@ -102,6 +104,8 @@ def _record() -> Capabilities:
         min_image_side=None,
         max_image_side=None,
         image_media_types=frozenset({"image/png", "image/jpeg"}),
+        value_types=frozenset(),
+        list_value_types=frozenset(),
         key_patterns=(),
         recounts_state_per_question=False,
         returns_refusal=True,

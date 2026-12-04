@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any, Final, cast
 
 from idia import (
+    UNBOUNDED,
     Capabilities,
     Kind,
     Label,
@@ -250,6 +251,7 @@ def decisions_record(max_questions: int = 200) -> Capabilities:
         max_question_tokens=None,
         max_body_bytes=None,
         max_questions=max_questions,
+        max_text_parts=UNBOUNDED,
         max_images=128,
         max_images_per_question=128,
         max_image_bytes=None,
@@ -261,6 +263,8 @@ def decisions_record(max_questions: int = 200) -> Capabilities:
         min_image_side=None,
         max_image_side=None,
         image_media_types=frozenset({"image/png", "image/jpeg"}),
+        value_types=frozenset(),
+        list_value_types=frozenset(),
         key_patterns=(),
         recounts_state_per_question=False,
         returns_refusal=True,
@@ -288,6 +292,7 @@ def chat_record() -> Capabilities:
         max_question_tokens=None,
         max_body_bytes=None,
         max_questions=1,
+        max_text_parts=UNBOUNDED,
         max_images=0,
         max_images_per_question=0,
         max_image_bytes=0,
@@ -299,6 +304,8 @@ def chat_record() -> Capabilities:
         min_image_side=0,
         max_image_side=0,
         image_media_types=frozenset(),
+        value_types=frozenset(),
+        list_value_types=frozenset(),
         key_patterns=(),
         recounts_state_per_question=False,
         returns_refusal=False,

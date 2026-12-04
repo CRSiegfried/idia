@@ -683,6 +683,149 @@ def test_min_levels_none_is_skipped_with_a_warning() -> None:
     assert _fields(plan.outcome_warnings[0]) == ["min_levels"]
 
 
+def test_a_state_over_max_text_parts_does_not_fit_and_makes_no_call() -> None:
+    record = capabilities(
+        modalities=frozenset({"text", "json"}), max_text_parts=1, max_question_tokens=UNBOUNDED
+    )
+    leaf = Scripted(capabilities=record, script=[], estimator=Linear())
+    two = State(parts=(TextPart(text="one"), JsonPart(value={"a": 1}), TextPart(text="two")))
+    with pytest.raises(DoesNotFit) as raised:
+        asyncio.run(Dispatcher(leaf).answer(_request(noul(), state=two)))
+    refused = raised.value
+    assert refused.message == "the state has 2 text parts: max_text_parts is 1"
+    assert (refused.check, refused.observed, refused.limit) == ("max_text_parts", 2, 1)
+    assert not refused.state_overflow
+    assert refused.off_features == frozenset({"long-context"})
+    assert leaf.calls == []
+    # A JSON part is not a text part: one text part beside it fits.
+    one = State(parts=(TextPart(text="one"), JsonPart(value={"a": 1})))
+    fits = _plan(_request(noul(), state=one), modalities=record.modalities, max_text_parts=1)
+    assert _keys(fits) == [("q",)]
+
+
+def test_a_policys_state_is_held_to_max_text_parts() -> None:
+    class Split:
+        name = "split"
+
+        def apply(self, state: State, limit: int, estimator: TokenEstimator) -> State:
+            return State(parts=(TextPart(text="a"), TextPart(text="b")))
+
+    with pytest.raises(DoesNotFit) as raised:
+        _plan(
+            _request(noul(), state=text_state("x" * 200)),
+            overflow=Split(),
+            max_input_tokens=100,
+            max_text_parts=1,
+        )
+    assert raised.value.check == "max_text_parts"
+
+
+def test_unknown_max_text_parts_warns_only_a_state_of_two_text_parts_or_more() -> None:
+    assert _plan(_request(noul()), max_text_parts=None).outcome_warnings == ((),)
+    two = State(parts=(TextPart(text="one"), TextPart(text="two")))
+    plan = _plan(_request(noul(), state=two), max_text_parts=None)
+    assert plan.outcome_warnings == (
+        (
+            Notice(
+                code=WARNING_UNCHECKED_LIMIT,
+                message="max_text_parts is unknown, so it was not checked",
+                field="max_text_parts",
+            ),
+        ),
+    )
+
+
+_EXTRACTING: Final[dict[str, Any]] = {
+    "kinds": frozenset({"noul", "extraction"}),
+    "value_types": frozenset({"text", "number", "date"}),
+    "list_value_types": frozenset({"text"}),
+}
+
+
+def test_every_extraction_outside_value_types_is_named_in_question_order() -> None:
+    request = _request(
+        extraction("when", "time"),
+        extraction("name", "text"),
+        noul("n"),
+        extraction("span", "duration"),
+        extraction("again", "time"),
+    )
+    with pytest.raises(DoesNotFit) as raised:
+        _plan(request, **_EXTRACTING)
+    refused = raised.value
+    assert refused.message == (
+        "value types not in value_types: 'when' asks for time, 'span' asks for duration, "
+        "'again' asks for time; value_types is date, number, text"
+    )
+    assert refused.check == "value_types"
+    assert refused.observed == frozenset({"time", "duration"})
+    assert refused.limit == frozenset({"text", "number", "date"})
+    assert refused.off_features == frozenset({"long-context"})
+    assert not refused.state_overflow
+
+
+def test_a_list_extraction_is_held_to_list_value_types_only() -> None:
+    # A list of numbers is refused by list_value_types though value_types takes number,
+    # and a single time by value_types though nothing else is wrong.
+    with pytest.raises(DoesNotFit) as raised:
+        _plan(_request(extraction("names", "number", is_list=True)), **_EXTRACTING)
+    assert raised.value.message == (
+        "list item types not in list_value_types: 'names' asks for a list of number; "
+        "list_value_types is text"
+    )
+    assert (raised.value.check, raised.value.observed) == ("list_value_types", {"number"})
+    # A list of text fits though value_types were empty.
+    record: dict[str, Any] = {**_EXTRACTING, "value_types": frozenset()}
+    assert _keys(_plan(_request(extraction("names", "text", is_list=True)), **record)) == [
+        ("names",)
+    ]
+    # value_types is checked first, and an empty set prints as none.
+    with pytest.raises(DoesNotFit) as raised:
+        _plan(
+            _request(extraction("names", "date", is_list=True), extraction("one", "text")),
+            **record,
+        )
+    assert raised.value.message == (
+        "value types not in value_types: 'one' asks for text; value_types is none"
+    )
+
+
+def test_value_types_are_checked_after_the_options_and_before_the_wording() -> None:
+    record: dict[str, Any] = {**_EXTRACTING, "kinds": frozenset({"noul", "choice", "extraction"})}
+    wrong = extraction("e", "time")
+    with pytest.raises(DoesNotFit) as raised:
+        _plan(_request(wrong, choice("c", names=("a", "b", "c"))), max_labels=2, **record)
+    assert raised.value.check == "max_labels"
+    structured = Question(key="s", kind="noul", instruction={"ask": "Is it so?"})
+    with pytest.raises(DoesNotFit) as raised:
+        _plan(_request(structured, wrong), carries_structured_instructions=False, **record)
+    assert raised.value.check == "value_types"
+
+
+def test_unknown_value_types_warn_only_wire_requests_with_an_extraction() -> None:
+    record: dict[str, Any] = {
+        **_EXTRACTING,
+        "value_types": None,
+        "list_value_types": None,
+        "max_questions": 1,
+    }
+    request = _request(noul("n"), extraction("one"), extraction("many", is_list=True))
+    plan = _plan(request, **record)
+    assert _keys(plan) == [("n",), ("one",), ("many",)]
+    assert [_fields(warnings) for warnings in plan.outcome_warnings] == [
+        [],
+        ["value_types"],
+        ["list_value_types"],
+    ]
+    assert plan.outcome_warnings[1][0].message == "value_types is unknown, so it was not checked"
+    record["max_questions"] = 3
+    together = _plan(request, **record)
+    assert [_fields(w) for w in together.outcome_warnings] == [["value_types", "list_value_types"]]
+    halved = capabilities(**record, max_question_tokens=UNBOUNDED)
+    first, second = _halves(together.wire_requests[0], halved)
+    assert (_fields(first[1]), _fields(second[1])) == (["value_types"], ["list_value_types"])
+
+
 def test_state_overflow_under_fail_raises_before_any_call() -> None:
     leaf = Scripted(capabilities=capabilities(max_input_tokens=100), script=[], estimator=Linear())
     request = _request(noul(), state=text_state("x" * 200))

@@ -782,6 +782,57 @@ def test_composite_image_fields_are_the_most_restrictive_known_member_values() -
     assert disjoint.image_media_types == frozenset()
 
 
+def test_composite_extraction_fields_come_from_the_members_that_extract() -> None:
+    extracting = frozenset({"noul", "extraction"})
+    _, a = _member(
+        "a",
+        kinds=extracting,
+        max_text_parts=1,
+        value_types=frozenset({"text", "number", "date"}),
+        list_value_types=frozenset({"text"}),
+    )
+    _, b = _member(
+        "b",
+        kinds=extracting,
+        max_text_parts=UNBOUNDED,
+        value_types=frozenset({"text", "date", "time"}),
+        list_value_types=None,
+    )
+    _, unknowing = _member("u", kinds=extracting, value_types=None, list_value_types=None)
+    # A member that answers no extraction bears on neither set, and one without the text
+    # modality not on max_text_parts.
+    _, deciding = _member("d", value_types=frozenset(), list_value_types=frozenset())
+    _, seeing = _member(
+        "s",
+        modalities=frozenset({"image"}),
+        image_carriers=frozenset({"parts"}),
+        max_images=UNBOUNDED,
+        max_images_per_question=UNBOUNDED,
+        max_image_side=UNBOUNDED,
+        max_text_parts=0,
+    )
+    router = Router({"extraction": a, "noul": b, "choice": deciding, "score": seeing})
+    record = router.capabilities
+    assert (record.value_types, record.list_value_types) == (
+        frozenset({"text", "number", "date"}),
+        frozenset({"text"}),
+    )
+    assert record.max_text_parts == 1
+    fallback = Fallback([a, b, unknowing]).capabilities
+    assert fallback.value_types == frozenset({"text", "date"})
+    assert fallback.list_value_types == frozenset({"text"})
+    assert fallback.max_text_parts == 1
+    assert Fallback([b, b]).capabilities.max_text_parts is UNBOUNDED
+    none_known = Router({"extraction": unknowing, "noul": a}).capabilities
+    assert (none_known.value_types, none_known.list_value_types) == (None, None)
+    no_extraction = Router({"noul": a, "choice": deciding}).capabilities
+    assert (no_extraction.value_types, no_extraction.list_value_types) == (
+        frozenset(),
+        frozenset(),
+    )
+    assert Fallback([a, deciding]).capabilities.value_types == frozenset()
+
+
 def test_composite_image_sides_may_cross_and_still_build() -> None:
     """Each side is derived on its own, so a composite may hold a minimum side above its
     maximum; only a leaf's record refuses that, and each member's check still guards."""

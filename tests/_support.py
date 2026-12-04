@@ -32,6 +32,9 @@ TICK = 0.02
 
 TWO_DECIMALS = Rounding(probability_decimals=2, score_decimals=2)
 UNROUNDED = Rounding(probability_decimals=None, score_decimals=None)
+ALL_VALUE_TYPES: frozenset[str] = frozenset(
+    {"text", "number", "date", "time", "datetime", "duration"}
+)
 
 _S = TypeVar("_S")
 
@@ -64,6 +67,7 @@ def capabilities(**overrides: Any) -> Capabilities:
         "max_question_tokens": None,
         "max_body_bytes": UNBOUNDED,
         "max_questions": UNBOUNDED,
+        "max_text_parts": UNBOUNDED,
         "max_images": 0,
         "max_images_per_question": 0,
         "max_image_bytes": UNBOUNDED,
@@ -75,6 +79,8 @@ def capabilities(**overrides: Any) -> Capabilities:
         "min_image_side": 0,
         "max_image_side": 0,
         "image_media_types": None,
+        "value_types": ALL_VALUE_TYPES,
+        "list_value_types": ALL_VALUE_TYPES,
         "key_patterns": (),
         "recounts_state_per_question": False,
         "returns_refusal": False,

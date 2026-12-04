@@ -209,6 +209,12 @@ What Fit does with each field:
 - `max_labels`, `max_levels` and `min_levels`: the labels of a `choice` and the levels of a
   `score`. Fit reads them only for those kinds, so for a leaf that answers neither, 0, as
   `SpanLeaf` gives, or `None` is neither checked nor warned.
+- `max_text_parts`: how many text parts the state may hold, JSON parts not counted.
+  `SpanLeaf` reads one text, so it declares 1; a wire that takes any number has
+  `UNBOUNDED`. A leaf with the text modality may not declare 0.
+- `value_types` and `list_value_types`: the value types an `extraction` may ask for, as
+  one value and as a list's items. A leaf without `extraction` declares both empty; one
+  with it may leave one empty but not both. `None` means unknown: Fit then warns.
 - `key_patterns`: patterns every question key must match in full, for a model that
   restricts its ids.
 - `carries_noul_descriptions` and `carries_structured_instructions`: whether the leaf sends
@@ -241,6 +247,7 @@ CAPABILITIES = Capabilities(
     max_question_tokens=UNBOUNDED,
     max_body_bytes=UNBOUNDED,
     max_questions=16,
+    max_text_parts=1,
     max_images=0,
     max_images_per_question=0,
     max_image_bytes=0,
@@ -252,6 +259,8 @@ CAPABILITIES = Capabilities(
     min_image_side=0,
     max_image_side=0,
     image_media_types=frozenset(),
+    value_types=frozenset({"text"}),
+    list_value_types=frozenset({"text"}),
     key_patterns=(),
     recounts_state_per_question=False,
     returns_refusal=False,

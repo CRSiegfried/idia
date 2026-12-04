@@ -179,6 +179,57 @@ def test_a_zero_image_byte_cap_or_side_with_the_image_modality_is_rejected_at_co
     assert getattr(derived, name) == 0
 
 
+def test_a_zero_max_text_parts_with_the_text_modality_is_rejected_at_construction() -> None:
+    with pytest.raises(ValueError, match="beside the text modality") as raised:
+        capabilities(max_text_parts=0)
+    assert str(raised.value) == (
+        "max_text_parts is 0 beside the text modality; a cap of 0 refuses every text part"
+    )
+    no_text = capabilities(**_TAKES_IMAGES | {"modalities": frozenset({"image"})}, max_text_parts=0)
+    assert no_text.max_text_parts == 0
+    assert capabilities(max_text_parts=0, composite=True).max_text_parts == 0
+    with pytest.raises(ValueError, match="max_text_parts must be a non-negative int"):
+        capabilities(max_text_parts=-1)
+
+
+@pytest.mark.parametrize("name", ["value_types", "list_value_types"])
+def test_value_types_must_be_a_set_of_value_types(name: str) -> None:
+    with pytest.raises(TypeError) as typed:
+        capabilities(**{name: ["text"]})
+    assert str(typed.value) == f"Capabilities.{name} must be a set or None, got list"
+    with pytest.raises(TypeError, match=rf"Capabilities.{name}\[\] must be a str, got int"):
+        capabilities(**{name: {1}})
+    for held in ("estimate", "money"):
+        with pytest.raises(ValueError, match="which is not a value type") as raised:
+            capabilities(**{name: {"text", held}})
+        assert str(raised.value) == (
+            f"Capabilities.{name} holds {held!r}, which is not a value type"
+        )
+    record = capabilities(**{name: {"text", "date"}})
+    assert getattr(record, name) == frozenset({"text", "date"})
+    assert isinstance(getattr(record, name), frozenset)
+    assert getattr(capabilities(**{name: None}), name) is None
+
+
+def test_both_value_type_sets_empty_beside_the_extraction_kind_is_rejected() -> None:
+    extracting = frozenset({"extraction"})
+    with pytest.raises(ValueError, match="both empty beside the extraction kind") as raised:
+        capabilities(kinds=extracting, value_types=frozenset(), list_value_types=frozenset())
+    assert str(raised.value) == (
+        "value_types and list_value_types are both empty beside the extraction kind; "
+        "they refuse every extraction question"
+    )
+    # Either alone may be empty, either may be unknown, and without the kind both may be.
+    assert capabilities(kinds=extracting, list_value_types=frozenset()).list_value_types == (
+        frozenset()
+    )
+    assert capabilities(kinds=extracting, value_types=frozenset(), list_value_types=None)
+    assert capabilities(value_types=frozenset(), list_value_types=frozenset())
+    assert capabilities(
+        kinds=extracting, value_types=frozenset(), list_value_types=frozenset(), composite=True
+    )
+
+
 def test_capabilities_refuses_a_min_image_side_above_max_image_side() -> None:
     with pytest.raises(
         ValueError, match="min_image_side 281 is above max_image_side 280"

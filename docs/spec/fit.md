@@ -4,7 +4,7 @@ Before any call, idia checks a request against the provider's `Capabilities` rec
 A request that cannot be sent raises `DoesNotFit` before any call.
 `check` names the failing field, such as `max_input_tokens`, `kinds` or `key_patterns`.
 `observed` is what the request had and `limit` what the field allows.
-`state_overflow` is true when the state alone does not fit.
+`state_overflow` is true when the state alone is over a token or body limit.
 `off_features` lists opt-in features the provider offers that this instance has not turned on.
 For a missing kind or modality it lists only those the record's `feature_kinds` or `feature_modalities` says add a missing value; for any other check it lists every one, since no record says what a feature does to a limit, except a failure against a token limit the dispatcher set, which lists none.
 
@@ -37,7 +37,7 @@ A router's own check for kinds, whose kinds are those it routes, reads instead "
 A limit that is a number is checked.
 `UNBOUNDED` is neither checked nor warned.
 `None` (unknown) is skipped, and each wire request it bears on carries an `unchecked-limit` warning naming the field.
-A limit bears on a wire request only where it has something to count: `max_labels` where the request carries a `choice`, `max_levels` and `min_levels` where it carries a `score`, the image limits where the state has an image, and `max_total_options` where the option count is above zero.
+A limit bears on a wire request only where it has something to count: `max_labels` where the request carries a `choice`, `max_levels` and `min_levels` where it carries a `score`, the image limits where the state has an image, `max_text_parts` where the state has two text parts or more, `max_total_options` where the option count is above zero, `value_types` where the request carries an `extraction` asking for one value, and `list_value_types` where it carries one asking for a list.
 The token, body and question-count limits bear on every wire request.
 `min_image_side` 0 is a documented absence of any minimum: it is neither checked nor warned.
 An image whose size cannot be read is checked against neither a known `min_image_side` above 0 nor a known `max_image_side`; each wire request then carries one `unchecked-limit` warning for each such field, `min_image_side` first, naming every such image, as `the sizes of images 0 and 2 could not be read, so min_image_side was not checked` and `the sizes of images 0 and 2 could not be read, so max_image_side was not checked`.
@@ -46,11 +46,12 @@ Images are counted from 0 among the state's images, in state order.
 
 ## The checks
 
-Each check runs against the dispatcher's record, the leaf's with any lowered `max_input_tokens`:
+Each check runs against the dispatcher's record, the leaf's with any lowered `max_input_tokens`, in this order, the first failure raised:
 
 - Every question's kind is in `kinds`, and every state part's modality (text, JSON or image) is in `modalities`.
   `observed` is the missing kinds, or the missing modalities, not every one asked, and `limit` the record's `kinds` or `modalities`.
 - A state with an image needs a non-empty `image_carriers` (check `image_carriers`).
+  The state's text parts, JSON parts not counted, are at most `max_text_parts`, as `the state has 2 text parts: max_text_parts is 1`; this is a failure of the state, but not an overflow, so `state_overflow` is false.
   The image count is at most `max_images`, and at most `max_images_per_question`, since every question sees every image.
 - Each image, where the state has one, against the five image fields, in this order:
   its media type is in `image_media_types`, read as its declared `media_type` lower-cased with `image/jpg` read as `image/jpeg` when that is in the set, else as the type its signature shows (PNG, JPEG or WebP) when that is (check `image_media_types`, `observed` the declared type, else the signature's, else `"unknown"`, and `limit` the set);
@@ -61,10 +62,14 @@ Each check runs against the dispatcher's record, the leaf's with any lowered `ma
   A failure on any of the five names every off feature.
 - Every key matches every pattern in `key_patterns` in full (`re.fullmatch`).
   Every failing key is named, in question order, each with the first pattern it fails; `observed` is the tuple of failing keys and `limit` the record's `key_patterns`.
-- A `noul` with labels needs `carries_noul_descriptions`, and an instruction that is not a string needs `carries_structured_instructions` (`check` the field's name).
-  Every failing key is named, in question order, as `questions 'a', 'b' have a structured instruction: carries_structured_instructions is False`; `observed` is the tuple of failing keys and `limit` is `False`.
 - A `choice` has at most `max_labels` labels.
   A `score` has at most `max_levels` levels and at least `min_levels`.
+- Each `extraction` asking for one value declares a type in `value_types`, then each asking for a list declares one in `list_value_types`; a list is held to `list_value_types` alone.
+  Every failing key is named, in question order, with the type it asks for, as `value types not in value_types: 'when' asks for time, 'span' asks for duration; value_types is date, number, text` and `list item types not in list_value_types: 'names' asks for a list of time; list_value_types is date, number, text`, an empty set printed as `none`.
+  `observed` is the set of types missing from the field and `limit` the field's set.
+- A `noul` with labels needs `carries_noul_descriptions`, and an instruction that is not a string needs `carries_structured_instructions` (`check` the field's name).
+  Every failing key is named, in question order, as `questions 'a', 'b' have a structured instruction: carries_structured_instructions is False`; `observed` is the tuple of failing keys and `limit` is `False`.
+- The state alone against the token and body limits ([State overflow](#state-overflow)).
 - With the state, each question is at most `max_question_tokens` by the estimate.
 - Each wire request is within `max_questions`, `max_total_options`, `max_body_bytes` and `max_input_tokens`.
 

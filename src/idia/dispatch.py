@@ -63,6 +63,7 @@ from idia.core import (
     Rounding,
     TokenEstimator,
     UnreportedReason,
+    ValueType,
     WireRequest,
     WireResponse,
     _check_int,  # pyright: ignore[reportPrivateUsage]
@@ -821,6 +822,18 @@ def _truncates(values: Sequence[bool | None]) -> bool | None:
     return False
 
 
+def _value_types(records: Sequence[Capabilities], name: str) -> frozenset[ValueType] | None:
+    """The value types every one of ``records``, the members that answer the composite's
+    ``extraction``, takes, from those that know theirs: ``None`` when none of them knows,
+    the empty set when there are none."""
+    if not records:
+        return frozenset()
+    known: list[frozenset[ValueType]] = [
+        types for record in records if (types := getattr(record, name)) is not None
+    ]
+    return frozenset[ValueType].intersection(*known) if known else None
+
+
 def _confidence(
     kinds: frozenset[Kind], sources: Mapping[Kind, Sequence[Capabilities]]
 ) -> dict[Kind, str]:
@@ -845,6 +858,7 @@ def _derived(
     levels_from: Sequence[Capabilities],
     options_from: Sequence[Capabilities],
     nouls_from: Sequence[Capabilities],
+    values_from: Sequence[Capabilities],
     confidence: Mapping[Kind, str],
 ) -> Capabilities:
     """The record every field of which takes the most restrictive value over ``records``,
@@ -856,6 +870,7 @@ def _derived(
     # The image fields come from the members that take images alone, each None when none
     # of them knows it; the composite's own check never reads them.
     imaging = [record for record in records if "image" in record.modalities]
+    texting = [record for record in records if "text" in record.modalities]
     sides = [record.min_image_side for record in imaging if record.min_image_side is not None]
     known_types = [
         record.image_media_types for record in imaging if record.image_media_types is not None
@@ -868,6 +883,7 @@ def _derived(
         max_question_tokens=_min_limit([record.max_question_tokens for record in records]),
         max_body_bytes=_min_limit([record.max_body_bytes for record in records]),
         max_questions=_min_limit([record.max_questions for record in records]),
+        max_text_parts=_min_limit([record.max_text_parts for record in texting]),
         max_images=_min_limit([record.max_images for record in records]),
         max_images_per_question=_min_limit([record.max_images_per_question for record in records]),
         max_image_bytes=_min_limit([record.max_image_bytes for record in imaging]),
@@ -879,6 +895,8 @@ def _derived(
         min_levels=max(min_levels) if min_levels else None,
         min_image_side=max(sides) if sides else None,
         image_media_types=frozenset[str].intersection(*known_types) if known_types else None,
+        value_types=_value_types(values_from, "value_types"),
+        list_value_types=_value_types(values_from, "list_value_types"),
         key_patterns=tuple(pattern for record in records for pattern in record.key_patterns),
         recounts_state_per_question=any(r.recounts_state_per_question for r in records),
         returns_refusal=any(record.returns_refusal for record in records),
@@ -928,6 +946,7 @@ def _derive_router(members: Mapping[Kind, _Member]) -> Capabilities:
         levels_from=routing(("score",)),
         options_from=routing(_OPTION_KINDS),
         nouls_from=routing(("noul",)),
+        values_from=routing(("extraction",)),
         confidence=_confidence(kinds, {kind: [members[kind].capabilities] for kind in kinds}),
     )
 
@@ -946,5 +965,6 @@ def _derive_fallback(members: Sequence[_Member]) -> Capabilities:
         levels_from=records,
         options_from=records,
         nouls_from=records,
+        values_from=records if "extraction" in kinds else [],
         confidence=_confidence(kinds, dict.fromkeys(kinds, records)),
     )
