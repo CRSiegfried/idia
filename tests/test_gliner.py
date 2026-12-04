@@ -32,6 +32,7 @@ from idia import (
     Question,
     Request,
     RequestFailed,
+    Response,
     RetryPolicy,
     Rule,
     Span,
@@ -58,7 +59,7 @@ from tests._gliner_cases import (
     Playback,
     recorded_with,
 )
-from tests._gliner_harness import EXPECTED
+from tests._gliner_harness import EXPECTED, EXPECTED_ALONE
 
 REVISION = "7132dc4561c3f94563c6147e75ffa8ef34c4964a"
 
@@ -96,6 +97,79 @@ def test_a_changed_copy_of_the_record_replaces_it() -> None:
     assert leaf.capabilities is record
     assert Gliner(capabilities=None).capabilities is _RECORD
     asyncio.run(leaf.aclose())
+
+
+def test_the_record_asks_one_label_per_pass() -> None:
+    assert _RECORD.max_questions == 1
+
+
+class _Logged(Playback):
+    """The stored outputs, with the labels of each pass logged in the order they ran."""
+
+    def __init__(self, exchanges: Sequence[Success | Stall]) -> None:
+        super().__init__(exchanges)
+        self.passes: list[tuple[str, ...]] = []
+
+    def extract_entities(
+        self, text: str, labels: Sequence[str], threshold: float
+    ) -> Mapping[str, Any]:
+        self.passes.append(tuple(labels))
+        return super().extract_entities(text, labels, threshold)
+
+
+def _both(deadline: float = 5.0) -> Request:
+    return Request(state=STATE, questions=(SENDER, TOPICS), deadline=Deadline.after(deadline))
+
+
+def test_a_dispatcher_over_the_record_runs_one_pass_per_question_in_order() -> None:
+    model = _Logged([Success(), Success()])
+
+    async def ask() -> Response:
+        leaf = Gliner(revision=REVISION, runtime=model)
+        async with Dispatcher(leaf, retry=RetryPolicy.without_delay()) as provider:
+            return await provider.answer(_both())
+
+    response = asyncio.run(ask())
+    assert model.passes == [("the sender",), ("the topics",)]
+    assert response.answers == EXPECTED_ALONE
+    assert [outcome.keys for outcome in response.outcomes] == [("sender",), ("topics",)]
+    for outcome in response.outcomes:
+        assert outcome.usage is not None
+        assert (outcome.usage.input_tokens, outcome.usage.output_tokens) == (30, None)
+
+
+def test_a_changed_copy_raising_max_questions_asks_the_labels_in_one_pass() -> None:
+    model = _Logged([Success()])
+    record = dataclasses.replace(_RECORD, max_questions=2)
+
+    async def ask() -> Response:
+        leaf = Gliner(revision=REVISION, runtime=model, capabilities=record)
+        async with Dispatcher(leaf, retry=RetryPolicy.without_delay()) as provider:
+            return await provider.answer(_both())
+
+    response = asyncio.run(ask())
+    assert model.passes == [("the sender", "the topics")]
+    assert response.answers == EXPECTED
+    [outcome] = response.outcomes
+    assert outcome.keys == ("sender", "topics")
+
+
+def test_a_deadline_cut_after_the_first_pass_fails_only_the_later_key() -> None:
+    model = _Logged([Success(), Stall()])
+
+    async def ask() -> Response:
+        leaf = Gliner(revision=REVISION, runtime=model)
+        async with Dispatcher(leaf, retry=RetryPolicy.without_delay()) as provider:
+            return await provider.answer(_both(deadline=0.3))
+
+    response = asyncio.run(ask())
+    assert model.passes == [("the sender",), ("the topics",)]
+    assert response.answers == {"sender": EXPECTED_ALONE["sender"]}
+    first, second = response.outcomes
+    assert (first.keys, first.error) == (("sender",), None)
+    assert second.keys == ("topics",)
+    assert isinstance(second.error, DeadlineExceeded)
+    time.sleep(1.0)  # The stalled pass ends on the worker.
 
 
 @pytest.mark.parametrize(
@@ -858,10 +932,10 @@ def test_a_recording_replays_with_no_model(tmp_path: Path) -> None:
         async with Dispatcher(leaf, retry=RetryPolicy.without_delay()) as provider:
             return (await provider.answer(request)).answers
 
-    live = Gliner(revision=REVISION, runtime=Playback([Success("extraction")]))
+    live = Gliner(revision=REVISION, runtime=Playback([Success(), Success()]))
     recorded = asyncio.run(ask(Recorded(live, log, "once")))
     replayed = asyncio.run(ask(Recorded(None, log, "none", capabilities=_RECORD)))
-    assert replayed == recorded == EXPECTED
+    assert replayed == recorded == EXPECTED_ALONE
 
 
 # ----------------------------------------------------------------------------------------

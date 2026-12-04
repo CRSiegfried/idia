@@ -9,8 +9,9 @@ case is stored, the same spans, each score within :data:`TOLERANCE` of the store
 the same token count. Only with ``IDIA_RECORD=1`` set by hand as well are the outputs that
 passed written back, with the runtime's versions, and nothing else is; without it a passing
 run writes nothing, so the stored outputs stay the reviewed recording. Then the estimator is
-measured against the tokenizer, as many labels as the record allows are all found at the
-window, 64 labels run in one pass, and the loaded leaf answers through a dispatcher. Run
+measured against the tokenizer, sixteen labels in one pass are all found at the window, 64
+labels run in one pass, the loaded leaf answers through a dispatcher, and a dispatcher over
+the record gives each key the answer its label gives alone. Run
 them once per model: ``IDIA_LOCAL_MODEL=1 uv run pytest -m local_model -s``, and to record
 the stored outputs again, ``IDIA_LOCAL_MODEL=1 IDIA_RECORD=1 uv run pytest -m local_model
 -s``.
@@ -36,7 +37,9 @@ from idia.providers._gliner import (
     _RECORD,
     _REVISION,
     _VERSIONED,
+    Gliner,
     GlinerRuntime,
+    _answer,
     _load_model,
     _PieceEstimator,
 )
@@ -50,6 +53,7 @@ from tests._gliner_cases import (
     load_outputs,
     record_outputs,
 )
+from tests._gliner_harness import EXPECTED_ALONE
 
 pytestmark = [
     pytest.mark.local_model,
@@ -207,10 +211,7 @@ def _filled(runtime: GlinerRuntime, pairs: tuple[tuple[str, str], ...]) -> tuple
     return text, runtime.input_tokens(text, labels)
 
 
-def test_as_many_labels_as_the_record_allows_are_all_found_at_the_window(
-    runtime: GlinerRuntime,
-) -> None:
-    assert _RECORD.max_questions == len(PROBE[:16])
+def test_sixteen_labels_in_one_pass_are_all_found_at_the_window(runtime: GlinerRuntime) -> None:
     pairs = PROBE[:16]
     labels = [label for label, _ in pairs]
     text, tokens = _filled(runtime, pairs)
@@ -262,10 +263,43 @@ def test_the_loaded_leaf_answers_through_a_dispatcher() -> None:
         assert [item.value for item in topics.items] == ["Q3 budget", "hiring"]
         assert all(item.confidence is not None for item in topics.items)
         assert topics.confidence is None
-        outcome = response.outcomes[0]
-        assert outcome.snapshot == _REVISION
-        assert outcome.request_id is None
-        assert outcome.usage is not None
-        assert (outcome.usage.input_tokens, outcome.usage.output_tokens) == (33, None)
+        assert [outcome.keys for outcome in response.outcomes] == [("sender",), ("topics",)]
+        for outcome in response.outcomes:
+            assert outcome.snapshot == _REVISION
+            assert outcome.request_id is None
+            assert outcome.usage is not None
+            assert (outcome.usage.input_tokens, outcome.usage.output_tokens) == (30, None)
+        assert response.answers == EXPECTED_ALONE
 
     asyncio.run(ask())
+
+
+def test_a_dispatcher_over_the_record_gives_each_key_its_labels_answer_alone(
+    runtime: GlinerRuntime,
+) -> None:
+    pairs = PROBE[:8]
+    text = " ".join(f"{label[4:].capitalize()}: {value}." for label, value in pairs)
+    questions = tuple(_question(i, label) for i, (label, _) in enumerate(pairs))
+    alone = {
+        question.key: _answer(
+            question,
+            runtime.extract_entities(text, (str(question.instruction),), 0.5)["entities"][
+                question.instruction
+            ],
+        )
+        for question in questions
+    }
+
+    async def ask() -> Mapping[str, object]:
+        leaf = Gliner(runtime=runtime, revision=_REVISION)
+        async with Dispatcher(leaf) as provider:
+            request = Request(
+                state=State(parts=(TextPart(text=text),)),
+                questions=questions,
+                deadline=Deadline.after(60),
+            )
+            response = await provider.answer(request)
+        assert len(response.outcomes) == len(questions)
+        return response.answers
+
+    assert asyncio.run(ask()) == alone

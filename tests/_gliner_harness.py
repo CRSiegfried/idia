@@ -58,7 +58,32 @@ EXPECTED: Final[Mapping[str, Answer]] = {
         )
     ),
 }
-"""The answers the leaf maps the stored output of the full request to."""
+"""The answers the leaf maps the stored output of the full request to: both labels in one
+pass."""
+
+EXPECTED_ALONE: Final[Mapping[str, Answer]] = {
+    "sender": ExtractionAnswer(
+        value="Dana Whitfield",
+        confidence=OUTPUTS[ASKED[1]][0]["entities"]["the sender"][0]["confidence"],
+        span=Span(part=0, start=21, end=35),
+    ),
+    "topics": ExtractionAnswer(
+        items=(
+            ExtractionItem(
+                value="Q3 budget",
+                span=Span(part=0, start=46, end=55),
+                confidence=OUTPUTS[ASKED[2]][0]["entities"]["the topics"][0]["confidence"],
+            ),
+            ExtractionItem(
+                value="hiring",
+                span=Span(part=0, start=60, end=66),
+                confidence=OUTPUTS[ASKED[2]][0]["entities"]["the topics"][1]["confidence"],
+            ),
+        )
+    ),
+}
+"""The answers a dispatcher over the leaf as recorded gives the same request: one pass per
+label, each label alone."""
 
 
 class GlinerHarness:

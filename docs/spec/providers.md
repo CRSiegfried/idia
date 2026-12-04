@@ -312,10 +312,14 @@ It is the one leaf idia ships that makes no wire call: what this section calls t
 
 **What it runs.** The state must be one text part, and every question an `extraction` with `value_type` `text`, a value or a list; a state of several parts or none, a part that is not text, another value type and a structured instruction are each refused by the leaf with a non-retryable `ProviderError`, one failed attempt, before the pass.
 One pass runs gliner2's `extract_entities` over the text with every question's instruction as its label, sent as it is and never reworded, a label two questions share sent once, with scores and spans asked for.
+By default each wire request holds one question, since the record's `max_questions` is 1, so a dispatcher answers a request of n questions with n passes, each its own wire request and its own outcome, with its own `usage`.
+The leaf itself runs whatever questions a wire request holds in one pass and checks no count; a caller who wants a pass to ask several labels raises `max_questions` in a changed copy of the record, `dataclasses.replace(record, max_questions=16)` passed as `capabilities=`, and takes answers that depend on which labels share the pass.
 A text is never split into windows: one longer than the record's window does not fit, and Fit raises `DoesNotFit` with `state_overflow` true before any call, so the caller splits it.
 The leaf reads no request option: any given draws one `unknown-option` warning naming them all.
 
 - **The deadline.** A deadline already passed raises a retryable `ProviderError` before the pass.
+  The n passes of a request run one after another on the one worker, each about 0.08 to 0.09 s for a short text whatever its label count and up to about 0.65 s near the window, so a request of n questions takes about n times one pass, and its deadline is sized for that.
+  A deadline that passes before every pass has run cuts the passes not yet run: the dispatcher returns a `Response` with the keys already answered and an outcome failed with `DeadlineExceeded` for each later key, and raises `RequestFailed` only when no pass answered.
   The leaf waits for the worker until the deadline and then raises a retryable `ProviderError`; a pass already running cannot be stopped and runs to its end, and a call waiting behind it waits within its own deadline; at that call's cut its pass is withdrawn from the queue and never runs, its error saying the pass waited for the worker.
 - **A failure of the model** in the pass raises a non-retryable `ProviderError` naming the error's class; so does an output with no `entities` map.
 
@@ -336,7 +340,7 @@ The count is the length of the input ids gliner2's processor builds for the text
 | `kinds`; `modalities`; `image_carriers` | `extraction`; text; none |
 | `max_input_tokens` | 2,048, a limit chosen for the leaf: a pass's time grows with its tokens, and past about 2,600 tokens the model returned spurious spans in measurement |
 | `max_question_tokens`, `max_body_bytes`, `max_total_options` | `UNBOUNDED` |
-| `max_questions` | 16, the most labels of one pass measured to lose none: gliner2 has no hard cap, but the checkpoint shares one candidate pool across a pass's labels, and in measurement 32 labels lost 2 and 64 found 29 |
+| `max_questions` | 1, one label per pass: a label's answer depends on the other labels in its pass and on their order, so only a label asked alone gives an answer of its own (see what the model did); gliner2 has no hard cap, and 16 is the most labels of one pass measured to lose none |
 | `max_images`, `max_images_per_question`, `max_image_bytes`, `max_total_image_bytes`, `min_image_side`, `max_image_side`; `image_media_types` | 0; none |
 | `max_labels`, `max_levels`, `min_levels`; `key_patterns` | 0; none |
 | `truncates_silently` | false: the leaf leaves gliner2's `max_len` unset, so no word of the text is dropped |
@@ -355,3 +359,7 @@ A label that matched nothing in that text came back as an empty list beside the 
 The estimate with its margin covered the tokenizer's count of an English, a Latin and that text, each with three or four labels: 59, 71 and 50 estimated against 41, 66 and 40 counted.
 gliner2's source has no cap on the labels of one pass, but the checkpoint pools its candidate spans across every label of a pass: 32 start and 32 end positions, 192 candidates, 8 reserved per label.
 A text of 553 tokens giving each of 64 labels a span of its own found every one asked alone and in passes of up to 16 labels, missed 2 in passes of 32, and found 29 of 64 in one pass of all 64; padded to just under 2,048 tokens, the first 16 labels were all found, and all 64 still found 29 at 2,032 tokens, every label coming back without error, and a pass took about 0.65 s on an Apple M4 Max CPU.
+A label's answer depends on the other labels asked in its pass.
+Over 30 texts and 20 labels, in 4,440 passes, each repeated pass gave the same spans and scores, so the model is deterministic, yet against the same label asked alone 45% of answers differed with 2 labels in the pass, 54% with 4, 65% with 8 and 71% with 16: a value found or lost, another span chosen, or a list's spans changed.
+The order of the same labels alone changed 27% to 35% of answers across three orders.
+A pass took a median of 0.08 to 0.09 s whatever its label count, from 0.081 s for one label to 0.092 s for 16, so asking labels one per pass costs about one pass each.

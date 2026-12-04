@@ -201,7 +201,7 @@ System One sends its long-context header by default, so a request may run to 262
 
 Each provider reads its credentials from the environment unless you pass them. System One, TypeSafe's judgement-model API, reads `TYPESAFE_API_KEY`. OpenAI reads `OPENAI_API_KEY`. Cloudflare reads `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`. idia reads no `.env` file.
 
-`openai-chat` reads label probabilities from a chat model's logprobs. It needs `model=` and takes one question per call, so it gains nothing from packing. `gliner` runs GLiNER2 in your process on torch and must load its weights before its first call. The [providers spec](docs/spec/providers.md) has each provider's options, limits and models.
+`openai-chat` reads label probabilities from a chat model's logprobs. It needs `model=` and takes one question per call, so it gains nothing from packing. `gliner` runs GLiNER2 in your process on torch and must load its weights before its first call. It asks one label per pass, since a label's answer depends on the other labels in its pass, so a request of n questions takes n passes; size its deadline for that. The [providers spec](docs/spec/providers.md) has each provider's options, limits and models.
 
 ## Is it for you?
 
