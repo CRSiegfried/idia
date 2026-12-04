@@ -3,8 +3,9 @@
 Preflight checks a request against a :class:`~idia.core.Capabilities` record before
 any call and either raises :class:`~idia.core.DoesNotFit` or returns a fit plan: the
 wire requests the request becomes, in plan order. When the questions overflow and the state
-fits, the plan packs the questions greedily, in order, into several wire requests that each
-repeat the state, every key in exactly one. When the state alone overflows a token limit,
+fits, the plan packs the questions in order, never reordered, into several wire requests
+that each repeat the state, every key in exactly one, each wire request's end found by
+search against the estimate. When the state alone overflows a token limit,
 the overflow policy decides: :class:`Fail`, the default, raises; a named policy returns a
 smaller state, which is checked again, and the plan carries a warning naming the policy.
 Nothing is truncated silently.
@@ -33,9 +34,11 @@ from __future__ import annotations
 import json
 import math
 import re
+from bisect import bisect_right
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
+from itertools import accumulate
 from types import MappingProxyType
 from typing import Final, Protocol, runtime_checkable
 
@@ -782,12 +785,20 @@ class _Checker:
         self, state: State, questions: Sequence[Question], estimator: TokenEstimator
     ) -> list[tuple[Question, ...]]:
         """One chunk of every question when the whole request fits with the state;
-        otherwise the questions partitioned greedily, in order, into chunks that each fit.
+        otherwise the questions partitioned in order into chunks that each fit, each chunk
+        as long as fits.
 
         The whole request is estimated first, so one wire request is planned whenever it
-        fits, however the estimator behaves on the prefixes. Each question's options and
-        bytes are measured once and kept as running totals; the token estimate is taken
-        over each chunk as a whole."""
+        fits, however the estimator behaves on smaller sets. Each question's options and
+        bytes are measured once, and their running sums bound each chunk's end by the
+        question count, option and body limits without an estimate. Against a known token
+        limit the end is then found by search: the longest chunk those limits allow is
+        estimated where it is at most twice the chunk before, and when it does not fit, or
+        was not estimated, lengths 1, 2, 4 and so on until one does not, then by halving
+        between the last that fits and the first that does not. Each chunk is estimated
+        whole. With an estimate that does not fall as questions are added this
+        gives the chunks adding one question at a time would, in a few estimates a chunk;
+        with any estimator, every chunk planned is one that was estimated and fits."""
         state_bytes, measures = self.measures(state, questions)
         empty = _Tally(options=0, body_bytes=state_bytes)
         whole = tuple(questions)
@@ -796,25 +807,68 @@ class _Checker:
             total = total.plus(measure)
         if self.packable_failure(state, whole, estimator, total) is None:
             return [whole]
+        count = len(whole)
+        record = self.capabilities
+        most = _known(record.max_questions)
+        options = _known(record.max_total_options)
+        body = _known(record.max_body_bytes)
+        tokens = _known(record.max_input_tokens)
+        option_sums = list(accumulate((m[0] for m in measures), initial=0))
+        byte_sums = list(accumulate((m[1] for m in measures), initial=0))
+
+        def fits(start: int, end: int) -> bool:
+            assert tokens is not None
+            return self.input_tokens(state, whole[start:end], estimator) <= tokens
+
         chunks: list[tuple[Question, ...]] = []
-        current: tuple[Question, ...] = ()
-        tally = empty
-        for index, (question, measure) in enumerate(zip(questions, measures, strict=True)):
-            grown = tally.plus(measure)
-            if (
-                current
-                and self.packable_failure(state, (*current, question), estimator, grown) is None
-            ):
-                current, tally = (*current, question), grown
-                continue
-            if current:
-                chunks.append(current)
-            alone = empty.plus(measure)
-            if self.packable_failure(state, (question,), estimator, alone) is not None:
-                raise self.alone(state, questions, measures, index, estimator, empty)
-            current, tally = (question,), alone
-        chunks.append(current)
+        start, previous = 0, 0
+        while start < count:
+            # The furthest end the count, option and body limits allow.
+            end = count
+            if most is not None:
+                end = min(end, start + most)
+            if options is not None:
+                end = min(end, bisect_right(option_sums, option_sums[start] + options) - 1)
+            if body is not None:
+                end = min(end, bisect_right(byte_sums, byte_sums[start] + body - state_bytes) - 1)
+            if end <= start:
+                raise self.alone(state, whole, measures, start, estimator, empty)
+            if tokens is not None:
+                # The whole request was estimated already. The furthest end is estimated
+                # first only where that chunk is short beside the one before, so a long
+                # remainder is not estimated whole for every chunk.
+                known_over = (start, end) == (0, count)
+                probe = not known_over and (not previous or end - start <= 2 * previous)
+                if not (probe and fits(start, end)):
+                    end = self.search(start, end if known_over or probe else end + 1, fits)
+                    if end == start:
+                        raise self.alone(state, whole, measures, start, estimator, empty)
+            chunks.append(whole[start:end])
+            previous = end - start
+            start = end
         return chunks
+
+    @staticmethod
+    def search(start: int, over: int, fits: Callable[[int, int], bool]) -> int:
+        """The furthest end of a chunk from ``start`` that fits, below ``over``, an end that
+        does not fit or is past the furthest allowed; ``start`` when one question does not
+        fit. Lengths 1, 2, 4 and so on are estimated until one does not fit or reaches
+        ``over``, then the ends between the last that fits and the first that does not are
+        halved. Only an end estimated to fit is returned."""
+        good, length = start, 1
+        while start + length < over:
+            if not fits(start, start + length):
+                over = start + length
+                break
+            good = start + length
+            length *= 2
+        while over - good > 1:
+            middle = (good + over) // 2
+            if fits(start, middle):
+                good = middle
+            else:
+                over = middle
+        return good
 
 
 @dataclass(frozen=True, slots=True)

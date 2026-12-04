@@ -1,4 +1,4 @@
-"""The leaf half: L1 to L32 and L34, run against a leaf a harness builds."""
+"""The leaf half: L1 to L32, L34 and L35, run against a leaf a harness builds."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import dataclasses
 import inspect
 import json
 import time
+import zlib
 from collections import Counter
 from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
 from typing import Any, Final, TypeVar, cast
@@ -45,6 +46,7 @@ from idia.core import (
     ExtractionAnswer,
     ExtractionItem,
     Fault,
+    ImagePart,
     JsonPart,
     JsonValue,
     Kind,
@@ -53,6 +55,7 @@ from idia.core import (
     NoulAnswer,
     Provider,
     ProviderError,
+    Question,
     Refusal,
     Rule,
     State,
@@ -61,6 +64,7 @@ from idia.core import (
     WireResponse,
 )
 from idia.dispatch import Dispatcher
+from idia.fit import _with_margin  # pyright: ignore[reportPrivateUsage]
 
 _SECONDS: Final = 30.0
 """The deadline every call but the stall gets."""
@@ -911,6 +915,59 @@ async def _l34(harness: LeafHarness) -> str | None:
     return f"not driven: {'; '.join(skipped)}" if skipped else None
 
 
+_L35_QUESTIONS: Final = 8
+"""The fewest questions L35 adds, one at a time."""
+
+_L35_IHDR: Final = (640).to_bytes(4, "big") + (480).to_bytes(4, "big") + b"\x08\x02\x00\x00\x00"
+_L35_IMAGE: Final = (
+    b"\x89PNG\r\n\x1a\n"
+    + (13).to_bytes(4, "big")
+    + b"IHDR"
+    + _L35_IHDR
+    + zlib.crc32(b"IHDR" + _L35_IHDR).to_bytes(4, "big")
+)
+"""A PNG's signature and header for a 640 by 480 image: enough for an estimator that reads
+an image's size, not an image a decoder could draw."""
+
+
+async def _l35(harness: LeafHarness) -> str | None:
+    record = harness.capabilities
+    estimator = harness.make([]).estimator
+    pool: list[Question] = []
+    state: State | None = None
+    for kind in _claimed(harness):
+        asked = harness.wire_request(kind)
+        pool.extend(asked.questions)
+        if state is None or (_has_image(asked.state) and not _has_image(state)):
+            state = asked.state
+    assert state is not None, "a leaf claims a kind"
+    note = None
+    if "image" in record.modalities and not _has_image(state):
+        state = State(parts=(*state.parts, ImagePart(data=_L35_IMAGE, media_type="image/png")))
+        note = "a 640 by 480 PNG was added to the state, since no recorded request has an image"
+    count = max(_L35_QUESTIONS, len(pool))
+    questions = tuple(
+        dataclasses.replace(pool[index % len(pool)], key=f"l35-{index}") for index in range(count)
+    )
+    for name, sets in (
+        ("prefix", [questions[:length] for length in range(count + 1)]),
+        ("suffix", [questions[count - length :] for length in range(count + 1)]),
+    ):
+        figures = [_with_margin(estimator.estimate(state, chunk)) for chunk in sets]
+        for length in range(1, count + 1):
+            expect(
+                figures[length] >= figures[length - 1],
+                f"the estimate with its margin fell from {figures[length - 1]} to "
+                f"{figures[length]} tokens as the {name} grew from {length - 1} to {length} "
+                "questions",
+            )
+    return note
+
+
+def _has_image(state: State) -> bool:
+    return any(isinstance(part, ImagePart) for part in state.parts)
+
+
 _LeafCheck = Callable[[LeafHarness], Awaitable[str | None]]
 
 _CHECKS: Final[tuple[tuple[str, str, _LeafCheck], ...]] = (
@@ -989,11 +1046,18 @@ _CHECKS: Final[tuple[tuple[str, str, _LeafCheck], ...]] = (
         "retryable; no other failure is marked too large.",
         _l34,
     ),
+    (
+        "L35",
+        "The estimate, with its margin, does not fall as questions are added, to the end or "
+        "to the start.",
+        _l35,
+    ),
 )
 
 
 def leaf_checks(make_harness: Callable[[], LeafHarness]) -> tuple[Check, ...]:
-    """The leaf half, L1 to L32 and L34, each run against a fresh harness from ``make_harness``."""
+    """The leaf half, L1 to L32, L34 and L35, each run against a fresh harness from
+    ``make_harness``."""
 
     def bind(check: _LeafCheck) -> Callable[[], Coroutine[Any, Any, str | None]]:
         async def run() -> str | None:

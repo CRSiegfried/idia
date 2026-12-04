@@ -7,7 +7,9 @@ from __future__ import annotations
 import asyncio
 import base64
 import dataclasses
+import math
 import random
+import zlib
 from collections.abc import Sequence
 from types import MappingProxyType
 from typing import Any, Final, cast
@@ -142,7 +144,7 @@ def test_fail_is_the_default_overflow_policy_and_satisfies_the_protocol() -> Non
     assert Fail().name == "fail"
 
 
-def test_request_that_fits_is_one_wire_request_with_the_state() -> None:
+def test_a_request_that_fits_is_one_wire_request() -> None:
     request = _request(noul("a"), choice("b"), score("c"))
     plan = _plan(request)
     assert len(plan.wire_requests) == 1
@@ -938,6 +940,8 @@ def test_question_overflow_packs_into_wire_requests_that_repeat_the_state() -> N
 
 
 def test_packing_estimates_each_candidate_prefix_whole() -> None:
+    # The state alone, the whole request, then the first chunk's lengths 1 and 2 (3 is the
+    # whole, known to be over), then the rest, which fits as it is.
     estimator = Linear()
     _plan(_request(noul("a"), noul("b"), noul("c")), estimator, max_input_tokens=40)
     assert [keys for _, keys in estimator.calls] == [
@@ -945,12 +949,11 @@ def test_packing_estimates_each_candidate_prefix_whole() -> None:
         ("a", "b", "c"),
         ("a",),
         ("a", "b"),
-        ("a", "b", "c"),
         ("c",),
     ]
 
 
-def test_every_key_lands_in_exactly_one_wire_request() -> None:
+def test_every_key_is_in_exactly_one_wire_request() -> None:
     request = _request(
         *(choice(f"c{i}") for i in range(4)),
         *(noul(f"n{i}") for i in range(5)),
@@ -1474,3 +1477,169 @@ def test_packing_measures_each_questions_bytes_once(monkeypatch: pytest.MonkeyPa
     plan = _plan(_request(*questions), max_questions=7, max_total_options=11, max_body_bytes=10**6)
     assert len(plan.wire_requests) == 40
     assert measured == [question.key for question in questions]
+
+
+# ----------------------------------------------------------------------------------------
+# Packing by search
+# ----------------------------------------------------------------------------------------
+
+
+def test_packing_keeps_the_order_given() -> None:
+    # With the state, a weighted question estimates 84 alone and two 154; 'c' would fit
+    # beside 'a:60', but packing never reorders, so it goes with the question before it.
+    request = _request(noul("a:60"), noul("b:60"), noul("c"), noul("d"))
+    plan = _plan(request, _Weighted(), max_input_tokens=100)
+    assert _keys(plan) == [("a:60",), ("b:60", "c"), ("d",)]
+    assert [q.key for wire in plan.wire_requests for q in wire.questions] == [
+        q.key for q in request.questions
+    ]
+
+
+class _Monotone:
+    """A monotone estimate that is not a sum over the questions: the state's text, an
+    overhead, each question's weight and a term growing with the square of their count."""
+
+    def __init__(self, weights: dict[str, int], overhead: int, margin: float) -> None:
+        self.weights = weights
+        self.overhead = overhead
+        self.margin = margin
+
+    def estimate(self, state: State, questions: Sequence[Question]) -> TokenEstimate:
+        text = sum(len(part.text) for part in state.parts if isinstance(part, TextPart))
+        weight = sum(self.weights[q.key] for q in questions)
+        tokens = self.overhead + text + weight + len(questions) ** 2 // 7
+        return TokenEstimate(tokens=tokens, margin=self.margin)
+
+
+def _greedy(
+    record: Any, state: State, questions: Sequence[Question], estimator: TokenEstimator
+) -> list[tuple[str, ...]] | str:
+    """Packing as it was before search, one question added at a time, as a reference: the
+    chunks' keys, or the check a question that does not fit alone fails."""
+    checker = idia.fit._Checker(record)
+    over = checker.state_overflow(state, estimator)
+    if over is not None:
+        return over[0]
+    state_bytes, measures = checker.measures(state, questions)
+    empty = idia.fit._Tally(options=0, body_bytes=state_bytes)
+    whole = tuple(questions)
+    total = empty
+    for measure in measures:
+        total = total.plus(measure)
+    if checker.packable_failure(state, whole, estimator, total) is None:
+        return [tuple(q.key for q in whole)]
+    chunks: list[tuple[Question, ...]] = []
+    current: tuple[Question, ...] = ()
+    tally = empty
+    for question, measure in zip(questions, measures, strict=True):
+        grown = tally.plus(measure)
+        if (
+            current
+            and checker.packable_failure(state, (*current, question), estimator, grown) is None
+        ):
+            current, tally = (*current, question), grown
+            continue
+        if current:
+            chunks.append(current)
+        alone = empty.plus(measure)
+        failure = checker.packable_failure(state, (question,), estimator, alone)
+        if failure is not None:
+            return failure[0]
+        current, tally = (question,), alone
+    chunks.append(current)
+    return [tuple(q.key for q in chunk) for chunk in chunks]
+
+
+def _some_limit(rng: random.Random, low: int, high: int) -> Any:
+    roll = rng.random()
+    if roll < 0.15:
+        return None
+    if roll < 0.3:
+        return UNBOUNDED
+    return rng.randint(low, high)
+
+
+def test_searched_chunks_equal_greedy_chunks() -> None:
+    planned = refused = 0
+    for seed in range(300):
+        rng = random.Random(seed)
+        questions = _random_questions(rng, rng.randint(1, 90))
+        state = text_state("s" * rng.randint(0, 60))
+        weights = {q.key: rng.choice((0, 1, 5, 20, 60, 200)) for q in questions}
+        estimator = _Monotone(weights, rng.randint(0, 30), rng.choice((0.0, 0.05, 0.1, 0.333)))
+        record = capabilities(
+            kinds=frozenset({"noul", "choice", "extraction"}),
+            max_questions=_some_limit(rng, 1, 40),
+            max_total_options=_some_limit(rng, 6, 80),
+            max_body_bytes=_some_limit(
+                rng, idia.fit._state_bytes(state) + 60, idia.fit._state_bytes(state) + 3000
+            ),
+            max_input_tokens=_some_limit(rng, 100, 2500),
+            max_question_tokens=UNBOUNDED,
+            recounts_state_per_question=rng.random() < 0.2,
+        )
+        expected = _greedy(record, state, questions, estimator)
+        try:
+            got: object = _keys(
+                _preflight(_request(*questions, state=state), record, estimator, Fail())
+            )
+            planned += 1
+        except DoesNotFit as error:
+            got = error.check
+            refused += 1
+        assert got == expected, seed
+    assert planned > 150
+    assert refused > 10
+
+
+class _Counting(Linear):
+    """``Linear``, counting its calls and the questions passed to it."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.passed = 0
+
+    def estimate(self, state: State, questions: Sequence[Question]) -> TokenEstimate:
+        self.passed += len(questions)
+        return super().estimate(state, questions)
+
+
+def test_packing_estimates_a_chunk_logarithmically_often() -> None:
+    count, size = 4096, 64
+    questions = tuple(noul(f"q{index}") for index in range(count))
+    # The state's 9 tokens and the overhead's 5, then 10 a question: 64 fit in 654.
+    estimator = _Counting()
+    plan = _plan(_request(*questions), estimator, max_input_tokens=14 + 10 * size)
+    chunks = len(plan.wire_requests)
+    assert chunks == count // size
+    assert all(len(wire.questions) == size for wire in plan.wire_requests)
+    # The state alone and the whole request, then a few estimates a chunk.
+    assert len(estimator.calls) <= chunks * (2 * size.bit_length() + 2) + 2
+    assert estimator.passed <= 4 * count * math.log2(size)
+    # Where a count limit binds, each chunk is estimated about once.
+    capped = _Counting()
+    plan = _plan(_request(*questions), capped, max_input_tokens=10**6, max_questions=size)
+    assert len(plan.wire_requests) == count // size
+    assert len(capped.calls) <= len(plan.wire_requests) + 2
+
+
+class _Erratic(Linear):
+    """An estimate that rises and falls as questions are added, by a hash of their keys."""
+
+    def estimate(self, state: State, questions: Sequence[Question]) -> TokenEstimate:
+        base = super().estimate(state, questions)
+        noise = zlib.crc32(",".join(q.key for q in questions).encode()) % 400
+        return TokenEstimate(tokens=base.tokens + noise, margin=0.0)
+
+
+def test_each_planned_chunk_fits_by_its_own_estimate_even_for_a_non_monotone_estimator() -> None:
+    for seed in range(20):
+        rng = random.Random(seed)
+        questions = tuple(noul(f"q{seed}-{index}") for index in range(rng.randint(5, 200)))
+        limit = 430 + rng.randint(0, 600)
+        estimator = _Erratic()
+        # Every question fits alone: 24 tokens and at most 399 of noise.
+        plan = _plan(_request(*questions), estimator, max_input_tokens=limit)
+        assert [q for wire in plan.wire_requests for q in wire.questions] == list(questions)
+        for wire in plan.wire_requests:
+            assert estimator.estimate(wire.state, wire.questions).tokens <= limit

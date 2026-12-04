@@ -298,6 +298,11 @@ Count everything the model reads, not only the state: the labels, the instructio
 schema text you send with them share the model's window. The margin covers how far your
 count may fall short of the model's own.
 
+Never let the count fall as questions are added, to the end or to the start: Fit finds where
+each packed wire request ends by searching on that promise, and halves a wire request the
+wire refused as too large trusting it. Conformance check L35 holds your estimator to it. A
+count that only adds, as `WordEstimator`'s does, keeps it.
+
 ```python
 # spanleaf.py
 class WordEstimator:

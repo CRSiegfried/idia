@@ -1346,6 +1346,13 @@ class TokenEstimator(Protocol):
     ``estimate`` returns the tokens the state and the questions will cost together, images
     costed by the estimator itself, with its stated margin. ``questions`` may be empty,
     meaning the state alone; preflight asks for that to check the state for overflow.
+
+    The estimate, read with its margin as ``ceil(tokens * (1 + margin))``, must not fall as
+    questions are added over the same state, whether to the end of the questions or to
+    their start: packing searches for each wire request's end on that promise, and a half
+    of a wire request the wire refused as too large fits every token limit only by it.
+    Every leaf's estimator is held to it by the conformance suite; an estimator a caller
+    gives a dispatcher is bound by it as part of this protocol, and nothing checks it.
     """
 
     def estimate(self, state: State, questions: Sequence[Question]) -> TokenEstimate: ...

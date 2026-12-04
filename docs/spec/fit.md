@@ -95,10 +95,12 @@ The wire envelope a leaf adds is not counted, so `max_body_bytes` holds only app
 
 A request asks at least one question.
 The whole request is checked first: if it fits, it is one wire request carrying the state and every question, whatever the estimator says of smaller sets.
-Only when it does not fit are the questions packed, greedily and in order.
-A wire request takes the next question while `max_questions`, `max_total_options`, `max_body_bytes` and `max_input_tokens` all hold.
-Otherwise a new wire request starts.
-Each candidate is estimated whole, `estimate(state, chunk)`, never as a sum over its questions.
+Only when it does not fit are the questions packed, in the order given and never reordered.
+Each wire request takes as many of the next questions as `max_questions`, `max_total_options`, `max_body_bytes` and `max_input_tokens` all allow; the next wire request starts at the first question it could not take.
+Each question's options and bytes are measured once, and their running sums give the furthest end the first three limits allow without an estimate.
+Against a known `max_input_tokens` the end is then found by search: the questions up to that furthest end are estimated where they are at most twice as many as the wire request before took, and where they do not fit, or were not estimated, the first 1, 2, 4 and so on of them until a count does not fit, then the counts between the last that fits and the first that does not, by halving.
+Each candidate is estimated whole, `estimate(state, chunk)`, never as a sum over its questions, and only a candidate estimated to fit is planned, whatever the estimator.
+With an estimator that keeps the [`TokenEstimator`](vocabulary.md#the-two-protocols) promise, whose estimate does not fall as questions are added, the wire requests are those that adding one question at a time would make, in a few estimates for each, about twice the logarithm of its question count.
 Every wire request repeats the state, and every key lands in exactly one, in question order.
 The state, each question and the options are carried as given, a JSON part's or a structured instruction's keys in the order built at every depth.
 A question that does not fit alone with the state raises `DoesNotFit` naming the field, and names with it every later question that does not fit alone on the same field, in question order: one as `question 'a' does not fit alone with the state: max_input_tokens 900 is over 800`, several as `questions 'a', 'b' do not fit alone with the state: max_input_tokens 900, 950 are over 800`; `observed` is the largest figure and `keys` the failing keys, and a token limit the dispatcher set is named after them as above.
@@ -126,7 +128,7 @@ A `FitPlan` whose `outcome_warnings` is not as long as its `wire_requests` raise
 When the wire refuses a planned wire request of more than one question as too large, Dispatch asks Fit for its two halves ([Dispatch](dispatch.md#a-wire-request-refused-as-too-large)).
 For n questions the first half holds the first ceil(n/2) in plan order and the second the rest, so five questions halve into three and two.
 Each half carries the state and options exactly as planned and its own `unchecked-limit` warnings, worked out for its questions as for a plan's wire request.
-Nothing is checked, estimated or packed again: a half is part of a wire request that passed preflight, so it meets every check that counts questions, options or bytes, and fits every token limit as long as the estimator does not grow as questions are removed.
+Nothing is checked, estimated or packed again: a half is part of a wire request that passed preflight, so it meets every check that counts questions, options or bytes, and fits every token limit since the estimator, by the `TokenEstimator` promise, does not grow as questions are removed.
 Dispatch never asks for a half's halves.
 
 ## Composites

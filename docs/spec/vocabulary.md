@@ -217,6 +217,7 @@ Their data members are read-only: a plain attribute, a property or a frozen data
   A leaf is not a provider until the core wraps it.
 - `Provider`: `capabilities` and `async answer(request) -> Response`.
 - `TokenEstimator`: `estimate(state, questions) -> TokenEstimate(tokens, margin)`, the type every leaf's `estimator` satisfies.
+  Its estimate, read with its margin as `ceil(tokens * (1 + margin))`, must not fall as questions are added over the same state, to the end of the questions or to their start; every leaf's estimator is held to that by conformance check L35, and an estimator a caller passes a dispatcher is bound by it as part of the protocol, though nothing checks it.
   `questions` may be empty, meaning the state alone; preflight asks for that to check the state for overflow.
   `margin` is a fraction of `tokens`, at least 0, and preflight checks `ceil(tokens * (1 + margin))`.
   `TokenEstimate` refuses a `tokens` that is not an `int` or a `margin` that is not a number, a `bool` included, with `TypeError` naming the field, and a margin that is not finite or either value below 0 with `ValueError`.

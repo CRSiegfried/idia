@@ -14,7 +14,7 @@ import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import fields, replace
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 import pytest
 
@@ -29,6 +29,7 @@ from idia import (
     ExtractionItem,
     Fallback,
     Fault,
+    ImagePart,
     Kind,
     Leaf,
     MappedAnswer,
@@ -44,6 +45,9 @@ from idia import (
     Router,
     Rule,
     RuleFailure,
+    State,
+    TokenEstimate,
+    TokenEstimator,
     Usage,
     WireRequest,
     WireResponse,
@@ -71,6 +75,7 @@ from idia.conformance import (
 from idia.conformance._base import validate_spy
 from idia.conformance._provider import _image_drivers
 from idia.conformance._scripted import CAPABILITIES, CASES, STATE, ScriptedHarness
+from idia.core import _image_size
 from idia.providers.recorded import Recorded
 from idia.providers.scripted import Item, Reply, Scripted, ScriptFunction
 from tests import _dishonest, _dishonest_retry
@@ -320,7 +325,7 @@ def test_scripted_leaf_passes_the_leaf_half(check: Check) -> None:
 
 def test_scripted_leaf_not_applicable_set_is_exactly_what_a_script_cannot_reach() -> None:
     verdicts = _verdicts(leaf_checks(ScriptedHarness))
-    assert list(verdicts) == [*(f"L{n}" for n in range(1, 33)), "L34"]
+    assert list(verdicts) == [*(f"L{n}" for n in range(1, 33)), "L34", "L35"]
     assert _ids(verdicts, "not_applicable") == SCRIPTED_NOT_APPLICABLE
     assert _ids(verdicts, "fail") == set()
 
@@ -494,6 +499,93 @@ def test_l34_fails_a_leaf_that_marks_another_failure_too_large() -> None:
     verdict = _verdicts(leaf_checks(MarksEveryFailureHarness))["L34"]
     assert verdict.result == "fail"
     assert "over Failure(status=None" in (verdict.reason or "")
+
+
+class _Falling:
+    """An estimate that rises to four questions, then falls by a token a question."""
+
+    def estimate(self, state: State, questions: Sequence[Question]) -> TokenEstimate:
+        count = len(questions)
+        return TokenEstimate(tokens=100 + count if count <= 4 else 100 - count, margin=0.0)
+
+
+class _FallingAtTheStart:
+    """An estimate that rises as questions are added to the end, but costs a lone question
+    other than the first 100 more, so a suffix's estimate falls from one question to two."""
+
+    def estimate(self, state: State, questions: Sequence[Question]) -> TokenEstimate:
+        alone = len(questions) == 1 and questions[0].key != "l35-0"
+        return TokenEstimate(tokens=len(questions) + (100 if alone else 0), margin=0.0)
+
+
+class _EstimatingHarness(ScriptedHarness):
+    """The scripted leaf with ``estimator`` as its estimator."""
+
+    estimator: TokenEstimator = _Falling()
+
+    def _build(self, capabilities: Capabilities, script: ScriptFunction) -> Leaf:
+        return Scripted(
+            capabilities=capabilities,
+            script=script,
+            name=self.name,
+            model=self.model,
+            estimator=self.estimator,
+        )
+
+
+class _FallingAtTheStartHarness(_EstimatingHarness):
+    estimator = _FallingAtTheStart()
+
+
+def test_l35_fails_an_estimator_that_falls_as_questions_are_added() -> None:
+    verdict = _verdicts(leaf_checks(_EstimatingHarness))["L35"]
+    assert verdict.result == "fail"
+    assert verdict.reason == (
+        "AssertionError: the estimate with its margin fell from 104 to 95 tokens as the "
+        "prefix grew from 4 to 5 questions"
+    )
+    verdict = _verdicts(leaf_checks(_FallingAtTheStartHarness))["L35"]
+    assert verdict.result == "fail"
+    assert verdict.reason == (
+        "AssertionError: the estimate with its margin fell from 101 to 2 tokens as the "
+        "suffix grew from 1 to 2 questions"
+    )
+
+
+def test_l35_adds_an_image_to_the_state_of_a_leaf_that_takes_images() -> None:
+    seen: list[State] = []
+
+    class Seeing:
+        def estimate(self, state: State, questions: Sequence[Question]) -> TokenEstimate:
+            seen.append(state)
+            return TokenEstimate(tokens=len(questions), margin=0.0)
+
+    record = replace(
+        CAPABILITIES,
+        modalities=frozenset({"text", "image"}),
+        image_carriers=frozenset({"parts"}),
+        max_images=UNBOUNDED,
+        max_images_per_question=UNBOUNDED,
+        max_image_bytes=UNBOUNDED,
+        max_total_image_bytes=UNBOUNDED,
+        max_image_side=UNBOUNDED,
+        image_media_types=frozenset({"image/png"}),
+    )
+
+    class Imaging(_EstimatingHarness):
+        estimator = Seeing()
+
+        def __init__(self) -> None:
+            super().__init__(record)
+
+    verdict = _verdicts([c for c in leaf_checks(Imaging) if c.id == "L35"])["L35"]
+    assert (verdict.result, verdict.reason) == (
+        "pass",
+        "a 640 by 480 PNG was added to the state, since no recorded request has an image",
+    )
+    assert seen
+    assert all(isinstance(state.parts[-1], ImagePart) for state in seen)
+    assert _image_size(cast(ImagePart, seen[0].parts[-1]).data) == (640, 480)
 
 
 def test_l34_and_p24_notes_and_not_applicable_reasons() -> None:
