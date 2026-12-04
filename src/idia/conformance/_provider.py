@@ -10,7 +10,7 @@ import zlib
 from collections import Counter
 from collections.abc import Awaitable, Callable, Coroutine, Sequence
 from pathlib import Path
-from typing import Any, Final, TypeVar
+from typing import Any, Final, TypeVar, cast, get_args
 
 from idia.conformance._base import (
     Check,
@@ -178,6 +178,26 @@ async def _p2(harness: ProviderHarness) -> str | None:
         f"answers keyed {sorted(response.answers)} for questions {sorted(asked)}",
     )
     return None
+
+
+async def _refused_unless_a_member_takes_it(
+    harness: ProviderHarness, label: str, field: str, request: Request, **overrides: object
+) -> DoesNotFit | str:
+    """The refusal of ``request``, past the derived ``field``; or, for a composite, whose
+    derived field is the tightest of its members' and is checked only by them, a note
+    when a member whose own record takes the request answered it."""
+    provider = harness.make(_answering(harness, request), overrides=overrides or None)
+    raised = await _outcome(provider.answer(request))
+    if harness.shape != "leaf" and isinstance(raised, Response):
+        return (
+            "a member whose own record takes it answered: the composite's derived "
+            f"`{field}` is the tightest of its members' and is not checked on the composite"
+        )
+    expect(isinstance(raised, DoesNotFit), f"{label} ended in {raised!r}, not DoesNotFit")
+    assert isinstance(raised, DoesNotFit)
+    sent = harness.requests_sent()
+    expect(sent == 0, f"{label} sent {sent} wire requests before it was refused")
+    return raised
 
 
 async def _refused(
@@ -938,7 +958,12 @@ async def _p23(harness: ProviderHarness) -> str | None:
         request = harness.request()
         state = State(parts=(*request.state.parts, *images))
         past = dataclasses.replace(request, state=state)
-        refused = await _refused(harness, f"an image past {check}", past, **overrides)
+        refused = await _refused_unless_a_member_takes_it(
+            harness, f"an image past {check}", check, past, **overrides
+        )
+        if isinstance(refused, str):
+            notes.append(refused)
+            continue
         expect(
             refused.check in {check, *allowed},
             f"an image past {check} was refused on {refused.check}",
@@ -948,14 +973,7 @@ async def _p23(harness: ProviderHarness) -> str | None:
     return "; ".join(notes) or None
 
 
-_VALUE_TYPES: Final[tuple[ValueType, ...]] = (
-    "text",
-    "number",
-    "date",
-    "time",
-    "datetime",
-    "duration",
-)
+_VALUE_TYPES: Final = cast(tuple[ValueType, ...], get_args(ValueType))
 
 
 def _extraction_drivers(
@@ -1008,12 +1026,18 @@ async def _p25(harness: ProviderHarness) -> str | None:
         "max_input_tokens": UNBOUNDED,
         "max_question_tokens": UNBOUNDED,
     }
-    # A router hands every member the whole state, so a member that takes no text may
-    # refuse the parts on its modalities first: still before any call, but not on the field.
-    allowed = {"modalities"} if harness.shape == "router" else set[str]()
+    notes: list[str] = []
     for check, past, keys in drivers:
+        # A router hands every member the whole state, so a member that takes no text may
+        # refuse the parts on its modalities first: still before any call, but not on the
+        # field.
+        router_parts = harness.shape == "router" and check == "max_text_parts"
+        allowed = {"modalities"} if router_parts else set[str]()
         label = f"a request past {check}"
-        refused = await _refused(harness, label, past, **room)
+        refused = await _refused_unless_a_member_takes_it(harness, label, check, past, **room)
+        if isinstance(refused, str):
+            notes.append(refused)
+            continue
         expect(
             refused.check in {check, *allowed},
             f"{label} was refused on {refused.check}",
@@ -1022,7 +1046,7 @@ async def _p25(harness: ProviderHarness) -> str | None:
             expect(refused.keys == keys, f"{label} named the keys {refused.keys}, not {keys}")
         called = [i for i, log in enumerate(harness.member_calls()) if log]
         expect(not called, f"{label} reached members {called}")
-    return None
+    return "; ".join(notes) or None
 
 
 def _split(outcome: Outcome) -> bool:

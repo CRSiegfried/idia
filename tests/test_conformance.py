@@ -1383,6 +1383,25 @@ class SkipsImageChecks(ScriptedProviders):
         return super().make(exchanges, overrides=unchecked)
 
 
+def test_p23_passes_with_a_note_a_composite_whose_wider_member_answers() -> None:
+    wide = replace(
+        _IMAGES,
+        max_image_bytes=UNBOUNDED,
+        max_total_image_bytes=UNBOUNDED,
+        min_image_side=0,
+        max_image_side=UNBOUNDED,
+    )
+    make = lambda: ScriptedProviders(  # noqa: E731
+        "router", [wide, _IMAGES], replace(_IMAGES, kinds=_ASKED), routes=_UNASKED_SECOND
+    )
+    [p23] = [check for check in provider_checks(make) if check.id == "P23"]
+    [verdict] = asyncio.run(run_checks([p23]))
+    assert verdict.result == "pass"
+    # The byte drivers set the caps on every member through overrides, so those refuse.
+    assert _taken_note("min_image_side") in (verdict.reason or "")
+    assert _taken_note("max_image_side") in (verdict.reason or "")
+
+
 def test_p23_fails_a_provider_that_sends_an_image_past_its_record() -> None:
     verdicts = _verdicts(provider_checks(lambda: SkipsImageChecks("leaf", [_IMAGES], _IMAGES)))
     assert _ids(verdicts, "fail") == {"P23"}
@@ -2526,4 +2545,36 @@ def test_p25_fails_a_provider_that_sends_what_one_field_refuses(field: str) -> N
 
     verdicts = _verdicts(provider_checks(lambda: Unchecking("leaf", [_EXTRACTING], _EXTRACTING)))
     assert _ids(verdicts, "fail") == {"P25"}
-    assert field in (verdicts["P25"].reason or "")
+    assert (verdicts["P25"].reason or "").startswith(
+        f"AssertionError: a request past {field} ended in "
+    )
+
+
+def _taken_note(field: str) -> str:
+    return (
+        "a member whose own record takes it answered: the composite's derived "
+        f"`{field}` is the tightest of its members' and is not checked on the composite"
+    )
+
+
+_ASKED: frozenset[Kind] = frozenset({"noul", "choice", "score", "extraction"})
+"""The kinds the request asks a router whose second member routes only ``box``."""
+
+_UNASKED_SECOND: Mapping[Kind, int] = {**dict.fromkeys(_ASKED, 0), "box": 1}
+"""A router whose second member is routed nothing the request asks, so it is never planned."""
+
+
+def test_p25_passes_with_a_note_a_composite_whose_wider_member_answers() -> None:
+    # The derived max_text_parts is the second member's 1, but the request routes it
+    # nothing, so the first member, which caps no text part, answers.
+    wide = replace(CAPABILITIES, max_text_parts=UNBOUNDED)
+    derived = replace(_EXTRACTING, kinds=_ASKED, value_types=None, list_value_types=None)
+    make = lambda: ScriptedProviders(  # noqa: E731
+        "router", [wide, _EXTRACTING], derived, routes=_UNASKED_SECOND
+    )
+    [p25] = [check for check in provider_checks(make) if check.id == "P25"]
+    [verdict] = asyncio.run(run_checks([p25]))
+    assert verdict == Verdict("P25", "pass", _taken_note("max_text_parts"))
+    # A wrapped leaf stays strict: its record is the one that refuses.
+    verdicts = _verdicts(provider_checks(lambda: ScriptedProviders("leaf", [wide], _EXTRACTING)))
+    assert verdicts["P25"].result == "fail"
