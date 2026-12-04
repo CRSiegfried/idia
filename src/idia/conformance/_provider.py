@@ -1,4 +1,4 @@
-"""The provider half: P1 to P23, run against a wrapped leaf or a composite."""
+"""The provider half: P1 to P24, run against a wrapped leaf or a composite."""
 
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ from idia.conformance._base import (
     Perturbed,
     ProviderHarness,
     Success,
+    TooLarge,
     Unreadable,
     expect,
     is_a,
@@ -30,6 +31,7 @@ from idia.conformance._base import (
 from idia.core import (
     UNBOUNDED,
     VERSION,
+    WARNING_SPLIT_TOO_LARGE,
     WARNING_UNCHECKED_LIMIT,
     Capabilities,
     Deadline,
@@ -673,6 +675,7 @@ def _error_fields(error: ProviderError | None) -> object:
         error.retry_after,
         error.status_code,
         error.request_id,
+        error.too_large,
     )
 
 
@@ -683,6 +686,7 @@ async def _p19(harness: ProviderHarness) -> str | None:
         "an answer": [Success()] * plenty,
         "a 503 then an answer": [Failure(status=503), *[Success()] * plenty],
         "a failure": [Failure()] * plenty,
+        "a size refusal and its halves": [TooLarge(), *[Success()] * plenty],
     }
     retry = RetryPolicy.without_delay()
     skipped: dict[str, str] = {}
@@ -706,6 +710,11 @@ async def _p19(harness: ProviderHarness) -> str | None:
                     isinstance(recorded, Response)
                     and any(outcome.failed_attempts for outcome in recorded.outcomes),
                     f"recording {label} retried nothing: {recorded!r}",
+                )
+            if label == "a size refusal and its halves":
+                expect(
+                    isinstance(recorded, Response) and any(_split(o) for o in recorded.outcomes),
+                    f"recording {label} split nothing: {recorded!r}",
                 )
             replayer = Recorded(harness.leaf([]), log, "none")
             replayed = await _outcome(Dispatcher(replayer, retry=retry).answer(request))
@@ -902,6 +911,114 @@ async def _p23(harness: ProviderHarness) -> str | None:
     return None
 
 
+def _split(outcome: Outcome) -> bool:
+    """Whether the outcome carries the warning of a refusal sent again as two halves."""
+    return any(warning.code == WARNING_SPLIT_TOO_LARGE for warning in outcome.warnings)
+
+
+def _keys(wire_request: WireRequest) -> tuple[str, ...]:
+    return tuple(question.key for question in wire_request.questions)
+
+
+async def _p24(harness: ProviderHarness) -> str | None:
+    request = harness.request()
+    try:
+        provider = harness.make(_first([TooLarge()], harness, request))
+    except CheckNotApplicable as not_applicable:
+        raise CheckNotApplicable(
+            f"the harness has no size refusal: {not_applicable.reason}"
+        ) from None
+    result = await _outcome(provider.answer(request))
+    calls = [wire_request for wire_request, _ in harness.member_calls()[0]]
+    expect(bool(calls), "the first member was not called")
+    parent = calls[0]
+    keys = _keys(parent)
+    if len(keys) < 2:
+        raise CheckNotApplicable(
+            "the first member's wire request carries one question, so it has no halves"
+        )
+    cut = -(-len(keys) // 2)
+    halves = [keys[:cut], keys[cut:]]
+    expect(
+        isinstance(result, Response),
+        f"a refusal whose halves answered ended in {result!r}, not a Response",
+    )
+    assert isinstance(result, Response)
+    sent = [_keys(wire_request) for wire_request in calls]
+    expect(
+        sorted(sent) == sorted([keys, *halves]),
+        f"a refusal of {list(keys)} was followed by calls carrying {sent[1:]}, not its halves "
+        f"{halves} once each",
+    )
+    for wire_request in calls[1:]:
+        expect(
+            wire_request.state == parent.state and wire_request.options == parent.options,
+            f"the half {list(_keys(wire_request))} was not sent with the planned state and options",
+        )
+    mine = result.outcomes[:3]
+    carried = [outcome.keys for outcome in mine]
+    expect(
+        carried == [keys, *halves],
+        f"the outcomes carry {carried}: not the refused wire request, then its halves in order",
+    )
+    refused = mine[0]
+    error = refused.error
+    expect(
+        error is not None and error.too_large and not error.is_retryable,
+        f"the refused outcome's error is {error!r}, not a too-large refusal",
+    )
+    expect(
+        len(refused.failed_attempts) == 1,
+        f"the refusal took {len(refused.failed_attempts)} attempts, not one: it was retried",
+    )
+    expect(_split(refused), "the refused outcome carries no split-too-large warning")
+    for half in mine[1:]:
+        expect(half.error is None, f"the half {list(half.keys)} failed: {half.error!r}")
+        expect(not _split(half), f"the half {list(half.keys)} carries the split warning")
+    lost = sorted(set(keys) - set(result.answers))
+    expect(not lost, f"the keys {lost} the halves answered are not in the answers")
+    if harness.shape == "fallback":
+        later = [i for i, log in enumerate(harness.member_calls()) if i and log]
+        expect(not later, f"the fallback fell through to members {later} though a half answered")
+
+    provider = harness.make(_first([TooLarge(), TooLarge()], harness, request))
+    again = await _outcome(provider.answer(request))
+    response = again.response if isinstance(again, RequestFailed) else again
+    expect(isinstance(response, Response), f"a half refused again ended in {again!r}")
+    assert isinstance(response, Response)
+    sent = [_keys(wire_request) for wire_request, _ in harness.member_calls()[0]]
+    expect(
+        sorted(sent) == sorted([keys, *halves]),
+        f"after a half was refused again the first member sent {sent}: a half was split",
+    )
+    mine = response.outcomes[:3]
+    refusals = [o for o in mine if o.error is not None and o.error.too_large]
+    expect(len(refusals) == 2, f"{len(refusals)} of the outcomes are size refusals, not two")
+    expect(
+        [_split(outcome) for outcome in mine] == [True, False, False],
+        "the split warning is not on the refused wire request alone",
+    )
+
+    provider = harness.make(_first([TooLarge()], harness, request), overrides={"max_questions": 1})
+    alone = await _outcome(provider.answer(request))
+    response = alone.response if isinstance(alone, RequestFailed) else alone
+    expect(isinstance(response, Response), f"a one-question refusal ended in {alone!r}")
+    assert isinstance(response, Response)
+    sent = [_keys(wire_request) for wire_request, _ in harness.member_calls()[0]]
+    expect(
+        all(len(one) == 1 for one in sent) and len(set(sent)) == len(sent),
+        f"under a question cap of one the first member sent {sent}: a one-question wire "
+        "request was split or sent again",
+    )
+    refusals = [o for o in response.outcomes if o.error is not None and o.error.too_large]
+    expect(len(refusals) == 1, f"{len(refusals)} outcomes are size refusals, not one")
+    expect(
+        not any(_split(outcome) for outcome in response.outcomes),
+        "a one-question wire request refused as too large carries the split warning",
+    )
+    return None
+
+
 _ProviderCheck = Callable[[ProviderHarness], Awaitable[str | None]]
 
 _CHECKS: Final[tuple[tuple[str, str, _ProviderCheck], ...]] = (
@@ -917,7 +1034,12 @@ _CHECKS: Final[tuple[tuple[str, str, _ProviderCheck], ...]] = (
         "one.",
         _p6,
     ),
-    ("P7", "One outcome per wire request, in plan order, naming its keys.", _p7),
+    (
+        "P7",
+        "One outcome per wire request, the plan's in plan order, then each split's halves, "
+        "naming its keys.",
+        _p7,
+    ),
     ("P8", "Each outcome carries its provenance and no raw body.", _p8),
     ("P9", "A retryable failure then an answer is one outcome with one failed attempt.", _p9),
     ("P10", "Partly failed: a Response with the failed keys absent.", _p10),
@@ -948,11 +1070,17 @@ _CHECKS: Final[tuple[tuple[str, str, _ProviderCheck], ...]] = (
         "set is refused before any wire request, on the field it breaks.",
         _p23,
     ),
+    (
+        "P24",
+        "A wire request of more than one question refused as too large is sent once more as "
+        "two halves, unretried; a half or a one-question wire request is never split.",
+        _p24,
+    ),
 )
 
 
 def provider_checks(make_provider: Callable[[], ProviderHarness]) -> tuple[Check, ...]:
-    """The provider half, P1 to P23, each run against a fresh harness."""
+    """The provider half, P1 to P24, each run against a fresh harness."""
 
     def bind(check: _ProviderCheck) -> Callable[[], Coroutine[Any, Any, str | None]]:
         async def run() -> str | None:

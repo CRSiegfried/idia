@@ -60,6 +60,7 @@ from idia.conformance import (
     RefusalOnWire,
     Stall,
     Success,
+    TooLarge,
     Unreadable,
     Verdict,
     _review,
@@ -316,7 +317,7 @@ def test_scripted_leaf_passes_the_leaf_half(check: Check) -> None:
 
 def test_scripted_leaf_not_applicable_set_is_exactly_what_a_script_cannot_reach() -> None:
     verdicts = _verdicts(leaf_checks(ScriptedHarness))
-    assert list(verdicts) == [f"L{n}" for n in range(1, 33)]
+    assert list(verdicts) == [*(f"L{n}" for n in range(1, 33)), "L34"]
     assert _ids(verdicts, "not_applicable") == SCRIPTED_NOT_APPLICABLE
     assert _ids(verdicts, "fail") == set()
 
@@ -407,7 +408,7 @@ def test_providers_pass_the_provider_half(shape: str, check: Check) -> None:
 @pytest.mark.parametrize("shape", list(_PROVIDERS))
 def test_provider_not_applicable_set_is_exact(shape: str) -> None:
     verdicts = _verdicts(provider_checks(_PROVIDERS[shape]))
-    assert list(verdicts) == [f"P{n}" for n in range(1, 24)]
+    assert list(verdicts) == [f"P{n}" for n in range(1, 25)]
     assert _ids(verdicts, "fail") == set()
     assert _ids(verdicts, "not_applicable") == PROVIDER_NOT_APPLICABLE[shape]
     reason = verdicts["P12"].reason
@@ -459,6 +460,84 @@ def test_p19_fails_a_replay_that_reorders_what_it_recorded(
     p19 = verdicts["P19"]
     assert p19.result == "fail"
     assert "the replay of an answer gave" in (p19.reason or "")
+
+
+class UnmarkedHarness(ScriptedHarness):
+    """A wire whose size refusal the leaf does not mark too large."""
+
+    def _item(self, exchange: Exchange, wire_request: WireRequest) -> Item:
+        if isinstance(exchange, TooLarge):
+            return ProviderError("scripted size refusal, status 413", status_code=413)
+        return super()._item(exchange, wire_request)
+
+
+class MarksEveryFailureHarness(ScriptedHarness):
+    """A leaf that marks every failure too large."""
+
+    def _item(self, exchange: Exchange, wire_request: WireRequest) -> Item:
+        item = super()._item(exchange, wire_request)
+        if isinstance(item, ProviderError) and not item.is_retryable:
+            return ProviderError(item.message, status_code=item.status_code, too_large=True)
+        return item
+
+
+def test_l34_fails_a_leaf_that_does_not_mark_its_size_refusal() -> None:
+    verdict = _verdicts(leaf_checks(UnmarkedHarness))["L34"]
+    assert verdict.result == "fail"
+    assert "not a ProviderError marked too large" in (verdict.reason or "")
+
+
+def test_l34_fails_a_leaf_that_marks_another_failure_too_large() -> None:
+    verdict = _verdicts(leaf_checks(MarksEveryFailureHarness))["L34"]
+    assert verdict.result == "fail"
+    assert "over Failure(status=None" in (verdict.reason or "")
+
+
+def test_l34_and_p24_notes_and_not_applicable_reasons() -> None:
+    leaf = _verdicts(leaf_checks(ScriptedHarness))["L34"]
+    assert leaf.result == "pass"
+    assert leaf.reason == "not driven: " + "; ".join(
+        f"Unreadable(which='{which}'): the scripted leaf reads no body"
+        for which in ("not_json", "schema", "no_answers")
+    )
+
+    class NoRefusal(ScriptedHarness):
+        def _refuse(self, exchange: Exchange) -> None:
+            if isinstance(exchange, TooLarge):
+                raise CheckNotApplicable("the wire names no size refusal")
+            super()._refuse(exchange)
+
+    verdict = _verdicts(leaf_checks(NoRefusal))["L34"]
+    assert (verdict.result, verdict.reason) == (
+        "not_applicable",
+        "the harness has no size refusal: the wire names no size refusal",
+    )
+    provider = _verdicts(
+        provider_checks(lambda: ScriptedProviders("leaf", [CAPABILITIES], CAPABILITIES, NoRefusal))
+    )
+    assert provider["P24"].result == "not_applicable"
+    assert provider["P19"].reason == (
+        "a size refusal and its halves was not recorded: the wire names no size refusal"
+    )
+
+
+def test_p24_is_not_applicable_when_the_first_wire_request_has_one_question() -> None:
+    record = replace(CAPABILITIES, kinds=frozenset({"noul"}))
+    verdict = _verdicts(provider_checks(lambda: ScriptedProviders("leaf", [record], record)))["P24"]
+    assert verdict.result == "not_applicable"
+    assert "carries one question" in (verdict.reason or "")
+
+
+def test_p24_fails_a_provider_whose_leaf_does_not_mark_the_refusal() -> None:
+    verdicts = _verdicts(
+        provider_checks(
+            lambda: ScriptedProviders("leaf", [CAPABILITIES], CAPABILITIES, UnmarkedHarness)
+        )
+    )
+    assert verdicts["P24"].result == "fail"
+    assert "not a Response" in (verdicts["P24"].reason or "")
+    assert verdicts["P19"].result == "fail"
+    assert "split nothing" in (verdicts["P19"].reason or "")
 
 
 def test_p19_compares_errors_by_their_fields() -> None:

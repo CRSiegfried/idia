@@ -137,9 +137,22 @@ def test_a_body_nested_too_deeply_is_unreadable_not_a_recursion_error() -> None:
     assert not raised.value.is_retryable
 
 
+def test_a_413_is_marked_too_large_and_not_retryable() -> None:
+    error = _error(_respond(413, {"error": "request too large"}, {"x-req": "r-413"}))
+    assert (error.too_large, error.is_retryable, error.status_code) == (True, False, 413)
+    assert error.request_id == "r-413"
+
+
+@pytest.mark.parametrize("status", [400, 408, 422, 429, 500, 503])
+def test_no_other_status_is_marked_too_large(status: int) -> None:
+    assert not _error(_respond(status, {"detail": {"error_type": "max_tokens_exceeded"}})).too_large
+
+
 def test_the_message_names_the_wire_error_but_the_error_keeps_no_body() -> None:
-    error = _error(_respond(400, {"error": {"code": "max_tokens_exceeded"}}))
-    assert "max_tokens_exceeded" in error.message
+    # The shape of System One's recorded refusal of a request for its size.
+    error = _error(_respond(400, {"detail": {"error_type": "max_tokens_exceeded"}}))
+    assert error.message == 'HTTP 400: {"error_type":"max_tokens_exceeded"}'
+    assert not error.too_large
     assert not any(isinstance(value, bytes) for value in vars(error).values())
     assert not {"body", "raw_body", "content", "text", "response"} & set(vars(error))
 

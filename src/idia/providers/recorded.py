@@ -505,15 +505,18 @@ def _missing(log: Path) -> FileNotFoundError:
 
 
 def _error(error: ProviderError) -> _Entry:
-    return {
-        "error": {
-            "message": error.message,
-            "is_retryable": error.is_retryable,
-            "retry_after": error.retry_after,
-            "status_code": error.status_code,
-            "request_id": error.request_id,
-        }
+    """The error as JSON; ``too_large`` is written only when true, so a log of an error
+    without the mark is the same as before the mark existed."""
+    fields: dict[str, object] = {
+        "message": error.message,
+        "is_retryable": error.is_retryable,
+        "retry_after": error.retry_after,
+        "status_code": error.status_code,
+        "request_id": error.request_id,
     }
+    if error.too_large:
+        fields["too_large"] = True
+    return {"error": fields}
 
 
 def _response(response: WireResponse) -> _Entry:
@@ -537,7 +540,8 @@ def _response(response: WireResponse) -> _Entry:
 
 
 def _recorded_error(entry: _Entry) -> ProviderError:
-    """The recorded error as a plain ``ProviderError``."""
+    """The recorded error as a plain ``ProviderError``; ``too_large`` is false when absent,
+    as in a log recorded before the mark."""
     fields = cast(dict[str, typing.Any], entry["error"])
     retry_after = fields["retry_after"]
     checks = {
@@ -553,6 +557,7 @@ def _recorded_error(entry: _Entry) -> ProviderError:
         "status_code": fields["status_code"] is None
         or (isinstance(fields["status_code"], int) and not isinstance(fields["status_code"], bool)),
         "request_id": fields["request_id"] is None or isinstance(fields["request_id"], str),
+        "too_large": isinstance(fields.get("too_large", False), bool),
     }
     wrong = [name for name, held in checks.items() if not held]
     if wrong:
@@ -563,6 +568,7 @@ def _recorded_error(entry: _Entry) -> ProviderError:
         retry_after=fields["retry_after"],
         status_code=fields["status_code"],
         request_id=fields["request_id"],
+        too_large=fields.get("too_large", False),
     )
 
 

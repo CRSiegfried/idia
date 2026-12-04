@@ -37,7 +37,8 @@ Inheriting it is a convenience: satisfying `Leaf` is structural.
 | What came back | `is_retryable` |
 |---|---|
 | 408, 409, 429, any 5xx (529 included) | yes |
-| any other status that is not a success (400, 401, 403, 404, 413, 415, 422, ...) | no |
+| 413, the wire's refusal of a request for its size, marked `too_large`, so Dispatch sends a wire request of more than one question again as [two halves](dispatch.md#a-wire-request-refused-as-too-large) | no |
+| any other status that is not a success (400, 401, 403, 404, 415, 422, ...) | no |
 | a connection error, a transport timeout, the deadline reached | yes |
 | a request the client refuses as malformed before anything is sent: an illegal header value, a value it cannot encode, a URL with no or another scheme, or one it cannot parse; the message names the error's class, an illegal header or a value it cannot encode by its class alone | no |
 | any other request error | no |
@@ -111,7 +112,8 @@ On the recorded requests the wire counted between 3% fewer and 8% more input tok
 
 **What the wire does past a limit.** Eleven score levels are refused with 422 and a `detail` list naming the field; a request over the token limit with 400 and `{"detail": {"error_type": "max_tokens_exceeded"}}`.
 Neither is retried.
-System One has no status mapping of its own, so every 429 takes the table's default and is retryable, a quota exhausted included, since no recorded response shows how the wire marks one; the retries end at the deadline.
+System One's `map_status` marks a 400 whose body's `detail.error_type` is exactly `max_tokens_exceeded` too large, so Dispatch sends a refused wire request of more than one question again as [two halves](dispatch.md#a-wire-request-refused-as-too-large); every other status takes the table as it stands, a 413 marked too large among it.
+So every 429 takes the table's default and is retryable, a quota exhausted included, since no recorded response shows how the wire marks one; the retries end at the deadline.
 
 ## OpenAI
 
@@ -182,7 +184,7 @@ A request's options reach every member, so a mixed request carrying `reference_d
 - **The envelope.** Every body comes wrapped in `{success, errors, messages, result}`.
   A success whose `success` is not true, or whose `result` is not an object, is a non-retryable `ProviderError`, as is a `result` without an `answers` object, a non-empty string `model` and a `usage` object.
   `raw_body` is the whole envelope.
-- **The status mapper** is the table above, its message every `errors[]` entry's `code` and `message`, in order, joined by `; `, whole; codes 3036 and 4006, each the daily neuron allocation spent, in any entry make the error not retryable on whatever status it arrives, a 429 among them; every other code takes the table's default, so every other 429, 3040 (capacity) among them, is retryable.
+- **The status mapper** is the table above, its message every `errors[]` entry's `code` and `message`, in order, joined by `; `, whole; codes 3036 and 4006, each the daily neuron allocation spent, in any entry make the error not retryable on whatever status it arrives, a 429 among them; every other code takes the table's default, so every other 429, 3040 (capacity) among them, is retryable, and a 413 keeps the table's too-large mark.
   The request id is `cf-ai-req-id`, the id the wire also writes into its error messages.
 - **Images** go in a top-level `images` array as `{content_type, base64}`, with the type Fit judged: the declared media type when it is PNG, JPEG or WebP (`image/jpg` read as `image/jpeg`), otherwise the type the bytes' signature shows.
   The records declare the image limits (table below), so Fit refuses before any call more than four images, an image over 4 MiB, images over 8 MiB in all, or another type; a leaf called directly with such an image sends it, with its declared type or else `application/octet-stream`, and the wire refuses it.

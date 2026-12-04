@@ -54,6 +54,20 @@ The dispatcher checks the deadline once more after the limiters are taken for ev
 A wait that ends past the deadline is a refusal too, and the slot is given back, but a token taken by a wait that ends late is not returned.
 Either way: before the first attempt, the wire request is never sent; before a retry, it fails with `DeadlineExceeded`, its failed attempts listed.
 
+## A wire request refused as too large
+
+A leaf marks the wire's refusal of a wire request for its size with a `ProviderError` whose `too_large` is true, which is never retryable.
+When a plan's wire request of more than one question ends with such an error, its questions are sent once more as two halves: the first ceil(n/2) of its n questions, then the rest, in plan order, each with the state and options as planned and its own `unchecked-limit` warnings from Fit, with no preflight, estimate or packing again.
+The halves start as soon as the refused wire request ends, concurrently with each other and with the rest of the plan, under the same deadline; the refused wire request has given back its concurrency slot by then, so `ConcurrencyLimit(1)` sends them in turn and never deadlocks.
+Each half is a wire request of its own through the same loop: its own retries under the `RetryPolicy`, a fresh count of attempts, its own limiter waits, and the credential stop, which leaves a half not yet called unsent as it does any other wire request.
+A half is never split again, whatever its size, and neither is a one-question wire request or a re-ask: each refused as too large simply fails.
+There is no switch to turn the split off.
+
+The refused wire request keeps its own failed outcome, its one attempt listed, with a `split-too-large` warning whose field is `None` and whose message gives each half's question count.
+The halves' outcomes follow every outcome of the plan, ordered by the plan index of the wire request they halve, the first half before the second, and any re-ask's outcomes follow theirs.
+So a request sent as one wire request reads its call from `outcomes[0]`, except when it was split: then `outcomes[0]` is the refused call and the halves are `outcomes[1]` and `outcomes[2]`.
+An answering half's answers fill `answers` for its keys, though the outcome that first carried them failed; a failed half's keys stay absent.
+
 ## The retry policy and the limits
 
 `RetryPolicy(attempts=3, base_delay=0.5, jitter=0.25, honour_retry_after=True)`.
@@ -74,7 +88,7 @@ The leaf's `call` is then awaited concurrently, so the leaf must allow that.
 
 ## The outcome
 
-One outcome per wire request, in plan order.
+One outcome per wire request: the plan's in plan order, then the halves of any wire request [refused as too large](#a-wire-request-refused-as-too-large), then any re-ask's.
 It carries the keys the wire request held, the leaf's `name` and `model`, and the wire response's provenance as the leaf gave it: the model reported, the snapshot, the elicitation, `calibrated`, the prompt sent, its keys in the order the leaf gave them, usage and the request id.
 The raw body goes no further than the wire response.
 The dispatcher adds `started_at` (wall clock), `latency` (monotonic, over the whole wire request, waits and retries included) and `failed_attempts`, one per `ProviderError` with the leaf's name and model, the error, its request id, the attempt's start and duration.
@@ -83,21 +97,21 @@ A failed outcome has the error, no prompt sent and no usage.
 Every outcome carries its leaf's record's `rounding`, and `client_versions` with `idia` set to idia's version, over any the leaf gave; an answered one carries the wire response's `versions`, `unreported`, `claimed` and `extras` as the leaf gave them, and a failed one gives `not-sent` to each provenance detail that holds no value, claims nothing and has no `extras` (see [Provenance](vocabulary.md#provenance)).
 A replayed outcome carries the recording's leaf-set details and today's `idia` version.
 
-Warnings: an outcome's are the wire response's followed by preflight's `unchecked-limit` warnings for that wire request, on a failed outcome too; the response's are the warnings about the request as a whole rather than one wire request, which in this release is preflight's `overflow-policy` warning alone.
+Warnings: an outcome's are the wire response's followed by preflight's `unchecked-limit` warnings for that wire request, or Fit's for a half, on a failed outcome too, and on a wire request refused as too large and split the `split-too-large` warning last; the response's are the warnings about the request as a whole rather than one wire request, which in this release is preflight's `overflow-policy` warning alone.
 
 ## Three endings
 
 - `DoesNotFit` before any call.
-- A `Response` when at least one wire request answered.
-  Its answers are the plan's merge: a failed wire request's keys are absent.
+- A `Response` when at least one wire request answered, a half among them.
+  Its answers are the plan's merge, then the answering halves': a failed wire request's keys are absent unless a half of it answered them.
   An outcome whose answers are all faults still answered.
-- `RequestFailed` carrying the full response when preflight passed and no wire request answered, whether calls were made or not.
+- `RequestFailed` carrying the full response when preflight passed and no wire request answered, whether calls were made or not; it is decided once the halves have ended, and before any re-ask.
 
 ## The re-ask
 
-With `reask=True`, once every plan wire request has ended, each whose answers hold a `Fault` is sent once more, with the same state and options and only the faulted questions, through the same loop under the same deadline; the re-asks are sent concurrently, as the plan's are, and their outcomes follow the plan's in plan order.
+With `reask=True`, once every plan wire request and every half has ended, each, the plan's in plan order then the halves', whose answers hold a `Fault` is sent once more, with the same state and options and only the faulted questions, through the same loop under the same deadline; the re-asks are sent concurrently, as the plan's are, and their outcomes follow the plan's and the halves' in that order.
 A `Refusal` is not re-asked.
-The re-ask's outcome is appended after the plan's outcomes, and only the keys its answers hold override the first answers.
+The re-ask's outcome is appended after the plan's and the halves' outcomes, and only the keys its answers hold override the first answers.
 A re-ask that fails leaves the plan's fault standing in `answers`, with the failed re-ask outcome beside the plan's.
 After a credential error, in the plan or in a re-ask already called, a re-ask not yet called is left unsent in the same way: its unsent outcome is appended after the plan's, and the plan's fault stands.
 
@@ -118,6 +132,7 @@ A member's `RequestFailed` joins the others' responses; when every member fails,
 It falls through on `RequestFailed` only; a `DoesNotFit` propagates.
 A member stopped by a credential error before any of its wire requests answered raises `RequestFailed`, so the next member is tried, by design, since it may hold a different credential.
 A member that answered part of its plan before the error returns its `Response`, and no later member is tried.
+Likewise a member whose refused wire request was halved returns a `Response` when a half answered, and the fallback does not fall through; a router's member splits its own wire requests, and its halves' outcomes come among that member's outcomes.
 The failed members' `failed_attempts` are listed, in order, before the answering member's own on its first outcome, whether that outcome answered or failed; that outcome's `latency` is its own plus the time the earlier members took, and its `started_at` is the fallback's own start.
 The answering member's other outcomes keep their own `latency`, `started_at` and `failed_attempts`.
 When every member fails, `RequestFailed` carries every member's outcomes in member order, with no answers and the members' response warnings concatenated.

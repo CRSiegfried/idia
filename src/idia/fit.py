@@ -16,9 +16,11 @@ neither checked nor warned.
 Fit's own body measure covers the state and the questions, not the wire envelope a leaf
 wraps them in, so a body limit is checked approximately.
 
-The merge turns the plan's outcomes and their answers back into one answers map and the
-outcomes in plan order. Only :class:`OverflowPolicy`, :class:`Fail` and :class:`FitPlan` are
-public; the dispatcher calls the rest.
+When the wire refuses a planned wire request of more than one question as too large, the
+dispatcher asks Fit for its two halves, planned no further. The merge turns the plan's
+outcomes and their answers back into one answers map and the outcomes in plan order; a
+half's outcome is never merged here. Only :class:`OverflowPolicy`, :class:`Fail` and
+:class:`FitPlan` are public; the dispatcher calls the rest.
 """
 
 from __future__ import annotations
@@ -217,6 +219,32 @@ def _check_composite(  # pyright: ignore[reportUnusedFunction]
     checker = _Checker(capabilities, routed_kinds=routed_kinds)
     checker.kinds(request.questions)
     checker.modalities(request.state)
+
+
+def _halves(  # pyright: ignore[reportUnusedFunction]
+    wire_request: WireRequest, capabilities: Capabilities
+) -> tuple[tuple[WireRequest, tuple[Notice, ...]], tuple[WireRequest, tuple[Notice, ...]]]:
+    """The two halves of a planned wire request of more than one question, each with its
+    ``unchecked-limit`` warnings: the first ceil(n/2) questions, then the rest, in plan order,
+    each with the state and options as planned.
+
+    Nothing is checked, estimated or packed again: each half is part of a wire request that
+    passed preflight."""
+    questions = wire_request.questions
+    if len(questions) < 2:
+        raise ValueError(
+            f"a wire request of {len(questions)} question(s) has no halves; it needs two or more"
+        )
+    cut = math.ceil(len(questions) / 2)
+    state = wire_request.state
+
+    def half(chunk: tuple[Question, ...]) -> tuple[WireRequest, tuple[Notice, ...]]:
+        return (
+            WireRequest(state=state, questions=chunk, options=wire_request.options),
+            _unchecked(capabilities, state, chunk),
+        )
+
+    return half(questions[:cut]), half(questions[cut:])
 
 
 def _merge(  # pyright: ignore[reportUnusedFunction]

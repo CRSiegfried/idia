@@ -192,6 +192,86 @@ def test_an_error_is_recorded_re_raised_and_replayed_as_the_base_class(tmp_path:
     }
 
 
+def test_a_too_large_mark_is_written_only_when_true_and_replayed(tmp_path: Path) -> None:
+    log = tmp_path / "log.json"
+    refusal = ProviderError("HTTP 413", status_code=413, too_large=True)
+    with pytest.raises(ProviderError):
+        _call(Recorded(_scripted(refusal), log, "once"), _wire("a"))
+    [entry] = _entries(log)
+    assert entry["error"]["too_large"] is True
+    with pytest.raises(ProviderError) as replayed:
+        _call(Recorded(_scripted(), log, "none"), _wire("a"))
+    assert (replayed.value.too_large, replayed.value.is_retryable) == (True, False)
+
+
+def _split_request() -> idia.Request:
+    questions = (noul("a"), noul("b"), noul("c"))
+    return idia.Request(state=text_state(), questions=questions, deadline=Deadline.after(30.0))
+
+
+def _refusing(wire_request: WireRequest, deadline: Deadline) -> Item:
+    if len(wire_request.questions) > 2:
+        return ProviderError("HTTP 413", status_code=413, too_large=True)
+    return {q.key: NoulAnswer(probability=0.25) for q in wire_request.questions}
+
+
+def test_a_replay_reproduces_a_split_with_each_half_under_its_own_key(tmp_path: Path) -> None:
+    log = tmp_path / "log.json"
+    retry = RetryPolicy.without_delay()
+    leaf = Scripted(capabilities=capabilities(), script=_refusing)
+    recorded = asyncio.run(
+        Dispatcher(Recorded(leaf, log, "once"), retry=retry).answer(_split_request())
+    )
+    calls = cast(dict[str, Any], _read(log)["calls"])
+    assert len(calls) == 3
+    inner = _scripted()
+    replayed = asyncio.run(
+        Dispatcher(Recorded(inner, log, "none"), retry=retry).answer(_split_request())
+    )
+    assert inner.calls == []
+    assert replayed.answers == recorded.answers
+    assert [o.keys for o in replayed.outcomes] == [("a", "b", "c"), ("a", "b"), ("c",)]
+    assert [o.warnings for o in replayed.outcomes] == [o.warnings for o in recorded.outcomes]
+    refused = replayed.outcomes[0].error
+    assert refused is not None
+    assert refused.too_large
+
+
+def test_a_refusal_logged_before_the_mark_replays_unmarked_and_unsplit(tmp_path: Path) -> None:
+    log = tmp_path / "log.json"
+    retry = RetryPolicy.without_delay()
+    leaf = Scripted(capabilities=capabilities(), script=_refusing)
+    asyncio.run(Dispatcher(Recorded(leaf, log, "once"), retry=retry).answer(_split_request()))
+    document = _read(log)
+    calls = cast(dict[str, dict[str, Any]], document["calls"])
+    for call in calls.values():
+        for entry in call["entries"]:
+            if "error" in entry:
+                del entry["error"]["too_large"]
+    log.write_text(json.dumps(document))
+    with pytest.raises(RequestFailed) as raised:
+        asyncio.run(
+            Dispatcher(Recorded(_scripted(), log, "none"), retry=retry).answer(_split_request())
+        )
+    (outcome,) = raised.value.response.outcomes
+    assert outcome.error is not None
+    assert not outcome.error.too_large
+
+
+@pytest.mark.parametrize("held", [1, "true", None])
+def test_a_too_large_mark_that_is_not_a_bool_is_refused(tmp_path: Path, held: object) -> None:
+    log = tmp_path / "log.json"
+    refusal = ProviderError("HTTP 413", status_code=413, too_large=True)
+    with pytest.raises(ProviderError):
+        _call(Recorded(_scripted(refusal), log, "once"), _wire("a"))
+    document = _read(log)
+    [call] = cast(dict[str, dict[str, Any]], document["calls"]).values()
+    call["entries"][0]["error"]["too_large"] = held
+    log.write_text(json.dumps(document))
+    with pytest.raises(ValueError, match="too_large"):
+        Recorded(_scripted(), log, "none")
+
+
 def _request() -> idia.Request:
     return idia.Request(state=text_state(), questions=(noul("a"),), deadline=Deadline.after(30.0))
 

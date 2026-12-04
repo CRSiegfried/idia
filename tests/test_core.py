@@ -684,6 +684,23 @@ def test_provider_error_carries_the_retry_facts_and_nothing_else() -> None:
     assert ProviderError("bad request").is_retryable is False
 
 
+def test_a_too_large_error_is_never_retryable() -> None:
+    error = ProviderError("HTTP 413", status_code=413, too_large=True)
+    assert error.too_large
+    assert error.is_retryable is False
+    assert ProviderError("bad request").too_large is False
+    with pytest.raises(ValueError, match="too_large") as raised:
+        ProviderError("HTTP 413", is_retryable=True, too_large=True)
+    assert "is_retryable" in str(raised.value)
+    with pytest.raises(TypeError):
+        ProviderError("HTTP 413", False, None, 413, None, True)  # pyright: ignore[reportCallIssue]
+
+
+def test_the_split_warning_code_is_public() -> None:
+    assert idia.WARNING_SPLIT_TOO_LARGE == "split-too-large"
+    assert "WARNING_SPLIT_TOO_LARGE" in idia.__all__
+
+
 def test_deadline_exceeded_is_a_non_retryable_provider_error() -> None:
     error = DeadlineExceeded()
     assert isinstance(error, ProviderError)

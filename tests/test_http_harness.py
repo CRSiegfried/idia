@@ -89,6 +89,7 @@ class StubHarness(HttpLeafHarness):
 
     cassette_dir = cassette_path(CASSETTES, "stub", "stub-1", frozenset(), "x").parent
     failure_cassette = "failure"
+    too_large_cassette = cassette_dir / "too-large.json"
 
     @property
     def capabilities(self) -> Capabilities:
@@ -157,7 +158,7 @@ def test_the_stub_passes_every_check_of_the_leaf_half() -> None:
     harness: LeafHarness = StubHarness()
     assert harness.prompt_hidden is False
     verdicts = _verdicts(StubHarness)
-    assert list(verdicts) == [f"L{n}" for n in range(1, 33)]
+    assert list(verdicts) == [*(f"L{n}" for n in range(1, 33)), "L34"]
     assert _with("fail", verdicts) == set()
     assert _with("not_applicable", verdicts) == set()
 

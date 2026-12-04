@@ -94,6 +94,11 @@ WARNING_OVERFLOW_POLICY: Final = "overflow-policy"
 """Warning code: the state overflowed and a named overflow policy, named in the message,
 changed it before any call."""
 
+WARNING_SPLIT_TOO_LARGE: Final = "split-too-large"
+"""Warning code: the wire refused this wire request as too large, so its questions were sent
+once more as two halves, whose outcomes follow the plan's; the message gives each half's
+question count. The field is ``None``."""
+
 VERSION: Final = "0.4.0"
 """idia's own version, which ``idia.__version__`` re-exports and every outcome's
 ``client_versions`` records."""
@@ -180,7 +185,9 @@ class ProviderError(IdiaError):
     """The one error a leaf raises when a wire request fails.
 
     The leaf's status mapper sets ``is_retryable`` and ``retry_after``; the core decides
-    whether to try again. A fault in one answer is never a provider error. The message has
+    whether to try again. ``too_large`` marks the wire's refusal of a wire request for its
+    size: never retryable, it has the dispatcher send a wire request of more than one question
+    once more as two halves. A fault in one answer is never a provider error. The message has
     every key-shaped substring, an ``sk-`` key or a bearer token written out, replaced by
     ``<filtered>`` when the error is built, so neither it nor a ``RequestFailed`` quoting it
     carries such a key; the other fields are kept as given.
@@ -191,6 +198,7 @@ class ProviderError(IdiaError):
     retry_after: float | None
     status_code: int | None
     request_id: str | None
+    too_large: bool
 
     def __init__(
         self,
@@ -200,7 +208,13 @@ class ProviderError(IdiaError):
         retry_after: float | None = None,
         status_code: int | None = None,
         request_id: str | None = None,
+        too_large: bool = False,
     ) -> None:
+        if too_large and is_retryable:
+            raise ValueError(
+                "a ProviderError cannot be both too_large and is_retryable: "
+                "a wire request refused for its size is never tried again as it was"
+            )
         filtered = _without_keys(message)
         super().__init__(filtered)
         self.message = filtered
@@ -208,6 +222,7 @@ class ProviderError(IdiaError):
         self.retry_after = retry_after
         self.status_code = status_code
         self.request_id = request_id
+        self.too_large = too_large
 
 
 class DeadlineExceeded(ProviderError):

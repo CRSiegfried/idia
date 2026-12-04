@@ -13,11 +13,12 @@ from idia.conformance import Check, leaf_checks, provider_checks, run_checks
 from tests._conformance import params, run
 from tests._gliner_harness import GlinerHarness, GlinerProviderHarness
 
-_LEAF_NOT_APPLICABLE = {"L9", "L12", "L15", "L18", "L19", "L20", "L24", "L32"}
+_LEAF_NOT_APPLICABLE = {"L9", "L12", "L15", "L18", "L19", "L20", "L24", "L32", "L34"}
 """No SDK (L9), no statuses (L12), no HTTP client (L15), no kind whose probabilities sum
 (L18), no noul (L20) and no candidate kind (L24); and no key without a question (L19): the
 runtime answers by label and the leaf maps by question key, so no key without a question can
-reach validation; and no JSON part or structured instruction whose order to keep (L32)."""
+reach validation; no JSON part or structured instruction whose order to keep (L32); and no
+size refusal (L34)."""
 _WRAPPED_NOT_APPLICABLE = {
     "P6",
     "P9",
@@ -29,9 +30,10 @@ _WRAPPED_NOT_APPLICABLE = {
     "P20",
     "P21",
     "P23",
+    "P24",
 }
 """No opt-in feature (P6), no statuses (P9, P20, P21), no composite, router or fallback (P14
-to P18), and no image (P23)."""
+to P18), no image (P23) and no size refusal (P24)."""
 
 
 def _verdicts(checks: Iterable[Check]) -> tuple[set[str], dict[str, str]]:
@@ -80,5 +82,7 @@ def test_the_provider_half_leaves_out_exactly_what_a_wrapped_leaf_cannot_reach()
     assert skipped == _WRAPPED_NOT_APPLICABLE
     assert notes == {
         "P12": "the fault half was not run: the request has no question whose sum can move",
-        "P19": "a 503 then an answer was not recorded: the model has no statuses",
+        "P19": "a 503 then an answer was not recorded: the model has no statuses; "
+        "a size refusal and its halves was not recorded: a model in process cannot make "
+        "TooLarge()",
     }

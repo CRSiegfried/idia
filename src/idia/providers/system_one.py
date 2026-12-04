@@ -69,6 +69,9 @@ _REQUEST_ID_HEADER: Final = "x-typesafe-request-id"
 _IMAGES_HEADER: Final = "TypeSafe-Danger-Zone-Images"
 _LONG_CONTEXT_HEADER: Final = "TypeSafe-Danger-Zone-Long-Context"
 _API_KEY_ENV: Final = "TYPESAFE_API_KEY"
+_BAD_REQUEST: Final = 400
+_TOO_LARGE_ERROR: Final = "max_tokens_exceeded"
+"""The ``detail.error_type`` of System One's 400 refusing a request for its size."""
 _SNAPSHOT: Final = re.compile(r"jev-[0-9]+\.[0-9]+\.[0-9]+")
 
 _BASE_KINDS: Final[frozenset[Kind]] = frozenset({"noul", "choice", "score"})
@@ -297,6 +300,22 @@ class SystemOne(HttpLeaf):
             unreported=wire_unreported(snapshot=snapshot, usage=usage, request_id=request_id),
         )
 
+    def map_status(self, response: httpx2.Response) -> ProviderError:
+        """The inherited status table, save a 400 whose body's ``detail.error_type`` is
+        ``max_tokens_exceeded``, the wire's refusal of a request for its size: marked too
+        large and not retryable."""
+        base = super().map_status(response)
+        if response.status_code != _BAD_REQUEST or not _over_the_token_limit(response.content):
+            return base
+        return ProviderError(
+            base.message,
+            is_retryable=False,
+            retry_after=base.retry_after,
+            status_code=base.status_code,
+            request_id=base.request_id,
+            too_large=True,
+        )
+
     def _top_level(
         self, response: httpx2.Response, read: Mapping[str, JsonValue]
     ) -> tuple[Mapping[str, JsonValue], str, Usage]:
@@ -325,6 +344,21 @@ class SystemOne(HttpLeaf):
 # ----------------------------------------------------------------------------------------
 # The wire body
 # ----------------------------------------------------------------------------------------
+
+
+def _over_the_token_limit(content: bytes) -> bool:
+    """Whether an error body is System One's refusal of a request for its size: its
+    ``detail.error_type`` exactly ``max_tokens_exceeded``."""
+    try:
+        body: object = json.loads(content)
+    except (ValueError, RecursionError):
+        return False
+    if not isinstance(body, dict):
+        return False
+    detail = cast(dict[str, object], body).get("detail")
+    if not isinstance(detail, dict):
+        return False
+    return cast(dict[str, object], detail).get("error_type") == _TOO_LARGE_ERROR
 
 
 def _plain(value: object) -> dict[str, JsonValue]:

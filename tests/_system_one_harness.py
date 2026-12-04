@@ -44,6 +44,7 @@ class SystemOneHarness(HttpLeafHarness):
     configuration: ClassVar[Configuration] = TEXT_ONLY
     cassette_dir = TEXT_ONLY.directory
     failure_cassette = FAILURE
+    too_large_cassette = TEXT_ONLY.directory / "over-limit.json"
     request_id_header = "x-typesafe-request-id"
 
     @property

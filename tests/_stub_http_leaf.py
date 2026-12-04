@@ -2,9 +2,9 @@
 
 It POSTs the wire request as JSON and reads a trivial wire: a body holding the reported
 model, the answers in the test doubles' encoding and a usage object. It maps statuses as
-an HTTP leaf does, reads ``retry-after-ms`` before ``retry-after``, takes the request id
-from ``x-request-id``, closes only a client it created, refuses a call once it or its
-client is closed, and computes no complement.
+an HTTP leaf does, a 413 marked too large, reads ``retry-after-ms`` before ``retry-after``,
+takes the request id from ``x-request-id``, closes only a client it created, refuses a call
+once it or its client is closed, and computes no complement.
 """
 
 from __future__ import annotations
@@ -103,6 +103,7 @@ class StubHttpLeaf:
                 retry_after=_retry_after(response.headers),
                 status_code=status,
                 request_id=request_id,
+                too_large=status == 413,
             )
         body = _read(response, request_id)
         answers_body = cast(Mapping[str, object], body["answers"])

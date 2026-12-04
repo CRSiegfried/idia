@@ -794,6 +794,10 @@ model, so the fake supplies it too, stored beside each output:
   harness over a wire may also define `body_sent()`, the last body sent as bytes, so L32
   checks the body too; without it, L32 checks `prompt_sent` alone and notes the body half
   as not run.
+- **`TooLarge()`** plays the wire's recorded refusal of a request for its size, whatever
+  the request holds; L34 checks the leaf marks it too large, and P24 that the loop sends a
+  refused wire request again as two halves. Supply it only where your wire names such a
+  refusal; without one, both checks are not applicable.
 - An exchange your transport cannot make honestly, such as a status from a model that has
   none, makes your harness raise `CheckNotApplicable` from `make`. Never fake a status, a
   body or an SDK the leaf does not have.
@@ -1113,8 +1117,8 @@ update the test. For `SpanLeaf`: no SDK (L9), no status (L12, P9, P20, P21), no 
 (L13, P12), no HTTP client (L15), no answer key a model can drop or add, since the leaf maps
 every label it asked (L19), and no candidate shape (L24), no kind whose probabilities sum
 (L18), no `noul` (L20), no JSON part or structured instruction its record carries (L32),
-no opt-in feature (P6), no image (P23), and not a composite (P14 to
-P18):
+no size refusal (L34, P24), no opt-in feature (P6), no image (P23), and not a composite
+(P14 to P18):
 
 ```python
 # test_spanleaf.py
@@ -1124,12 +1128,12 @@ def not_applicable(checks: Sequence[Check]) -> set[str]:
 
 
 def test_the_leaf_half_skips_exactly_what_a_model_in_process_cannot_make() -> None:
-    expected = {"L9", "L12", "L13", "L15", "L18", "L19", "L20", "L24", "L32"}
+    expected = {"L9", "L12", "L13", "L15", "L18", "L19", "L20", "L24", "L32", "L34"}
     assert not_applicable(leaf_checks(SpanLeafHarness)) == expected
 
 
 def test_the_provider_half_skips_exactly_what_a_wrapped_leaf_cannot_reach() -> None:
-    expected = {"P6", "P9", "P12", "P14", "P15", "P16", "P17", "P18", "P20", "P21", "P23"}
+    expected = {"P6", "P9", "P12", "P14", "P15", "P16", "P17", "P18", "P20", "P21", "P23", "P24"}
     assert not_applicable(provider_checks(SpanProviderHarness)) == expected
 
 
@@ -1164,7 +1168,8 @@ def test_the_leaf_half_notes_what_it_did_not_run() -> None:
 
 def test_the_provider_half_notes_what_it_did_not_run() -> None:
     assert notes(provider_checks(SpanProviderHarness)) == {
-        "P19": "a 503 then an answer was not recorded: the model has no statuses",
+        "P19": "a 503 then an answer was not recorded: the model has no statuses; "
+        f"a size refusal and its halves was not recorded: {CANNOT} TooLarge()",
     }
 ```
 

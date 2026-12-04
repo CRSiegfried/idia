@@ -34,8 +34,9 @@ from idia import (
     TextPart,
     TokenEstimate,
     TokenEstimator,
+    WireRequest,
 )
-from idia.fit import FitPlan, _check_composite, _merge, _preflight
+from idia.fit import FitPlan, _check_composite, _halves, _merge, _preflight
 from idia.providers.scripted import Scripted
 
 from ._support import box, capabilities, choice, extraction, noul, png_header, score, text_state
@@ -840,6 +841,35 @@ def test_merge_keeps_plan_order_and_leaves_failed_keys_absent() -> None:
     assert list(answers) == ["a", "b", "d"]
     assert "c" not in answers
     assert outcomes == (first, failed, last)
+
+
+def test_a_wire_requests_halves_are_its_first_ceil_half_then_the_rest_as_planned() -> None:
+    record = capabilities()
+    state = text_state()
+    questions = (noul("a"), noul("b"), noul("c"), noul("d"), noul("e"))
+    wire_request = WireRequest(state=state, questions=questions, options={"z": 1, "a": 2})
+    (first, _), (second, _) = _halves(wire_request, record)
+    assert first.questions == questions[:3]
+    assert second.questions == questions[3:]
+    for half in (first, second):
+        assert half.state is state
+        assert list(half.options.items()) == [("z", 1), ("a", 2)]
+    (one, _), (other, _) = _halves(WireRequest(state=state, questions=questions[:2]), record)
+    assert (one.questions, other.questions) == (questions[:1], questions[1:2])
+
+
+def test_each_half_carries_its_own_unchecked_limit_warnings() -> None:
+    record = capabilities(max_labels=None, max_question_tokens=None)
+    wire_request = WireRequest(state=text_state(), questions=(noul("a"), choice("b")))
+    (_, first), (_, second) = _halves(wire_request, record)
+    assert [w.field for w in first] == ["max_question_tokens"]
+    assert [w.field for w in second] == ["max_question_tokens", "max_labels"]
+    assert all(w.code == WARNING_UNCHECKED_LIMIT for w in (*first, *second))
+
+
+def test_a_one_question_wire_request_has_no_halves() -> None:
+    with pytest.raises(ValueError, match="no halves"):
+        _halves(WireRequest(state=text_state(), questions=(noul(),)), capabilities())
 
 
 def test_fit_plan_keeps_its_warnings_parallel_to_its_wire_requests() -> None:

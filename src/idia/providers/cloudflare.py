@@ -399,6 +399,7 @@ class _CloudflareLeaf(HttpLeaf):
             retry_after=base.retry_after,
             status_code=base.status_code,
             request_id=base.request_id,
+            too_large=base.too_large,
         )
 
     async def _exchange(

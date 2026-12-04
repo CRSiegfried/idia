@@ -22,6 +22,7 @@ from idia.conformance._base import (
     Perturbed,
     RefusalOnWire,
     Stall,
+    TooLarge,
     Unreadable,
 )
 from idia.core import (
@@ -249,6 +250,10 @@ class ScriptedHarness:
             )
         if isinstance(exchange, Error):
             return ProviderError(f"scripted {exchange.which} error", is_retryable=True)
+        if isinstance(exchange, TooLarge):
+            return ProviderError(
+                "scripted size refusal, status 413", status_code=413, too_large=True
+            )
         answers = {
             question.key: self._answers[question.key]
             for question in wire_request.questions

@@ -1,0 +1,102 @@
+{
+  "expected": null,
+  "features": [],
+  "format": 3,
+  "leaf": "stub",
+  "model": "stub-1",
+  "request": {
+    "body": {
+      "model": "stub-1",
+      "request": {
+        "type": "WireRequest",
+        "state": {
+          "type": "State",
+          "parts": [
+            {
+              "type": "TextPart",
+              "text": "The state every conformance question is about."
+            }
+          ]
+        },
+        "questions": [
+          {
+            "type": "Question",
+            "key": "noul_a",
+            "kind": "noul",
+            "instruction": "Is it so?",
+            "labels": [],
+            "value_type": null,
+            "is_list": false
+          },
+          {
+            "type": "Question",
+            "key": "noul_b",
+            "kind": "noul",
+            "instruction": "Is it not?",
+            "labels": [],
+            "value_type": null,
+            "is_list": false
+          }
+        ]
+      }
+    },
+    "headers": {
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "authorization": "<filtered>",
+      "connection": "keep-alive",
+      "content-length": "419",
+      "content-type": "application/json",
+      "host": "stub.invalid"
+    },
+    "method": "POST",
+    "url": "https://stub.invalid/v1/answer"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "message": "the request is too large",
+        "type": "request_too_large"
+      }
+    },
+    "headers": {
+      "content-length": "79",
+      "content-type": "application/json",
+      "set-cookie": "<filtered>",
+      "x-request-id": "stub-too-large"
+    },
+    "status": 413
+  },
+  "wire_request": {
+    "type": "WireRequest",
+    "state": {
+      "type": "State",
+      "parts": [
+        {
+          "type": "TextPart",
+          "text": "The state every conformance question is about."
+        }
+      ]
+    },
+    "questions": [
+      {
+        "type": "Question",
+        "key": "noul_a",
+        "kind": "noul",
+        "instruction": "Is it so?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      },
+      {
+        "type": "Question",
+        "key": "noul_b",
+        "kind": "noul",
+        "instruction": "Is it not?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      }
+    ]
+  }
+}

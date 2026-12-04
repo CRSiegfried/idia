@@ -873,6 +873,46 @@ def test_a_request_over_the_token_limit_is_refused_by_the_wire() -> None:
     assert error.status_code == 400
     assert not error.is_retryable
     assert "max_tokens_exceeded" in error.message
+    assert error.too_large
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"detail": {"error_type": "max_tokens_exceeded"}},
+        {"detail": {"error_type": "max_tokens_exceeded", "max": 32768}, "extra": 1},
+    ],
+)
+def test_a_400_max_tokens_exceeded_is_marked_too_large(body: object) -> None:
+    error = _raised(Wire(body, status=400).leaf(), _one(_NOUL))
+    assert (error.too_large, error.is_retryable, error.status_code) == (True, False, 400)
+    assert error.request_id == "req-1"
+    assert "max_tokens_exceeded" in error.message
+
+
+@pytest.mark.parametrize(
+    ("status", "body"),
+    [
+        (400, {"detail": {"error_type": "invalid_request"}}),
+        (400, {"detail": {"error_type": "max_tokens_exceeded_soon"}}),
+        (400, {"detail": "max_tokens_exceeded"}),
+        (400, {"error_type": "max_tokens_exceeded"}),
+        (400, {"detail": [{"error_type": "max_tokens_exceeded"}]}),
+        (400, b"max_tokens_exceeded"),
+        (400, ["max_tokens_exceeded"]),
+        (422, {"detail": {"error_type": "max_tokens_exceeded"}}),
+        (429, {"detail": {"error_type": "max_tokens_exceeded"}}),
+    ],
+)
+def test_only_a_400_max_tokens_exceeded_is_marked_too_large(status: int, body: object) -> None:
+    error = _raised(Wire(body, status=status).leaf(), _one(_NOUL))
+    assert not error.too_large
+    assert error.is_retryable == (status == 429)
+
+
+def test_a_413_is_too_large_by_the_inherited_table() -> None:
+    error = _raised(Wire({"detail": "too big"}, status=413).leaf(), _one(_NOUL))
+    assert (error.too_large, error.is_retryable) == (True, False)
 
 
 def test_the_estimate_covers_the_recorded_usage() -> None:

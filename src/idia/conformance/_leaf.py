@@ -1,4 +1,4 @@
-"""The leaf half: L1 to L32, run against a leaf a harness builds."""
+"""The leaf half: L1 to L32 and L34, run against a leaf a harness builds."""
 
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ from idia.conformance._base import (
     RefusalOnWire,
     Stall,
     Success,
+    TooLarge,
     Unreadable,
     expect,
     is_a,
@@ -871,6 +872,43 @@ async def _l32(harness: LeafHarness) -> str | None:
     return "; ".join(notes) or None
 
 
+async def _l34(harness: LeafHarness) -> str | None:
+    kind = _claimed(harness)[0]
+    wire_request = harness.wire_request(kind)
+    try:
+        leaf = harness.make([TooLarge()])
+    except CheckNotApplicable as not_applicable:
+        raise CheckNotApplicable(
+            f"the harness has no size refusal: {not_applicable.reason}"
+        ) from None
+    refused = await _outcome(leaf.call(wire_request, Deadline.after(_SECONDS)))
+    expect(
+        isinstance(refused, ProviderError) and refused.too_large and not refused.is_retryable,
+        f"the recorded size refusal ended in {refused!r}, not a ProviderError marked too "
+        "large and not retryable",
+    )
+    others: list[Exchange] = [
+        Failure(),
+        Failure(status=429),
+        Unreadable("not_json"),
+        Unreadable("schema"),
+        Unreadable("no_answers"),
+    ]
+    skipped: list[str] = []
+    for exchange in others:
+        try:
+            leaf = harness.make([exchange])
+        except CheckNotApplicable as not_applicable:
+            skipped.append(f"{exchange}: {not_applicable.reason}")
+            continue
+        raised = await _outcome(leaf.call(wire_request, Deadline.after(_SECONDS)))
+        expect(
+            not (isinstance(raised, ProviderError) and raised.too_large),
+            f"over {exchange} the leaf marked its error too large",
+        )
+    return f"not driven: {'; '.join(skipped)}" if skipped else None
+
+
 _LeafCheck = Callable[[LeafHarness], Awaitable[str | None]]
 
 _CHECKS: Final[tuple[tuple[str, str, _LeafCheck], ...]] = (
@@ -943,11 +981,17 @@ _CHECKS: Final[tuple[tuple[str, str, _LeafCheck], ...]] = (
         "reaches the body sent and prompt_sent in the order given, at every depth.",
         _l32,
     ),
+    (
+        "L34",
+        "The recorded size refusal raises a ProviderError marked too large and not "
+        "retryable; no other failure is marked too large.",
+        _l34,
+    ),
 )
 
 
 def leaf_checks(make_harness: Callable[[], LeafHarness]) -> tuple[Check, ...]:
-    """The leaf half, L1 to L32, each run against a fresh harness from ``make_harness``."""
+    """The leaf half, L1 to L32 and L34, each run against a fresh harness from ``make_harness``."""
 
     def bind(check: _LeafCheck) -> Callable[[], Coroutine[Any, Any, str | None]]:
         async def run() -> str | None:

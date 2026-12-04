@@ -6,8 +6,11 @@ then, inside the one deadline scope the request names, sends the plan's wire req
 concurrently, collecting each outcome at its plan index; for each it waits on the
 concurrency limit and the rate limiter, calls the leaf, judges a
 :class:`~idia.core.ProviderError` by the retry policy, refuses any sleep that would
-overrun the deadline, and builds one outcome per wire request. The response is Fit's merge
-of those outcomes, or :class:`~idia.core.RequestFailed` carrying it when none answered.
+overrun the deadline, and builds one outcome per wire request. A plan's wire request of
+more than one question the wire refuses as too large is sent once more as Fit's two halves,
+as soon as it ends and within the same deadline; a half is never split. The response is
+Fit's merge of the plan's outcomes followed by the halves', or
+:class:`~idia.core.RequestFailed` carrying it when none answered.
 
 :class:`Router` and :class:`Fallback` are built from providers, never from leaves. Each
 derives its capabilities record from its members' when it is built, and preflights the
@@ -36,6 +39,7 @@ from idia.core import (
     DETAILS,
     UNBOUNDED,
     VERSION,
+    WARNING_SPLIT_TOO_LARGE,
     Answer,
     Capabilities,
     Deadline,
@@ -67,6 +71,7 @@ from idia.fit import (
     FitPlan,
     OverflowPolicy,
     _check_composite,
+    _halves,
     _merge,
     _preflight,
     _unchecked,
@@ -232,23 +237,77 @@ class Dispatcher:
         deadline = request.deadline
         # A credential error stops this call only: its wire requests not yet called go unsent.
         stop = _Stop()
-        results = await self._send_all(
-            zip(plan.wire_requests, plan.outcome_warnings, strict=True), deadline, stop
-        )
+        results, halves = await self._send_plan(plan, deadline, stop)
         answers, outcomes = _merge(results)
-        if all(received is None for _, received in results):
+        outcomes += tuple(outcome for _, (outcome, _) in halves)
+        if all(received is None for _, received in (*results, *(r for _, r in halves))):
             raise RequestFailed(
                 Response(answers=answers, outcomes=outcomes, warnings=plan.response_warnings)
             )
+        merged = dict(answers)
+        for _, (_, received) in halves:
+            if received is not None:
+                merged.update(received)
         if self._reask:
-            again = await self._ask_again(plan, results, deadline, stop)
-            merged = dict(answers)
-            for outcome, received in again:
+            sent = [*zip(plan.wire_requests, results, strict=True), *halves]
+            for outcome, received in await self._ask_again(sent, deadline, stop):
                 outcomes += (outcome,)
                 if received is not None:
                     merged.update(received)
-            answers = merged
-        return Response(answers=answers, outcomes=outcomes, warnings=plan.response_warnings)
+        return Response(answers=merged, outcomes=outcomes, warnings=plan.response_warnings)
+
+    async def _send_plan(
+        self, plan: FitPlan, deadline: Deadline, stop: _Stop
+    ) -> tuple[list[_Result], list[tuple[WireRequest, _Result]]]:
+        """Send the plan's wire requests concurrently; return their results in plan order,
+        and the halves of each refused as too large, ordered by its plan index, first half
+        first, each beside its wire request.
+
+        A plan's wire request of more than one question whose outcome ends with a
+        ``ProviderError`` marked too large gets the ``split-too-large`` warning, and its
+        halves start in the same task group as soon as it ends: by then it has given back its
+        concurrency slot, so a limit of one cannot deadlock. A half is never split."""
+        split: dict[int, list[tuple[WireRequest, asyncio.Task[_Result]]]] = {}
+
+        async def planned(
+            index: int,
+            wire_request: WireRequest,
+            warnings: tuple[Notice, ...],
+            group: asyncio.TaskGroup,
+        ) -> _Result:
+            outcome, received = await self._send(wire_request, deadline, warnings, stop)
+            error = outcome.error
+            if error is None or not error.too_large or len(wire_request.questions) < 2:
+                return outcome, received
+            pair = _halves(wire_request, self._leaf.capabilities)
+            split[index] = [
+                (half, group.create_task(self._send(half, deadline, half_warnings, stop)))
+                for half, half_warnings in pair
+            ]
+            first, second = (len(half.questions) for half, _ in pair)
+            notice = Notice(
+                code=WARNING_SPLIT_TOO_LARGE,
+                message=(
+                    f"the wire refused this wire request of {len(wire_request.questions)} "
+                    f"questions as too large; its questions were sent again as two halves "
+                    f"of {first} and {second}"
+                ),
+            )
+            return replace(outcome, warnings=(*outcome.warnings, notice)), received
+
+        try:
+            async with asyncio.TaskGroup() as group:
+                tasks = [
+                    group.create_task(planned(index, wire_request, warnings, group))
+                    for index, (wire_request, warnings) in enumerate(
+                        zip(plan.wire_requests, plan.outcome_warnings, strict=True)
+                    )
+                ]
+        except BaseExceptionGroup as failures:
+            # A leaf's bug is the caller's to see as itself, not wrapped by the group.
+            raise failures.exceptions[0] from None
+        halves = [(half, task.result()) for index in sorted(split) for half, task in split[index]]
+        return [task.result() for task in tasks], halves
 
     async def _send_all(
         self,
@@ -270,16 +329,15 @@ class Dispatcher:
 
     async def _ask_again(
         self,
-        plan: FitPlan,
-        results: Sequence[_Result],
+        sent: Sequence[tuple[WireRequest, _Result]],
         deadline: Deadline,
         stop: _Stop,
     ) -> list[_Result]:
-        """One more wire request per plan wire request whose answers hold a fault, sent
-        concurrently once the plan's are done; after a credential error, each not yet called
-        is left unsent."""
+        """One more wire request per sent wire request, a plan's or a half's in the order
+        given, whose answers hold a fault, sent concurrently once those are done; after a
+        credential error, each not yet called is left unsent. A re-ask is never split."""
         sends: list[tuple[WireRequest, tuple[Notice, ...]]] = []
-        for wire_request, (_, received) in zip(plan.wire_requests, results, strict=True):
+        for wire_request, (_, received) in sent:
             if received is None:
                 continue
             faulted = tuple(

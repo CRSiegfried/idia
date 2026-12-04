@@ -637,6 +637,13 @@ def test_the_status_mapper_reads_the_envelopes_error(
     assert error.retry_after == 2.0
 
 
+@pytest.mark.parametrize("body", [_errors(5007, "too large"), b"<html>too large</html>"])
+def test_a_413_keeps_the_inherited_too_large_mark(body: object) -> None:
+    wire = _Wire(_failing(413, body))
+    error = _raises(_clef(wire), clef_request("noul"))
+    assert (error.too_large, error.is_retryable, error.status_code) == (True, False, 413)
+
+
 _OVERSIZE: Final = (
     "AiError: AiError: AR input exceeds the trained context; no input was truncated "
     "(0a1c13bf-b2a1-436e-8e44-d654618baff3)"

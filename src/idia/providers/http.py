@@ -7,7 +7,8 @@ status table, :func:`status_error`, behind :meth:`HttpLeaf.map_status`, which a 
 override:
 
 - 408, 409, 429 and every 5xx are retryable, as are connection errors and timeouts;
-- every other status is not;
+- every other status is not, and a 413 is marked too large, the wire's refusal of a request
+  for its size;
 - ``retry_after`` is read from ``retry-after-ms`` first, then ``retry-after`` as seconds or
   an HTTP-date;
 - the request id comes from the header the leaf names.
@@ -104,6 +105,10 @@ def wire_unreported(
 
 
 _RETRYABLE: Final = frozenset({408, 409, 429})
+
+_TOO_LARGE: Final = 413
+"""The status of the wire's refusal of a request for its size: marked too large."""
+
 _T = TypeVar("_T")
 OTHER_LOOP: Final = (
     "this client was first used on another event loop; "
@@ -208,10 +213,10 @@ def status_error(
 ) -> ProviderError:
     """The status table: the error for a response whose status is not a success.
 
-    408, 409, 429 and every 5xx are retryable and every other status is not;
-    ``retry_after`` is read by :func:`retry_after`; the message names the body's
-    ``error``, ``message`` or ``detail``, whole, with ``credentials``, the leaf's own,
-    filtered out, and the body itself is not kept.
+    408, 409, 429 and every 5xx are retryable and every other status is not; a 413 is
+    marked ``too_large``, never retryable; ``retry_after`` is read by :func:`retry_after`;
+    the message names the body's ``error``, ``message`` or ``detail``, whole, with
+    ``credentials``, the leaf's own, filtered out, and the body itself is not kept.
     """
     detail = _detail(content, credentials)
     return ProviderError(
@@ -220,6 +225,7 @@ def status_error(
         retry_after=retry_after(headers),
         status_code=status,
         request_id=request_id,
+        too_large=status == _TOO_LARGE,
     )
 
 

@@ -4,6 +4,20 @@ All notable changes to idia are recorded here. The format follows [Keep a Change
 
 ## [Unreleased]
 
+### Added
+
+- `ProviderError(..., too_large=False)`, keyword-only: a leaf's mark for the wire's refusal of a wire request for its size. Such an error is never retryable; building one with both `too_large` and `is_retryable` true raises `ValueError` naming both.
+- `WARNING_SPLIT_TOO_LARGE` (`split-too-large`) in `idia.__all__`: the warning on the outcome of a wire request refused as too large and sent again as two halves, its field `None` and its message giving each half's question count.
+- A `Dispatcher` sends a plan's wire request of more than one question that the wire refuses as too large once more as two halves, the first ceil(n/2) of its n questions then the rest, each with the planned state and options, as soon as it ends and under the same deadline. Each half has its own retries, limiter waits and credential stop; a half, a one-question wire request and a re-ask are never split. The refused outcome stays failed, with the warning; the halves' outcomes follow the plan's, ordered by the plan index of the wire request they halve, before any re-ask's; an answering half's keys are in `answers`, and a request whose only answers came from halves returns a `Response`.
+- The conformance suite's optional `TooLarge()` exchange, the wire's recorded refusal of a request for its size, which `ScriptedHarness` supplies; leaf check L34, that the leaf marks that refusal too large and not retryable and no other failure; provider check P24, that a refusal is halved as above; and a fourth P19 log, a size refusal with its halves. A harness without `TooLarge()` runs L34 and P24 not applicable with a note, and P19 notes the log it skipped.
+
+### Changed
+
+- **Behaviour change.** A wire request of more than one question refused for its size, which failed its outcome, is now sent again as two halves, so the call makes up to two more wire requests and its questions may be answered. A caller reading a single-call request's `outcomes[0]` reads the refused call there when it was split.
+- The HTTP status table marks a 413 too large; System One marks a 400 whose body's `detail.error_type` is exactly `max_tokens_exceeded` too large; Cloudflare keeps the table's mark on a 413. None of these is retried, as before.
+- The recorded leaf writes an error's `too_large` only when true and reads it as false when absent, so the log stays format 5 and a log recorded before the mark replays its refusal unmarked and unsplit. A replay reproduces a split, each half under its own key.
+- Conformance check P7's description names the halves after the plan's outcomes.
+
 ## [0.4.0] - 2026-12-04
 
 ### Added

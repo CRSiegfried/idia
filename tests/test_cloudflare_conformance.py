@@ -52,15 +52,17 @@ from tests._cloudflare_harness import (
 from tests._conformance import params, run
 from tests._http import Cassette, load_cassette
 
-_CLEF_NOT_APPLICABLE = {"L24", "L25"}
-"""Clef returns no candidate shape and has no extraction kind."""
-_CLAIRIC_NOT_APPLICABLE = {"L18", "L20", "L32"}
-"""Clairic claims no kind whose probabilities sum and no noul, and no JSON part or
-structured instruction whose order to keep (L32)."""
-_WRAPPED_NOT_APPLICABLE = {"P6", "P14", "P15", "P16", "P17", "P18"}
-"""A wrapped leaf with no opt-in feature is no composite."""
-_ROUTER_NOT_APPLICABLE = {"P6", "P18", "P19"}
-"""No opt-in feature; a router is no fallback and has no one leaf to record."""
+_CLEF_NOT_APPLICABLE = {"L24", "L25", "L34"}
+"""Clef returns no candidate shape and has no extraction kind; no size refusal is recorded
+(L34)."""
+_CLAIRIC_NOT_APPLICABLE = {"L18", "L20", "L32", "L34"}
+"""Clairic claims no kind whose probabilities sum and no noul, no JSON part or structured
+instruction whose order to keep (L32), and no size refusal is recorded (L34)."""
+_WRAPPED_NOT_APPLICABLE = {"P6", "P14", "P15", "P16", "P17", "P18", "P24"}
+"""A wrapped leaf with no opt-in feature is no composite, and has no recorded size refusal."""
+_ROUTER_NOT_APPLICABLE = {"P6", "P18", "P19", "P24"}
+"""No opt-in feature; a router is no fallback and has no one leaf to record, and no member
+has a recorded size refusal."""
 
 
 def _not_applicable(checks: Iterable[Check]) -> set[str]:

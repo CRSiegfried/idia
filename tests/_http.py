@@ -85,6 +85,7 @@ from idia.conformance import (
     RefusalOnWire,
     Stall,
     Success,
+    TooLarge,
     Unreadable,
 )
 from idia.core import (
@@ -254,7 +255,10 @@ class HttpLeafHarness(abc.ABC):
     must declare with given features on; ``build``, the leaf over an injected
     client, or creating its own when given ``None``; ``cassette_for``, the cassette name
     of each claimed kind's success; ``perturb``, ``unreadable``, ``refusal_body`` and
-    ``candidate_body``, the wire's own forms of what the suite asks for.
+    ``candidate_body``, the wire's own forms of what the suite asks for. A subclass whose
+    wire has a recorded size refusal sets ``too_large_cassette`` to its path, served
+    whatever body the leaf sends; with none, :class:`~idia.conformance.TooLarge` is not
+    applicable.
 
     The leaf exposes its client as a read-only ``client`` attribute and closes a client it
     created, and only that one, in ``async aclose()``; the request id travels in the
@@ -265,6 +269,7 @@ class HttpLeafHarness(abc.ABC):
     request_id_header: str = "x-request-id"
     cassette_dir: Path
     failure_cassette: str
+    too_large_cassette: Path | None = None
 
     def __init__(self) -> None:
         self._sent = 0
@@ -399,6 +404,8 @@ class HttpLeafHarness(abc.ABC):
             if body is None:
                 raise CheckNotApplicable("the wire returns no candidate shape")
             return body
+        if isinstance(exchange, TooLarge) and self.too_large_cassette is None:
+            raise CheckNotApplicable("the wire has no recorded size refusal")
         return None
 
     def _handler(
@@ -424,6 +431,10 @@ class HttpLeafHarness(abc.ABC):
                 content = self.unreadable(exchange.which)
                 headers = {"content-type": "application/json"}
                 return httpx2.Response(200, headers=headers, content=content)
+            if isinstance(exchange, TooLarge):
+                assert self.too_large_cassette is not None
+                response = load_cassette(self.too_large_cassette).response
+                return _response(response["status"], response["headers"], response["body"])
             if isinstance(exchange, AnyBody):
                 cassette = self._cassette(self.cassette_for(exchange.kind))
             else:

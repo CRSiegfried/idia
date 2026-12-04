@@ -186,6 +186,13 @@ class AnyBody:
 
 
 @dataclass(frozen=True, slots=True)
+class TooLarge:
+    """The wire's recorded refusal of a request for its size, served whatever body the
+    leaf sends. Optional: a harness whose wire names no such refusal raises
+    :class:`CheckNotApplicable` for it, and L34 and P24 then run not applicable."""
+
+
+@dataclass(frozen=True, slots=True)
 class CandidateShape:
     """The recorded candidate shape returned for a question of the admitted ``kind``."""
 
@@ -202,6 +209,7 @@ Exchange: TypeAlias = (
     | RefusalOnWire
     | CandidateShape
     | AnyBody
+    | TooLarge
 )
 """What the wire does on one call; a harness turns each into its own transport's terms."""
 

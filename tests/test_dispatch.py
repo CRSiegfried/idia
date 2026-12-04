@@ -17,6 +17,7 @@ import idia.providers
 from idia import (
     WARNING_NO_SNAPSHOT,
     WARNING_OVERFLOW_POLICY,
+    WARNING_SPLIT_TOO_LARGE,
     WARNING_UNCHECKED_LIMIT,
     ConcurrencyLimit,
     Deadline,
@@ -24,6 +25,7 @@ from idia import (
     Dispatcher,
     DoesNotFit,
     Fail,
+    Fallback,
     Fault,
     JsonPart,
     LabelAnswer,
@@ -45,7 +47,7 @@ from idia import (
     TextPart,
     WireRequest,
 )
-from idia.providers.scripted import Item, Reply, Script, Scripted
+from idia.providers.scripted import Item, Reply, Script, Scripted, ScriptFunction
 from tests._support import (
     TICK,
     FixedEstimator,
@@ -84,11 +86,11 @@ def _leaf(script: Script, **overrides: object) -> Scripted:
     return Scripted(capabilities=capabilities(**overrides), script=script)
 
 
-def _answer(dispatcher: Dispatcher, request_: Request) -> Response:
+def _answer(dispatcher: Provider, request_: Request) -> Response:
     return asyncio.run(dispatcher.answer(request_))
 
 
-def _failure(dispatcher: Dispatcher, request_: Request) -> Response:
+def _failure(dispatcher: Provider, request_: Request) -> Response:
     with pytest.raises(RequestFailed) as raised:
         _answer(dispatcher, request_)
     return raised.value.response
@@ -930,3 +932,310 @@ def test_closing_twice_passes_through_each_time() -> None:
 
     asyncio.run(twice())
     assert leaf.closed == 3
+
+
+# ----------------------------------------------------------------------------------------
+# A wire request refused as too large, sent again as two halves
+# ----------------------------------------------------------------------------------------
+
+
+def _too_large() -> ProviderError:
+    return ProviderError("HTTP 413: too large", status_code=413, too_large=True)
+
+
+def _refusing(most: int) -> ScriptFunction:
+    """Refuse as too large any wire request of more than ``most`` questions; answer each
+    question of the rest yes."""
+
+    def script(wire_request: WireRequest, deadline: Deadline) -> Item:
+        if len(wire_request.questions) > most:
+            return _too_large()
+        return {q.key: NoulAnswer(probability=0.7) for q in wire_request.questions}
+
+    return script
+
+
+def _split_warnings(outcome: Outcome) -> list[str]:
+    return [w.message for w in outcome.warnings if w.code == WARNING_SPLIT_TOO_LARGE]
+
+
+def test_a_wire_request_refused_as_too_large_is_sent_again_as_two_halves() -> None:
+    leaf = _leaf(_refusing(2))
+    request_ = Request(
+        state=text_state(),
+        questions=(noul("a"), noul("b"), noul("c")),
+        deadline=Deadline.after(60),
+        options={"z": 1, "a": 2},
+    )
+    response = _answer(Dispatcher(leaf), request_)
+    refused, first, second = response.outcomes
+    assert [o.keys for o in response.outcomes] == [("a", "b", "c"), ("a", "b"), ("c",)]
+    assert refused.error is not None
+    assert refused.error.too_large
+    assert refused.attempts == 1
+    assert _split_warnings(refused) == [
+        "the wire refused this wire request of 3 questions as too large; its questions were "
+        "sent again as two halves of 2 and 1"
+    ]
+    (warning,) = [w for w in refused.warnings if w.code == WARNING_SPLIT_TOO_LARGE]
+    assert warning.field is None
+    assert (first.error, second.error) == (None, None)
+    assert not _split_warnings(first)
+    assert not _split_warnings(second)
+    assert set(response.answers) == {"a", "b", "c"}
+    parent, *halves = (call.wire_request for call in leaf.calls)
+    assert [h.questions for h in halves] == [(noul("a"), noul("b")), (noul("c"),)]
+    for half in halves:
+        assert half.state is parent.state
+        assert list(half.options.items()) == [("z", 1), ("a", 2)]
+    assert all(call.deadline == request_.deadline for call in leaf.calls)
+
+
+def test_a_too_large_refusal_is_split_whatever_the_retry_policy_and_never_retried() -> None:
+    leaf = _leaf(_refusing(1))
+    retry = RetryPolicy.without_delay(attempts=5)
+    response = _answer(Dispatcher(leaf, retry=retry), request(noul("a"), noul("b")))
+    assert len(leaf.calls) == 3
+    assert response.outcomes[0].attempts == 1
+
+
+def test_a_half_refused_as_too_large_is_not_split_again() -> None:
+    leaf = _leaf(_refusing(1))
+    response = _failure(Dispatcher(leaf), request(*(noul(k) for k in "abcd")))
+    assert [o.keys for o in response.outcomes] == [tuple("abcd"), ("a", "b"), ("c", "d")]
+    assert len(leaf.calls) == 3
+    assert all(o.error is not None and o.error.too_large for o in response.outcomes)
+    assert [bool(_split_warnings(o)) for o in response.outcomes] == [True, False, False]
+    assert dict(response.answers) == {}
+
+
+def test_a_one_question_wire_request_refused_as_too_large_is_not_split() -> None:
+    leaf = _leaf(lambda wire_request, deadline: _too_large(), max_questions=1)
+    response = _failure(Dispatcher(leaf), request(noul("a"), noul("b")))
+    assert [o.keys for o in response.outcomes] == [("a",), ("b",)]
+    assert len(leaf.calls) == 2
+    assert not any(_split_warnings(o) for o in response.outcomes)
+
+
+def test_only_the_halves_answered_returns_a_response() -> None:
+    leaf = _leaf(_refusing(1))
+    response = _answer(Dispatcher(leaf), request(noul("a"), noul("b")))
+    assert [o.error is None for o in response.outcomes] == [False, True, True]
+    assert set(response.answers) == {"a", "b"}
+
+
+def test_a_failed_half_leaves_its_keys_absent_and_the_other_half_answers() -> None:
+    def script(wire_request: WireRequest, deadline: Deadline) -> Item:
+        keys = [q.key for q in wire_request.questions]
+        if len(keys) > 2:
+            return _too_large()
+        if "c" in keys:
+            return ProviderError("broken")
+        return {key: NoulAnswer(probability=0.7) for key in keys}
+
+    response = _answer(Dispatcher(_leaf(script)), request(*(noul(k) for k in "abc")))
+    assert [o.keys for o in response.outcomes] == [tuple("abc"), ("a", "b"), ("c",)]
+    assert set(response.answers) == {"a", "b"}
+    assert response.outcomes[2].error is not None
+
+
+def test_the_halves_follow_the_plans_outcomes_by_plan_index() -> None:
+    # Two questions a wire request: a and b, then c and d; each is refused and halved.
+    leaf = _leaf(_refusing(1), max_questions=2)
+    dispatcher = Dispatcher(leaf, concurrency=ConcurrencyLimit(1))
+    response = _answer(dispatcher, request(*(noul(k) for k in "abcd")))
+    assert [o.keys for o in response.outcomes] == [
+        ("a", "b"),
+        ("c", "d"),
+        ("a",),
+        ("b",),
+        ("c",),
+        ("d",),
+    ]
+    assert set(response.answers) == set("abcd")
+
+
+def test_a_concurrency_limit_of_one_does_not_deadlock_a_split() -> None:
+    leaf = _leaf(_refusing(1))
+    dispatcher = Dispatcher(leaf, concurrency=ConcurrencyLimit(1))
+    response = _answer(dispatcher, request(noul("a"), noul("b"), seconds=5.0))
+    assert set(response.answers) == {"a", "b"}
+    assert len(leaf.calls) == 3
+
+
+def test_the_halves_are_sent_concurrently() -> None:
+    # Each half waits until both are in flight, so sending one at a time would stall.
+    in_flight = 0
+    both_in = asyncio.Event()
+
+    async def script(wire_request: WireRequest, deadline: Deadline) -> Item:
+        nonlocal in_flight
+        if len(wire_request.questions) > 1:
+            return _too_large()
+        in_flight += 1
+        if in_flight == 2:
+            both_in.set()
+        await both_in.wait()
+        return {q.key: NoulAnswer(probability=0.7) for q in wire_request.questions}
+
+    response = _answer(Dispatcher(_leaf(script)), request(noul("a"), noul("b"), seconds=2.0))
+    assert all(o.error is None for o in response.outcomes[1:])
+
+
+def test_the_halves_start_while_the_rest_of_the_plan_is_in_flight() -> None:
+    # The second plan wire request waits until a half is in flight: the halves do not wait
+    # for the plan to end.
+    half_in = asyncio.Event()
+
+    async def script(wire_request: WireRequest, deadline: Deadline) -> Item:
+        keys = [q.key for q in wire_request.questions]
+        if keys == ["a", "b"]:
+            return _too_large()
+        if len(keys) == 1:
+            half_in.set()
+        else:
+            await half_in.wait()
+        return {key: NoulAnswer(probability=0.7) for key in keys}
+
+    leaf = _leaf(script, max_questions=2)
+    response = _answer(Dispatcher(leaf), request(*(noul(k) for k in "abcd"), seconds=2.0))
+    assert set(response.answers) == set("abcd")
+
+
+def test_each_half_has_its_own_retry_budget() -> None:
+    sent: dict[tuple[str, ...], int] = {}
+
+    def script(wire_request: WireRequest, deadline: Deadline) -> Item:
+        keys = tuple(q.key for q in wire_request.questions)
+        sent[keys] = sent.get(keys, 0) + 1
+        if len(keys) > 1:
+            return _too_large()
+        if sent[keys] == 1:
+            return _retryable(after=None)
+        return {key: NoulAnswer(probability=0.7) for key in keys}
+
+    retry = RetryPolicy.without_delay(attempts=2)
+    response = _answer(Dispatcher(_leaf(script), retry=retry), request(noul("a"), noul("b")))
+    assert [o.attempts for o in response.outcomes] == [1, 2, 2]
+    assert set(response.answers) == {"a", "b"}
+
+
+def test_the_halves_carry_their_own_unchecked_limit_warnings() -> None:
+    leaf = _leaf(_refusing(1), max_labels=None)
+    response = _answer(Dispatcher(leaf), request(noul("a"), choice("b")))
+    fields = [
+        {w.field for w in o.warnings if w.code == WARNING_UNCHECKED_LIMIT}
+        for o in response.outcomes
+    ]
+    assert "max_labels" in fields[0]
+    assert "max_labels" not in fields[1]
+    assert "max_labels" in fields[2]
+
+
+def test_a_half_never_sent_once_the_deadline_has_passed_ends_with_deadline_exceeded() -> None:
+    def script(wire_request: WireRequest, deadline: Deadline) -> Item:
+        # The refusal arrives only once the deadline has passed.
+        time.sleep(max(deadline.remaining(), 0.0) + 0.02)
+        return _too_large()
+
+    leaf = _leaf(script)
+    response = _failure(Dispatcher(leaf), request(noul("a"), noul("b"), seconds=0.05))
+    assert len(leaf.calls) == 1
+    refused, *halves = response.outcomes
+    assert refused.error is not None
+    assert refused.error.too_large
+    assert [half.keys for half in halves] == [("a",), ("b",)]
+    for half in halves:
+        assert isinstance(half.error, DeadlineExceeded)
+        assert half.attempts == 0
+
+
+def test_a_credential_error_leaves_the_halves_not_yet_called_unsent() -> None:
+    error = ProviderError("HTTP 401: invalid key", status_code=401)
+
+    def script(wire_request: WireRequest, deadline: Deadline) -> Item:
+        keys = [q.key for q in wire_request.questions]
+        if keys == ["a", "b"]:
+            return _too_large()
+        if keys == ["c", "d"]:
+            return error
+        return {key: NoulAnswer(probability=0.7) for key in keys}
+
+    leaf = _leaf(script, max_questions=2)
+    # One slot: the second plan wire request is waiting when the first ends, so it is
+    # called before the halves, which then find the stop.
+    dispatcher = Dispatcher(leaf, concurrency=ConcurrencyLimit(1))
+    response = _failure(dispatcher, request(*(noul(k) for k in "abcd")))
+    assert len(leaf.calls) == 2
+    assert [o.keys for o in response.outcomes] == [("a", "b"), ("c", "d"), ("a",), ("b",)]
+    for half in response.outcomes[2:]:
+        assert half.error is error
+        assert half.attempts == 0
+
+
+def test_a_fault_in_a_half_is_reasked_and_a_reask_is_never_split() -> None:
+    def script(wire_request: WireRequest, deadline: Deadline) -> Item:
+        keys = [q.key for q in wire_request.questions]
+        if len(keys) > 1:
+            return _too_large()
+        if keys == ["b"] and len(leaf.calls) <= 3:
+            return {"b": _off_sum()}
+        return {key: NoulAnswer(probability=0.7) if key == "a" else _good() for key in keys}
+
+    leaf = _leaf(script)
+    response = _answer(Dispatcher(leaf, reask=True), request(noul("a"), choice("b")))
+    assert [o.keys for o in response.outcomes] == [("a", "b"), ("a",), ("b",), ("b",)]
+    assert response.answers["b"] == _good()
+    assert len(leaf.calls) == 4
+
+
+def test_request_failed_is_decided_after_the_halves_and_before_any_reask() -> None:
+    # Every half fails: no wire request answered, so no re-ask is sent.
+    def script(wire_request: WireRequest, deadline: Deadline) -> Item:
+        if len(wire_request.questions) > 1:
+            return _too_large()
+        return ProviderError("broken")
+
+    leaf = _leaf(script)
+    response = _failure(Dispatcher(leaf, reask=True), request(noul("a"), noul("b")))
+    assert len(response.outcomes) == 3
+    assert len(leaf.calls) == 3
+
+
+def test_a_router_member_splits_its_own_refused_wire_request() -> None:
+    nouls = _leaf(_refusing(1))
+    choices = _leaf(lambda wire_request, deadline: {"c": _good()})
+    router = Router({"noul": Dispatcher(nouls), "choice": Dispatcher(choices)})
+    response = _answer(router, request(noul("a"), noul("b"), choice("c")))
+    assert [o.keys for o in response.outcomes] == [("a", "b"), ("a",), ("b",), ("c",)]
+    assert set(response.answers) == {"a", "b", "c"}
+
+
+def test_a_fallback_does_not_fall_through_when_a_half_answered() -> None:
+    first = _leaf(_refusing(1))
+    second = _leaf(lambda wire_request, deadline: _yes("a") | _yes("b"))
+    fallback = Fallback([Dispatcher(first), Dispatcher(second)])
+    response = _answer(fallback, request(noul("a"), noul("b")))
+    assert second.calls == []
+    assert [o.keys for o in response.outcomes] == [("a", "b"), ("a",), ("b",)]
+
+
+def test_a_leaf_bug_in_a_half_propagates_unwrapped() -> None:
+    def script(wire_request: WireRequest, deadline: Deadline) -> Item:
+        if len(wire_request.questions) > 1:
+            return _too_large()
+        raise RuntimeError("a bug in the leaf")
+
+    with pytest.raises(RuntimeError, match="a bug in the leaf"):
+        _answer(Dispatcher(_leaf(script)), request(noul("a"), noul("b")))
+
+
+def test_a_leaf_bug_in_a_reask_propagates_unwrapped() -> None:
+    def script(wire_request: WireRequest, deadline: Deadline) -> Item:
+        if len(leaf.calls) == 1:
+            return {"q": _off_sum()}
+        raise RuntimeError("a bug in the leaf")
+
+    leaf = _leaf(script)
+    with pytest.raises(RuntimeError, match="a bug in the leaf"):
+        _answer(Dispatcher(leaf, reask=True), request(choice()))

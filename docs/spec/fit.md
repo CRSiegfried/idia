@@ -102,6 +102,14 @@ Preflight and packing return a `FitPlan`, exported from `idia` and returned by [
 It holds `wire_requests` in plan order; `outcome_warnings`, parallel to them, each entry the `unchecked-limit` warnings for that wire request's outcome; and `response_warnings`, the `overflow-policy` warning when a policy was applied.
 A `FitPlan` whose `outcome_warnings` is not as long as its `wire_requests` raises `ValueError`.
 
+## Halves
+
+When the wire refuses a planned wire request of more than one question as too large, Dispatch asks Fit for its two halves ([Dispatch](dispatch.md#a-wire-request-refused-as-too-large)).
+For n questions the first half holds the first ceil(n/2) in plan order and the second the rest, so five questions halve into three and two.
+Each half carries the state and options exactly as planned and its own `unchecked-limit` warnings, worked out for its questions as for a plan's wire request.
+Nothing is checked, estimated or packed again: a half is part of a wire request that passed preflight, so it meets every check that counts questions, options or bytes, and fits every token limit as long as the estimator does not grow as questions are removed.
+A half is never halved again.
+
 ## Composites
 
 A composite's derived record is checked for kinds and modalities only, with no warnings and no plan.
@@ -109,5 +117,6 @@ Every other field, the question count among them, is checked by each member agai
 
 ## The merge
 
+The merge takes the plan's outcomes only, never a half's or a re-ask's.
 The answers are keyed as the questions were, and a failed wire request's keys are absent.
-The outcomes are in plan order.
+The outcomes are in plan order; Dispatch appends the halves' and the re-asks' after them.
