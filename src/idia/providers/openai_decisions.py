@@ -76,18 +76,17 @@ _WIRE_TYPE: Final[Mapping[Kind, str]] = {"noul": "predicate", "choice": "choice"
 # answered predicate about 146 tokens, two hundred of them as fifty, and a refused one
 # nothing; and an image a token for each 32 by 32 tile of its size and about 20 tokens
 # more, measured from 256 to 4,096 pixels a side. The figures cover every count measured
-# within the margin; an image whose size cannot be read is costed as the largest square
-# the record lets by.
+# within the margin; an image is costed at most, and one whose size cannot be read at, the
+# wire's limit of 30,000 tiles.
 _OVERHEAD_TOKENS: Final = 100
 _PER_QUESTION_TOKENS: Final = 140
 _STATE_CHARS_PER_TOKEN: Final = 3.5
 _QUESTION_CHARS_PER_TOKEN: Final = 4
 _IMAGE_TOKENS: Final = 50
 _IMAGE_TILE: Final = 32
-_MAX_IMAGE_SIDE: Final = 5_536
-"""The side of the largest square within the 30,000 tiles of 32 pixels the wire takes in
-an image: it refused an 8,192-pixel square as past that limit and counted a 4,096-pixel one
-whole."""
+_MAX_IMAGE_TILES: Final = 30_000
+"""The most 32 by 32 tiles the wire takes in an image: past them it refuses the request
+with 400 ``image_patch_limit_exceeded``, as it refused an 8,192-pixel square."""
 _MARGIN: Final = 0.1
 
 
@@ -111,7 +110,7 @@ def _record() -> Capabilities:
         max_total_options=None,
         min_levels=None,
         min_image_side=None,
-        max_image_side=_MAX_IMAGE_SIDE,
+        max_image_side=None,
         image_media_types=frozenset({"image/png", "image/jpeg"}),
         value_types=frozenset(),
         list_value_types=frozenset(),
@@ -173,7 +172,7 @@ class OpenAIDecisions(OpenAILeafBase):
             image_tokens=_IMAGE_TOKENS,
             margin=_MARGIN,
             image_tile=_IMAGE_TILE,
-            image_side=_MAX_IMAGE_SIDE,
+            image_tiles=_MAX_IMAGE_TILES,
         )
 
     @property

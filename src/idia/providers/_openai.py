@@ -271,8 +271,9 @@ class OpenAIEstimator:
 
     With ``image_tile`` an image also costs a token for each ``image_tile`` by
     ``image_tile`` tile of its size, a part tile whole; an image whose size cannot be read,
-    or reads a side of 0, is costed as a square of ``image_side``, which must then be
-    positive: building with ``image_tile`` and no ``image_side`` raises ``ValueError``.
+    counting at most ``image_tiles`` tiles; an image whose size cannot be read, or reads a
+    side of 0, costs ``image_tokens`` and ``image_tiles``, which must then be positive:
+    building with ``image_tile`` and no ``image_tiles`` raises ``ValueError``.
 
     A text part is measured as its text, a JSON part as its JSON, and each question as its
     kind, instruction and labels written as JSON, so text outside ASCII is over-counted, on
@@ -289,10 +290,10 @@ class OpenAIEstimator:
         image_tokens: int,
         margin: float,
         image_tile: int = 0,
-        image_side: int = 0,
+        image_tiles: int = 0,
     ) -> None:
-        if image_tile > 0 and image_side <= 0:
-            raise ValueError("an estimator that costs images by their tiles needs an image_side")
+        if image_tile > 0 and image_tiles <= 0:
+            raise ValueError("an estimator that costs images by their tiles needs image_tiles")
         self.overhead = overhead
         self.per_question = per_question
         self.state_chars = state_chars
@@ -300,17 +301,17 @@ class OpenAIEstimator:
         self.image_tokens = image_tokens
         self.margin = margin
         self.image_tile = image_tile
-        self.image_side = image_side
+        self.image_tiles = image_tiles
 
     def _image(self, data: bytes) -> int:
         if not self.image_tile:
             return self.image_tokens
         size = _image_size(data)
         if size is None or 0 in size:
-            size = (self.image_side, self.image_side)
+            return self.image_tokens + self.image_tiles
         width, height = size
         tiles = -(-width // self.image_tile) * -(-height // self.image_tile)
-        return self.image_tokens + tiles
+        return self.image_tokens + min(tiles, self.image_tiles)
 
     def estimate(self, state: State, questions: Sequence[Question]) -> TokenEstimate:
         state_chars = 0

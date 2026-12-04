@@ -393,7 +393,7 @@ def test_the_estimate_costs_an_image_by_its_tiles_when_given_a_tile() -> None:
         image_tokens=50,
         margin=0.1,
         image_tile=32,
-        image_side=2048,
+        image_tiles=30_000,
     )
     alone = estimator.estimate(State(parts=()), ()).tokens
     # 7 characters of quoted text at 3.5 a token: 2.
@@ -402,12 +402,14 @@ def test_the_estimate_costs_an_image_by_its_tiles_when_given_a_tile() -> None:
     assert estimator.estimate(State(parts=(wide,)), ()).tokens == alone + 50 + 3 * 1
     for unread in (b"\x89PNG", png_header(0, 32)):
         state = State(parts=(ImagePart(data=unread, media_type="image/png"),))
-        assert estimator.estimate(state, ()).tokens == alone + 50 + 64 * 64
+        assert estimator.estimate(state, ()).tokens == alone + 50 + 30_000
+    huge = ImagePart(data=png_header(8192, 8192), media_type="image/png")
+    assert estimator.estimate(State(parts=(huge,)), ()).tokens == alone + 50 + 30_000
 
 
 @pytest.mark.parametrize("side", [0, -1])
 def test_an_estimator_costing_tiles_needs_a_side_for_an_unread_image(side: int) -> None:
-    with pytest.raises(ValueError, match="image_side"):
+    with pytest.raises(ValueError, match="image_tiles"):
         OpenAIEstimator(
             overhead=0,
             per_question=0,
@@ -416,7 +418,7 @@ def test_an_estimator_costing_tiles_needs_a_side_for_an_unread_image(side: int) 
             image_tokens=0,
             margin=0.1,
             image_tile=32,
-            image_side=side,
+            image_tiles=side,
         )
 
 
