@@ -177,8 +177,8 @@ documentation or measure it against the real model: `UNBOUNDED` when the documen
 states that there is no cap, `None` when neither tells you. Do not guess. `min_levels` and
 `min_image_side` are an `int` or `None`, never `UNBOUNDED`, and 0 there means no minimum.
 `max_image_side` is a limit like the others, held against each image's longer side; 0
-there refuses every image, so a leaf with the image modality may not declare it, nor a
-known `min_image_side` above a known `max_image_side`.
+there refuses every image, so a leaf with the image modality may not declare it, and no
+leaf may declare a known `min_image_side` above a known `max_image_side`.
 
 What Fit does with each field:
 

@@ -858,18 +858,20 @@ _WEBP: Final = b"RIFF\x00\x00\x00\x00WEBPVP8 " + bytes(32)
 
 
 def _image_drivers(
-    record: Capabilities, held: int = 0
+    record: Capabilities, held: int = 0, notes: list[str] | None = None
 ) -> list[tuple[str, tuple[ImagePart, ...], dict[str, object]]]:
     """For each known image field, images that break it and fit every other field, with
     the overrides that keep the other limits out of the way; ``held`` is the images the
-    request already carries."""
+    request already carries. A side field that cannot be driven is left out, and why is
+    added to ``notes`` when given."""
+    notes = [] if notes is None else notes
     accepted = record.image_media_types
     build: Callable[..., bytes] | None = None
-    widest = 0
+    widest, header = 0, ""
     if accepted is None or "image/png" in accepted:
-        build, widest = _png, 0xFFFFFFFF
+        build, widest, header = _png, 0x7FFFFFFF, "PNG"
     elif "image/jpeg" in accepted:
-        build, widest = _jpeg, 0xFFFF
+        build, widest, header = _jpeg, 0xFFFF, "JPEG"
     least = record.min_image_side or 1
     room: dict[str, object] = {
         "max_body_bytes": UNBOUNDED,
@@ -886,12 +888,27 @@ def _image_drivers(
         caps = {**room, "max_image_bytes": 4096, "max_total_image_bytes": 4096}
         pair = (ImagePart(data=build(least, size=2100)),) * 2
         drivers.append(("max_total_image_bytes", pair, caps))
-    if build is not None and record.min_image_side:
-        drivers.append(("min_image_side", (ImagePart(data=build(least, least - 1)),), room))
     most = record.max_image_side
-    # A side past what the header's fields can hold cannot be written: no image breaks it.
-    if build is not None and isinstance(most, int) and most + 1 <= widest:
-        drivers.append(("max_image_side", (ImagePart(data=build(most + 1, least)),), room))
+    lowest = record.min_image_side
+    # A composite may derive a minimum side above its maximum: no image fits both, so no
+    # image breaks one side and fits the other.
+    crossed = isinstance(lowest, int) and isinstance(most, int) and lowest > most
+    if build is not None and crossed:
+        notes.append(
+            f"min_image_side {lowest} and max_image_side {most} were not driven: "
+            "no image fits a minimum side above the maximum"
+        )
+    if build is not None and lowest and not crossed:
+        drivers.append(("min_image_side", (ImagePart(data=build(least, least - 1)),), room))
+    if build is not None and isinstance(most, int) and not crossed:
+        # A side past what the header's fields can hold cannot be written.
+        if most + 1 <= widest:
+            drivers.append(("max_image_side", (ImagePart(data=build(most + 1, least)),), room))
+        else:
+            notes.append(
+                f"max_image_side {most} was not driven: a {header} header holds no side "
+                f"past {widest:,}"
+            )
     if accepted is not None:
         if "image/gif" not in accepted:
             gif = (ImagePart(data=_GIF, media_type="image/gif"),)
@@ -906,9 +923,12 @@ async def _p23(harness: ProviderHarness) -> str | None:
     if "image" not in record.modalities:
         raise CheckNotApplicable("the provider takes no images")
     held = sum(isinstance(part, ImagePart) for part in harness.request().state.parts)
-    drivers = _image_drivers(record, held)
+    notes: list[str] = []
+    drivers = _image_drivers(record, held, notes)
     if not drivers:
-        raise CheckNotApplicable("nothing in the record's image limits can be exceeded")
+        raise CheckNotApplicable(
+            "; ".join(notes) or "nothing in the record's image limits can be exceeded"
+        )
     # A router hands every member the whole state, so a member that takes no images may
     # refuse it on its modalities first: still before any call, but not on the field.
     allowed = {"modalities"} if harness.shape == "router" else set[str]()
@@ -923,7 +943,7 @@ async def _p23(harness: ProviderHarness) -> str | None:
         )
         called = [i for i, log in enumerate(harness.member_calls()) if log]
         expect(not called, f"an image past {check} reached members {called}")
-    return None
+    return "; ".join(notes) or None
 
 
 def _split(outcome: Outcome) -> bool:

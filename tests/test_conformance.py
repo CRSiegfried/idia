@@ -69,6 +69,7 @@ from idia.conformance import (
     run_checks,
 )
 from idia.conformance._base import validate_spy
+from idia.conformance._provider import _image_drivers
 from idia.conformance._scripted import CAPABILITIES, CASES, STATE, ScriptedHarness
 from idia.providers.recorded import Recorded
 from idia.providers.scripted import Item, Reply, Scripted, ScriptFunction
@@ -1270,6 +1271,55 @@ def test_p23_fails_a_provider_that_sends_an_image_past_its_record() -> None:
     assert _ids(verdicts, "fail") == {"P23"}
 
 
+class SkipsMaxImageSide(ScriptedProviders):
+    """Members whose records know no maximum side, so an image past the declared one
+    reaches the leaf; every other image field is checked."""
+
+    def make(
+        self,
+        exchanges: Sequence[Sequence[Exchange]],
+        *,
+        overrides: Mapping[str, object] | None = None,
+    ) -> Provider:
+        unchecked = {**(overrides or {}), "max_image_side": UNBOUNDED}
+        return super().make(exchanges, overrides=unchecked)
+
+
+def test_p23_fails_a_provider_that_sends_an_image_past_its_max_image_side() -> None:
+    verdicts = _verdicts(provider_checks(lambda: SkipsMaxImageSide("leaf", [_IMAGES], _IMAGES)))
+    assert _ids(verdicts, "fail") == {"P23"}
+    assert "max_image_side" in (verdicts["P23"].reason or "")
+
+
+def _driven(record: Capabilities) -> tuple[list[str], list[str]]:
+    notes: list[str] = []
+    return [check for check, _, _ in _image_drivers(record, 0, notes)], notes
+
+
+def test_p23_drives_max_image_side_only_as_far_as_a_jpeg_header_holds() -> None:
+    jpeg = replace(_IMAGES, image_media_types=frozenset({"image/jpeg"}))
+    checks, notes = _driven(replace(jpeg, max_image_side=65_534))
+    assert "max_image_side" in checks
+    assert notes == []
+    checks, notes = _driven(replace(jpeg, max_image_side=65_535))
+    assert "max_image_side" not in checks
+    assert notes == ["max_image_side 65535 was not driven: a JPEG header holds no side past 65,535"]
+    checks, _ = _driven(replace(_IMAGES, max_image_side=65_535))
+    assert "max_image_side" in checks
+
+
+def test_p23_drives_neither_side_of_a_record_whose_minimum_side_is_above_its_maximum() -> None:
+    crossed = replace(_IMAGES, min_image_side=1200, max_image_side=1000, composite=True)
+    checks, notes = _driven(crossed)
+    assert "min_image_side" not in checks
+    assert "max_image_side" not in checks
+    assert "max_image_bytes" in checks
+    assert notes == [
+        "min_image_side 1200 and max_image_side 1000 were not driven: "
+        "no image fits a minimum side above the maximum"
+    ]
+
+
 # A leaf taking images with a byte cap of 0 needs no L31 double: Core's constructor
 # refuses the record (tests/test_core.py).
 
@@ -1303,10 +1353,18 @@ def test_l31_fails_a_leaf_without_images_that_declares_an_unbounded_image_cap() 
     assert _ids(verdicts, "fail") == {"L31"}
 
 
-def test_l31_fails_a_leaf_without_images_that_declares_image_fields() -> None:
-    stray = replace(CAPABILITIES, max_image_bytes=4096)
+@pytest.mark.parametrize(
+    "field", ["max_image_bytes", "max_total_image_bytes", "min_image_side", "max_image_side"]
+)
+def test_l31_fails_a_leaf_without_images_that_declares_image_fields(field: str) -> None:
+    # A minimum side needs a maximum that is not below it, or the record is refused.
+    stray = replace(CAPABILITIES, **{field: 4096}, **_unbounded_side(field))
     verdicts = _verdicts(leaf_checks(lambda: ScriptedHarness(stray)))
     assert _ids(verdicts, "fail") == {"L31"}
+
+
+def _unbounded_side(field: str) -> dict[str, object]:
+    return {"max_image_side": None} if field == "min_image_side" else {}
 
 
 @pytest.mark.parametrize("first", [0, 1], ids=["image-member-first", "text-member-first"])

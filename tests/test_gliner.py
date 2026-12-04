@@ -85,6 +85,11 @@ def test_the_leaf_is_named_and_pinned_by_default() -> None:
     asyncio.run(leaf.aclose())
 
 
+def test_the_record_takes_no_images_and_sets_every_image_side_to_0() -> None:
+    assert "image" not in _RECORD.modalities
+    assert (_RECORD.min_image_side, _RECORD.max_image_side) == (0, 0)
+
+
 def test_a_changed_copy_of_the_record_replaces_it() -> None:
     record = dataclasses.replace(_RECORD, max_questions=4)
     leaf = Gliner(capabilities=record)

@@ -782,6 +782,16 @@ def test_composite_image_fields_are_the_most_restrictive_known_member_values() -
     assert disjoint.image_media_types == frozenset()
 
 
+def test_composite_image_sides_may_cross_and_still_build() -> None:
+    """Each side is derived on its own, so a composite may hold a minimum side above its
+    maximum; only a leaf's record refuses that, and each member's check still guards."""
+    _, a = _imaging("a", min_image_side=1200, max_image_side=UNBOUNDED)
+    _, b = _imaging("b", min_image_side=None, max_image_side=1000)
+    for composite in (Router({"noul": a, "choice": b}), Fallback([a, b])):
+        record = composite.capabilities
+        assert (record.min_image_side, record.max_image_side) == (1200, 1000)
+
+
 def test_a_request_fit_refuses_makes_no_call_and_counts_no_attempt() -> None:
     leaf_a, a = _imaging("a", max_image_bytes=100)
     leaf_b, b = _imaging("b")

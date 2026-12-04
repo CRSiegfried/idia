@@ -270,8 +270,8 @@ _LETTERS: Final = re.compile(r"[A-Za-z ]")
 
 def _image_tokens(image: ImagePart) -> int:
     """An image's cost: 2 tokens a 28 by 28 tile, a part tile whole; an image whose size
-    cannot be read, or whose header reads a side of 0, the cost of a square at the record's
-    ``max_image_side``."""
+    cannot be read, or whose header reads a side of 0, the cost of a square at
+    ``_MAX_IMAGE_SIDE``, the side the record declares."""
     size = _image_size(image.data)
     if size is None or 0 in size:
         size = (_MAX_IMAGE_SIDE, _MAX_IMAGE_SIDE)
