@@ -58,7 +58,7 @@
     }
   },
   "features": [],
-  "format": 2,
+  "format": 3,
   "leaf": "cloudflare-clef",
   "model": "clef",
   "request": {

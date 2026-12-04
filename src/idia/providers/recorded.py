@@ -22,8 +22,9 @@ The log is one JSON file, rewritten whole after each recorded call. It holds the
 state and instructions as written, image bytes included: secrets are filtered from a wire's
 headers and bodies by the leaves that record them, never from a caller's own content. A log
 of another format is refused when the leaf is built; an older log is brought to this
-format offline by :func:`upgrade_log`: a format-3 log, whose usage may hold Clairic's
-passes, and a format-2 log, keyed before the key kept key order. A replayed error is a
+format offline by :func:`upgrade_log`: a format-4 log, whose list extraction answers held a
+tuple of values beside a tuple of spans, a format-3 log, whose usage may also hold
+Clairic's passes, and a format-2 log, keyed before the key kept key order. A replayed error is a
 plain :class:`~idia.core.ProviderError` carrying the recorded fields. A replay runs
 through the call loop like any call, so the attempts, outcomes and ``RequestFailed`` are
 the loop's, made again; pass the dispatcher a zero-delay retry policy so a recorded retry
@@ -84,9 +85,10 @@ __all__ = [
 _Mode: TypeAlias = Literal["none", "once", "new"]
 """How the recorded leaf treats a call: replay only, record a fresh log, or add to one."""
 
-_FORMAT: Final = 4
+_FORMAT: Final = 5
 """The log format this module reads and writes. A change to ``_canon``'s rendering, which
-the log is written in, bumps it."""
+the log is written in, bumps it: format 5 writes a list extraction answer as item
+records."""
 
 _OLD_FORMAT: Final = 2
 """The oldest format :func:`upgrade_log` reads: calls keyed on the canonical request
@@ -95,6 +97,11 @@ written with sorted keys, and no request stored."""
 _PASSES_FORMAT: Final = 3
 """The format before ``Usage.passes`` left the vocabulary: keyed and stored as format 4,
 a response's pass count in its usage and ``usage.passes`` a provenance detail."""
+
+_LISTS_FORMAT: Final = 4
+"""The format before a list extraction answer held item records: keyed and stored as
+format 5, a list answer's ``value`` a tuple of values and its ``span`` a tuple of spans or
+``None``."""
 
 _MODES: Final = frozenset(get_args(_Mode))
 
@@ -239,7 +246,7 @@ def _document(
     requests: typing.Mapping[str, object],
     calls: typing.Mapping[str, list[_Entry]],
 ) -> dict[str, object]:
-    """A format-4 log: its header in a fixed order, then each key's canonical request and
+    """A format-5 log: its header in a fixed order, then each key's canonical request and
     calls, the keys sorted."""
     return {
         "format": _FORMAT,
@@ -295,7 +302,7 @@ def _write(log: Path, document: typing.Mapping[str, object]) -> None:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class _Log:
     """A log as read: the configuration it was recorded under, the leaf's name, model and
-    enabled features, the recorded calls by key and, in format 3, each key's canonical
+    enabled features, the recorded calls by key and, from format 3, each key's canonical
     request."""
 
     name: str
@@ -309,7 +316,9 @@ def _load(log: Path, *, version: int = _FORMAT) -> _Log:
     """Read ``log``, refusing with ``ValueError`` a log not in format ``version`` and a
     document that is not a recorded leaf's log, each entry read as a replay would read it
     and, from format 3, each stored request checked against its key. An older format's
-    entries have their pass count moved into ``extras`` first (:func:`_moved_passes`)."""
+    entries are brought to this one first, in place: a format-2 or format-3 entry has its
+    pass count moved into ``extras`` (:func:`_moved_passes`), and every older entry has its
+    list extraction answers written as item records (:func:`_listed_as_items`)."""
     text = log.read_text(encoding="utf-8")
     try:
         document: object = json.loads(text, parse_constant=_no_constant)
@@ -324,16 +333,15 @@ def _load(log: Path, *, version: int = _FORMAT) -> _Log:
     if type(found) is not int or found != version:
         if version != _FORMAT:
             raise ValueError(
-                f"{log} is in format {found!r}; upgrade_log reads only formats 2 and 3"
+                f"{log} is in format {found!r}; upgrade_log reads only formats 2, 3 and 4"
             )
         raise ValueError(
-            f"{log} is in format {found!r}; this reads {_FORMAT}: bring a format-2 or "
-            "format-3 log up with upgrade_log, or record it again"
+            f"{log} is in format {found!r}; this reads {_FORMAT}: bring a format-2, "
+            "format-3 or format-4 log up with upgrade_log, or record it again"
         )
-    old = version != _FORMAT
     try:
         calls, requests = (
-            _old_calls(held["calls"]) if version == _OLD_FORMAT else _calls(held["calls"], old)
+            _old_calls(held["calls"]) if version == _OLD_FORMAT else _calls(held["calls"], version)
         )
         loaded = _Log(
             name=_string(held["name"]),
@@ -368,10 +376,10 @@ def _string(value: object) -> str:
     return value
 
 
-def _calls(value: object, old: bool) -> tuple[dict[str, list[_Entry]], dict[str, object]]:
-    """A format-3 or format-4 log's calls and requests by key, each request checked to hash
-    to its key and each entry checked by reading it as a replay does, a format-3 entry's
-    pass count moved first when ``old``."""
+def _calls(value: object, version: int) -> tuple[dict[str, list[_Entry]], dict[str, object]]:
+    """A log's calls and requests by key, from format 3, each request checked to hash to its
+    key and each entry of format ``version`` brought to this format and checked by reading
+    it as a replay does."""
     if not isinstance(value, dict):
         raise TypeError("the calls are not a mapping")
     calls: dict[str, list[_Entry]] = {}
@@ -386,7 +394,7 @@ def _calls(value: object, old: bool) -> tuple[dict[str, list[_Entry]], dict[str,
         if hash_of(cast(JsonValue, call["request"])) != key:
             raise ValueError(f"the request stored under {key!r} does not hash to its key")
         requests[key] = call["request"]
-        calls[key] = _entries(key, call["entries"], old)
+        calls[key] = _entries(key, call["entries"], version)
     return calls, requests
 
 
@@ -396,20 +404,22 @@ def _old_calls(value: object) -> tuple[dict[str, list[_Entry]], dict[str, object
     if not isinstance(value, dict):
         raise TypeError("the calls are not a mapping")
     calls = cast(dict[str, object], value)
-    return {key: _entries(key, entries, True) for key, entries in calls.items()}, {}
+    return {key: _entries(key, entries, _OLD_FORMAT) for key, entries in calls.items()}, {}
 
 
-def _entries(key: str, entries: object, old: bool = False) -> list[_Entry]:
-    """The entries under ``key``, each checked by reading it as a replay does, an older
-    format's entry with its pass count moved into ``extras`` first when ``old``."""
+def _entries(key: str, entries: object, version: int) -> list[_Entry]:
+    """The entries under ``key``, of format ``version``, each brought to this format in
+    place and checked by reading it as a replay does."""
     if not isinstance(entries, list):
         raise TypeError(f"the calls under {key!r} are not a list")
     for entry in cast(list[object], entries):
         if not isinstance(entry, dict):
             raise TypeError(f"an entry under {key!r} is not a mapping")
         checked = cast(_Entry, entry)
-        if old:
+        if version <= _PASSES_FORMAT:
             _moved_passes(checked)
+        if version <= _LISTS_FORMAT:
+            _listed_as_items(checked)
         if ("error" in checked) == ("response" in checked):
             raise TypeError(f"an entry under {key!r} holds not exactly one of error, response")
         if "error" in checked:
@@ -440,6 +450,54 @@ def _moved_passes(entry: _Entry) -> None:
     claimed = held.get("claimed")
     if isinstance(claimed, list):
         held["claimed"] = [d for d in cast(list[object], claimed) if d != "usage.passes"]
+
+
+def _listed_as_items(entry: _Entry) -> None:
+    """Bring an older format's entry, in place, to list extraction answers held as item
+    records: each list answer, among the answers and as a fault's mapped answer, has its
+    values and spans paired by position into items, each item's ``confidence`` and
+    ``p_null`` none and its ``extras`` empty, since the list held no figure of an item, and
+    the list keeps its own ``confidence`` and ``p_null``. A list whose spans do not pair
+    with its values, or that holds a ``guess``, is refused with ``ValueError``. Nothing else
+    is touched."""
+    response = entry.get("response")
+    if not isinstance(response, dict):
+        return
+    answers = cast(dict[str, object], response).get("answers")
+    if not isinstance(answers, dict):
+        return
+    held = cast(dict[str, object], answers)
+    for key, answer in held.items():
+        held[key] = _as_items(key, answer)
+
+
+def _as_items(key: str, answer: object) -> object:
+    """``answer`` as plain JSON with a list extraction answer written as item records; any
+    other answer as it is."""
+    if not isinstance(answer, dict):
+        return answer
+    held = cast(dict[str, object], answer)
+    if held.get("type") == "Fault" and isinstance(held.get("mapped"), dict):
+        return {**held, "mapped": _as_items(key, held["mapped"])}
+    values, spans = held.get("value"), held.get("span")
+    if held.get("type") != "ExtractionAnswer" or not (
+        isinstance(values, list) or isinstance(spans, list)
+    ):
+        return held
+    if not isinstance(values, list):
+        raise ValueError(f"the answer to {key!r} holds spans but no list of values")
+    listed = cast(list[object], values)
+    if spans is None:
+        spans = [None] * len(listed)
+    if not isinstance(spans, list) or len(cast(list[object], spans)) != len(listed):
+        raise ValueError(f"the spans of the answer to {key!r} do not pair with its values")
+    if held.get("guess") is not None:
+        raise ValueError(f"the list answer to {key!r} holds a guess, which a list never does")
+    items = [
+        {"type": "ExtractionItem", "value": value, "span": span, "confidence": None, "p_null": None}
+        for value, span in zip(listed, cast(list[object], spans), strict=True)
+    ]
+    return {**held, "value": None, "guess": None, "span": None, "items": items}
 
 
 def _missing(log: Path) -> FileNotFoundError:
@@ -548,17 +606,26 @@ def upgrade_log(
     requests: Iterable[WireRequest] = (),
     reasons: typing.Mapping[ProvenanceDetail, UnreportedReason] | None = None,
 ) -> int:
-    """Bring a format-2 or format-3 log to format 4, offline, and return how many entries
-    it left out.
+    """Bring a format-2, format-3 or format-4 log to format 5, offline, and return how
+    many entries it left out.
 
-    A format-3 log is keyed and stored as format 4 is, so every entry is kept under its key
-    and ``requests`` and ``reasons`` are not read: a pass count a response's usage holds
-    moves to its ``extras`` as ``{"passes": n}``, and the detail ``usage.passes`` leaves its
-    ``unreported`` and ``claimed``, since neither is in the vocabulary any longer. Nothing
+    A format-4 log is keyed and stored as format 5 is, so every entry is kept under its key
+    and ``requests`` and ``reasons`` are not read: each list extraction answer, among a
+    response's answers and as a fault's mapped answer, is written as item records, pairing
+    each value with its span by position, none where the list or the item had none, each
+    item's ``confidence`` and ``p_null`` none and its ``extras`` empty, since the list held
+    no figure of an item, and the list keeps its own ``confidence`` and ``p_null``. A list
+    whose spans do not pair with its values, or that holds a ``guess``, is refused. Nothing
     else recorded changes, so it returns 0.
 
+    A format-3 log is brought up as a format-4 log is, and before that a pass count a
+    response's usage holds moves to its ``extras`` as ``{"passes": n}``, and the detail
+    ``usage.passes`` leaves its ``unreported`` and ``claimed``, since neither is in the
+    vocabulary any longer; it too returns 0.
+
     A format-2 log is re-keyed for the wire requests its leaf received, its pass counts
-    moved as a format-3 log's are. A format-2 log filed each call under its canonical
+    moved and its list answers written as a format-3 log's are. A format-2 log filed each
+    call under its canonical
     request written with sorted keys, and stored no request, so the order a call was
     recorded in is gone. Pass ``requests``,
     each as the recorded leaf's ``call`` would see it, a plan's, a re-ask's and a router
@@ -584,23 +651,25 @@ def upgrade_log(
     given. Any other leaf takes its reasons from ``reasons``, the reason for each detail it
     gives none of.
 
-    Beyond the pass count, nothing recorded changes: not an answer, a value, a warning or
-    the raw body, and a reason, claim or version a response already holds stays. A re-keyed
-    response keeps the ``prompt_sent`` and raw body its old log holds, with their keys
-    sorted; only a call recorded again holds them in the order sent. The old log is
-    replaced, so keep a copy, or its committed version, until the requests given are
-    complete. The log is refused with
-    ``ValueError``, and nothing written, when it is in neither format 2 nor format 3 (a
-    format-4 log included), when a response holds both a pass count and ``extras``, or, for
-    format 2, when a request is refused as above, when a leaf has no rules and no ``reasons`` are
-    given, ``reasons`` are given for a leaf with rules, give ``not-sent`` or give a missing
-    snapshot a reason other than ``not-pinned``, a ``gliner`` log records no runtime
-    version, a missing snapshot has no ``no-snapshot`` warning, a response records an empty
-    request id, its ``elicitation`` or ``calibrated`` holds no value or has a reason, or a
-    detail would be left with neither a value nor a reason.
+    Beyond the pass count and the list answers' items, nothing recorded changes: not an
+    answer's value or figure, a warning or the raw body, and a reason, claim or version a
+    response already holds stays. A re-keyed response keeps the ``prompt_sent`` and raw body
+    its old log holds, with their keys sorted; only a call recorded again holds them in the
+    order sent. The old log is replaced, so keep a copy, or its committed version, until the
+    requests given are complete. The log is refused with ``ValueError``, and nothing
+    written, when it is in none of formats 2, 3 and 4 (a format-5 log included), when a
+    response holds both a pass count and ``extras``, when a list answer's spans do not pair
+    with its values or it holds a ``guess``, or, for format 2, when a request is refused as
+    above, when a leaf has no rules and no ``reasons`` are given, ``reasons`` are given for
+    a leaf with rules, give ``not-sent`` or give a missing snapshot a reason other than
+    ``not-pinned``, a ``gliner`` log records no runtime version, a missing snapshot has no
+    ``no-snapshot`` warning, a response records an empty request id, its ``elicitation`` or
+    ``calibrated`` holds no value or has a reason, or a detail would be left with neither a
+    value nor a reason.
     """
-    if _format_of(log) == _PASSES_FORMAT:
-        held = _load(log, version=_PASSES_FORMAT)
+    version = _format_of(log)
+    if type(version) is int and version in (_PASSES_FORMAT, _LISTS_FORMAT):
+        held = _load(log, version=version)
         _write(log, _document(held.name, held.model, held.features, held.requests, held.calls))
         return 0
     held = _load(log, version=_OLD_FORMAT)
@@ -664,7 +733,7 @@ def _upgraded_entry(
     reasons: typing.Mapping[ProvenanceDetail, UnreportedReason] | None,
     log: Path,
 ) -> _Entry:
-    """A format-2 entry as format 3 writes it: an error as recorded, a response with the
+    """A format-2 entry as format 5 writes it: an error as recorded, a response with the
     reasons, versions and claims its leaf's rules give it."""
     if "response" not in entry:
         return _error(_recorded_error(entry))

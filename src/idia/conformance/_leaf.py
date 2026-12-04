@@ -42,6 +42,7 @@ from idia.core import (
     Capabilities,
     Deadline,
     ExtractionAnswer,
+    ExtractionItem,
     Fault,
     JsonPart,
     JsonValue,
@@ -419,11 +420,29 @@ async def _l17(harness: LeafHarness) -> str | None:
         )
         for key, answer in response.answers.items():
             expect(not isinstance(answer, Fault), f"{key}: the wire's answer became {answer!r}")
+            _expect_items(key, answer, expected[key])
             expect(
                 answer == expected[key],
                 f"{key}: returned {answer!r}, the wire gave {expected[key]!r}",
             )
     return None
+
+
+def _expect_items(key: str, answer: Answer, wire: Answer) -> None:
+    """Fail naming the first item of a list answer whose value, span, figures or ``extras``
+    differ from the wire's item at its position."""
+    if not (isinstance(answer, ExtractionAnswer) and isinstance(wire, ExtractionAnswer)):
+        return
+    if answer.items is None or wire.items is None:
+        return
+    expect(
+        len(answer.items) == len(wire.items),
+        f"{key}: returned {len(answer.items)} items, the wire gave {len(wire.items)}",
+    )
+    for index, (item, given) in enumerate(zip(answer.items, wire.items, strict=True)):
+        expect(
+            item == given, f"{key}: the item at {index} returned {item!r}, the wire gave {given!r}"
+        )
 
 
 async def _l18(harness: LeafHarness) -> str | None:
@@ -505,13 +524,37 @@ async def _l22(harness: LeafHarness) -> str | None:
         response = await _send(harness, kind, Success(kind))
         expected = harness.expected(kind)
         for key, answer in response.answers.items():
-            confidence = _confidence(answer)
-            if kind not in declared:
-                expect(confidence is None, f"{key} carries a confidence {kind} does not declare")
-            elif confidence is not None:
-                wire = _confidence(expected.get(key))
-                expect(confidence == wire, f"{key}: confidence {confidence}, the wire gave {wire}")
+            wire = expected.get(key)
+            pairs = [(key, _confidence(answer), _confidence(wire))]
+            pairs += [
+                (f"{key}'s item at {index}", item.confidence, _item_confidence(wire, index))
+                for index, item in enumerate(_items(answer))
+            ]
+            for where, confidence, given in pairs:
+                if kind not in declared:
+                    expect(
+                        confidence is None, f"{where} carries a confidence {kind} does not declare"
+                    )
+                elif confidence is not None:
+                    expect(
+                        confidence == given,
+                        f"{where}: confidence {confidence}, the wire gave {given}",
+                    )
     return None
+
+
+def _items(answer: Answer | None) -> tuple[ExtractionItem, ...]:
+    """The items of a list answer; none for any other answer."""
+    if isinstance(answer, ExtractionAnswer) and answer.items is not None:
+        return answer.items
+    return ()
+
+
+def _item_confidence(answer: Answer | None, index: int) -> float | None:
+    """The confidence of the item at ``index`` of a list answer, or none where it has no
+    such item."""
+    items = _items(answer)
+    return items[index].confidence if index < len(items) else None
 
 
 async def _l23(harness: LeafHarness) -> str | None:
@@ -860,12 +903,22 @@ _CHECKS: Final[tuple[tuple[str, str, _LeafCheck], ...]] = (
     ("L14", "call ends by its deadline when the transport stalls.", _l14),
     ("L15", "An injected client is left open; a client the leaf made is closed.", _l15),
     ("L16", "Every mapped answer passes through validate before it is returned.", _l16),
-    ("L17", "A recorded success comes back whole, with no fault, as the wire gave it.", _l17),
+    (
+        "L17",
+        "A recorded success comes back whole, with no fault, as the wire gave it: every "
+        "figure and extras, on each answer and each item of a list.",
+        _l17,
+    ),
     ("L18", "One answer breaking a rule is a Fault and its siblings stand.", _l18),
     ("L19", "A missing key is a Fault; a key with no question is dropped with a warning.", _l19),
     ("L20", "A noul outside [0, 1] is a Fault.", _l20),
     ("L21", "The leaf's module computes no 1 - p and uses no noul_complement.", _l21),
-    ("L22", "Confidence only for declared kinds, and only the wire's own.", _l22),
+    (
+        "L22",
+        "Confidence, on an answer or an item of a list, only for declared kinds, and only "
+        "the wire's own.",
+        _l22,
+    ),
     (
         "L23",
         "A refusal is a Refusal where returns_refusal holds; otherwise no success holds one.",

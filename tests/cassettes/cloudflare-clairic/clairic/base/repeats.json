@@ -2,41 +2,76 @@
   "expected": {
     "officials": {
       "type": "ExtractionAnswer",
-      "value": [
-        "Ana Ruiz",
-        "Tom Bell",
-        "Ana Ruiz",
-        "Ana Ruiz"
-      ],
+      "value": null,
       "guess": null,
       "confidence": 0.18899458452657134,
       "p_null": 0.0010321965156743038,
-      "span": [
-        null,
-        null,
-        null,
-        null
+      "span": null,
+      "items": [
+        {
+          "type": "ExtractionItem",
+          "value": "Ana Ruiz",
+          "span": null,
+          "confidence": null,
+          "p_null": null
+        },
+        {
+          "type": "ExtractionItem",
+          "value": "Tom Bell",
+          "span": null,
+          "confidence": null,
+          "p_null": null
+        },
+        {
+          "type": "ExtractionItem",
+          "value": "Ana Ruiz",
+          "span": null,
+          "confidence": null,
+          "p_null": null
+        },
+        {
+          "type": "ExtractionItem",
+          "value": "Ana Ruiz",
+          "span": null,
+          "confidence": null,
+          "p_null": null
+        }
       ]
     },
     "numbers": {
       "type": "ExtractionAnswer",
-      "value": [
-        12,
-        12,
-        12
-      ],
+      "value": null,
       "guess": null,
       "confidence": 0.5266069990290759,
       "p_null": 0.00023047457031314745,
-      "span": [
-        null,
-        null,
-        null
+      "span": null,
+      "items": [
+        {
+          "type": "ExtractionItem",
+          "value": 12,
+          "span": null,
+          "confidence": null,
+          "p_null": null
+        },
+        {
+          "type": "ExtractionItem",
+          "value": 12,
+          "span": null,
+          "confidence": null,
+          "p_null": null
+        },
+        {
+          "type": "ExtractionItem",
+          "value": 12,
+          "span": null,
+          "confidence": null,
+          "p_null": null
+        }
       ]
     }
   },
   "features": [],
-  "format": 2,
+  "format": 3,
   "leaf": "cloudflare-clairic",
   "model": "clairic",
   "request": {

@@ -32,6 +32,7 @@ from idia.core import (
     Capabilities,
     Deadline,
     ExtractionAnswer,
+    ExtractionItem,
     Kind,
     Label,
     LabelAnswer,
@@ -42,6 +43,7 @@ from idia.core import (
     Question,
     Refusal,
     Rounding,
+    Span,
     State,
     TextPart,
     WireRequest,
@@ -97,6 +99,27 @@ CASES: Final[Mapping[Kind, tuple[tuple[Question, MappedAnswer], ...]]] = {
             Question(key="extraction_b", kind="extraction", instruction="Whom?", value_type="text"),
             ExtractionAnswer(value=None, guess="Bob", p_null=0.7),
         ),
+        (
+            Question(
+                key="extraction_c",
+                kind="extraction",
+                instruction="Which nouns?",
+                value_type="text",
+                is_list=True,
+            ),
+            ExtractionAnswer(
+                items=(
+                    ExtractionItem(
+                        value="state",
+                        span=Span(part=0, start=4, end=9),
+                        p_null=0.05,
+                        extras={"source": {"word": 1, "line": 0}, "rank": 2},
+                    ),
+                    ExtractionItem(value="question", span=Span(part=0, start=28, end=36)),
+                ),
+                p_null=0.02,
+            ),
+        ),
     ),
     "box": (
         (
@@ -109,8 +132,10 @@ CASES: Final[Mapping[Kind, tuple[tuple[Question, MappedAnswer], ...]]] = {
         ),
     ),
 }
-"""Two questions per kind with the answers the scripted wire gives them; every answer
-passes validation under two-decimal rounding."""
+"""Two questions per kind with the answers the scripted wire gives them, and a third
+extraction asking for a list, whose items carry spans, a ``p_null`` and ``extras`` with
+nested keys out of sorted order, and no confidence, since the record declares none for
+extraction; every answer passes validation under two-decimal rounding."""
 
 STATE: Final = State(parts=(TextPart(text="The state every conformance question is about."),))
 

@@ -26,6 +26,7 @@ from idia import (
     Deadline,
     Dispatcher,
     ExtractionAnswer,
+    ExtractionItem,
     Fallback,
     Fault,
     Kind,
@@ -1590,8 +1591,12 @@ def test_p19_fails_a_statusless_replay_that_does_not_reproduce_the_recording() -
 def _no_guess_cases(
     answer: ExtractionAnswer,
 ) -> dict[Kind, tuple[tuple[Question, MappedAnswer], ...]]:
+    """The cases with every single-value extraction answered by ``answer``; the list one
+    keeps its own."""
     cases = dict(CASES)
-    cases["extraction"] = tuple((question, answer) for question, _ in CASES["extraction"])
+    cases["extraction"] = tuple(
+        (question, held if question.is_list else answer) for question, held in CASES["extraction"]
+    )
     return cases
 
 
@@ -1630,6 +1635,148 @@ def test_l25_is_not_applicable_where_no_extraction_answer_is_expected() -> None:
     harness = ScriptedHarness(replace(CAPABILITIES, returns_refusal=True), cases=cases)
     l25 = _check(leaf_checks(lambda: harness), "L25")
     assert l25 == Verdict("L25", "not_applicable", "the harness expects no extraction answer")
+
+
+# ----------------------------------------------------------------------------------------
+# L17 and L22 on the items of a list
+# ----------------------------------------------------------------------------------------
+
+_LIST_KEY = "extraction_c"
+
+_Change = Callable[[tuple[ExtractionItem, ...]], tuple[ExtractionItem, ...]]
+"""A change a dishonest leaf makes to the items of the list answer."""
+
+
+def _list_cases(**item: Any) -> dict[Kind, tuple[tuple[Question, MappedAnswer], ...]]:
+    """The cases with the list extraction's every item given ``item``'s fields."""
+    cases = dict(CASES)
+    rows: list[tuple[Question, MappedAnswer]] = []
+    for question, answer in CASES["extraction"]:
+        if question.key == _LIST_KEY:
+            assert isinstance(answer, ExtractionAnswer)
+            assert answer.items is not None
+            answer = replace(answer, items=tuple(replace(i, **item) for i in answer.items))
+        rows.append((question, answer))
+    cases["extraction"] = tuple(rows)
+    return cases
+
+
+_CONFIDENT = replace(CAPABILITIES, confidence={**CAPABILITIES.confidence, "extraction": "score"})
+"""The scripted record declaring a confidence for extraction."""
+
+
+class _ChangesItems(ScriptedHarness):
+    """Returns the list answer with ``change`` applied to its items."""
+
+    def __init__(
+        self,
+        change: _Change,
+        capabilities: Capabilities = CAPABILITIES,
+        cases: Mapping[Kind, Sequence[tuple[Question, MappedAnswer]]] = CASES,
+    ) -> None:
+        super().__init__(capabilities, cases=cases)
+        self._change = change
+
+    def _item(self, exchange: Exchange, wire_request: WireRequest) -> Item:
+        reply = super()._item(exchange, wire_request)
+        answer = reply.answers.get(_LIST_KEY) if isinstance(reply, Reply) else None
+        if not isinstance(reply, Reply) or not isinstance(answer, ExtractionAnswer):
+            return reply
+        assert answer.items is not None
+        changed = replace(answer, items=self._change(answer.items))
+        return replace(reply, answers={**reply.answers, _LIST_KEY: changed})
+
+
+def test_the_scripted_list_case_carries_item_figures_and_extras_but_no_item_confidence() -> None:
+    (answer,) = (a for q, a in CASES["extraction"] if q.is_list)
+    assert isinstance(answer, ExtractionAnswer)
+    assert answer.items
+    assert all(item.span is not None for item in answer.items)
+    assert any(item.p_null is not None for item in answer.items)
+    assert all(item.confidence is None for item in answer.items)
+    extras = next(item.extras for item in answer.items if item.extras)
+    assert list(extras) != sorted(extras)
+    assert "extraction" not in CAPABILITIES.confidence
+
+
+def test_item_confidences_the_record_declares_pass_l17_and_l22() -> None:
+    harness = ScriptedHarness(_CONFIDENT, cases=_list_cases(confidence=0.5))
+    checks = leaf_checks(lambda: harness)
+    assert _check(checks, "L17") == Verdict("L17", "pass")
+    assert _check(checks, "L22") == Verdict("L22", "pass")
+
+
+def test_l22_fails_an_item_confidence_other_than_the_wires() -> None:
+    def moved(items: tuple[ExtractionItem, ...]) -> tuple[ExtractionItem, ...]:
+        return (replace(items[0], confidence=0.75), *items[1:])
+
+    harness = _ChangesItems(moved, _CONFIDENT, _list_cases(confidence=0.5))
+    l22 = _check(leaf_checks(lambda: harness), "L22")
+    assert l22.result == "fail"
+    assert (
+        l22.reason == "AssertionError: extraction_c's item at 0: confidence 0.75, the wire gave 0.5"
+    )
+
+
+def test_l22_fails_an_item_confidence_the_record_does_not_declare() -> None:
+    def filled(items: tuple[ExtractionItem, ...]) -> tuple[ExtractionItem, ...]:
+        return tuple(replace(item, confidence=1.0) for item in items)
+
+    l22 = _check(leaf_checks(lambda: _ChangesItems(filled)), "L22")
+    assert l22.result == "fail"
+    assert l22.reason == (
+        "AssertionError: extraction_c's item at 0 carries a confidence extraction does not declare"
+    )
+
+
+def test_l22_holds_an_extra_item_to_a_wire_item_it_lacks() -> None:
+    def added(items: tuple[ExtractionItem, ...]) -> tuple[ExtractionItem, ...]:
+        return (*items, ExtractionItem(value="about", confidence=0.5))
+
+    harness = _ChangesItems(added, _CONFIDENT, _list_cases(confidence=0.5))
+    l22 = _check(leaf_checks(lambda: harness), "L22")
+    assert (
+        l22.reason == "AssertionError: extraction_c's item at 2: confidence 0.5, the wire gave None"
+    )
+
+
+def _no_extras(items: tuple[ExtractionItem, ...]) -> tuple[ExtractionItem, ...]:
+    return tuple(replace(item, extras={}) for item in items)
+
+
+def _no_p_null(items: tuple[ExtractionItem, ...]) -> tuple[ExtractionItem, ...]:
+    return tuple(replace(item, p_null=None) for item in items)
+
+
+def _no_spans(items: tuple[ExtractionItem, ...]) -> tuple[ExtractionItem, ...]:
+    return tuple(replace(item, span=None) for item in items)
+
+
+def _first_only(items: tuple[ExtractionItem, ...]) -> tuple[ExtractionItem, ...]:
+    return items[:1]
+
+
+_PLACED = "AssertionError: extraction_c: the item at 0 returned ExtractionItem("
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        pytest.param(_no_extras, _PLACED, id="drops-extras"),
+        pytest.param(_no_p_null, _PLACED, id="drops-p-null"),
+        pytest.param(_no_spans, _PLACED, id="drops-spans"),
+        pytest.param(
+            _first_only,
+            "AssertionError: extraction_c: returned 1 items, the wire gave 2",
+            id="drops-an-item",
+        ),
+    ],
+)
+def test_l17_fails_an_item_not_returned_as_the_wire_gave_it(change: _Change, reason: str) -> None:
+    l17 = _check(leaf_checks(lambda: _ChangesItems(change)), "L17")
+    assert l17.result == "fail"
+    assert l17.reason is not None
+    assert l17.reason.startswith(reason)
 
 
 # ----------------------------------------------------------------------------------------
