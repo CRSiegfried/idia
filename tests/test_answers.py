@@ -5,7 +5,7 @@ from __future__ import annotations
 import datetime
 import math
 from types import MappingProxyType
-from typing import Final, cast
+from typing import Any, Final, cast
 
 import pytest
 
@@ -15,6 +15,7 @@ from idia import (
     Box,
     BoxAnswer,
     ExtractionAnswer,
+    ExtractionItem,
     Fault,
     Label,
     LabelAnswer,
@@ -24,6 +25,8 @@ from idia import (
     Rounding,
     Rule,
     RuleFailure,
+    Span,
+    Value,
     validate,
     validate_answers,
 )
@@ -89,6 +92,16 @@ def _not_finite_cases(bad: float) -> list[tuple[Question, object]]:
         ),
         (extraction(), ExtractionAnswer(value=None, p_null=bad)),
         (extraction(), ExtractionAnswer(value="x", confidence=bad)),
+        (extraction(is_list=True), ExtractionAnswer(items=(), p_null=bad)),
+        (extraction(is_list=True), ExtractionAnswer(items=(), confidence=bad)),
+        (
+            extraction(is_list=True),
+            ExtractionAnswer(items=(ExtractionItem(value="x", p_null=bad),)),
+        ),
+        (
+            extraction(is_list=True),
+            ExtractionAnswer(items=(ExtractionItem(value="x", confidence=bad),)),
+        ),
         (box(), BoxAnswer(region=Box(top=bad, left=0.0, bottom=1.0, right=1.0))),
         (box(), BoxAnswer(region=Box(top=0.0, left=0.0, bottom=1.0, right=bad))),
         (box(), BoxAnswer(region=Box(top=0.0, left=0.0, bottom=1.0, right=1.0), confidence=bad)),
@@ -105,7 +118,7 @@ def _not_finite_cases(bad: float) -> list[tuple[Question, object]]:
         (cast("float", 10**400), "int beyond float"),
     ],
 )
-@pytest.mark.parametrize("case", range(10))
+@pytest.mark.parametrize("case", range(14))
 def test_a_bool_or_non_number_probability_faults_not_finite(
     bad: float, observed: str, case: int
 ) -> None:
@@ -409,17 +422,205 @@ def test_each_value_type_is_checked(value_type: str, good: object, bad: object) 
     assert _rules(validate(question, failing, UNROUNDED)) == [Rule.value_type]
 
 
-def test_list_extraction_checks_every_item() -> None:
-    question = extraction("q", "text", is_list=True)
-    good = ExtractionAnswer(value=("Ada", "Grace"), p_null=0.0)
-    assert validate(question, good, UNROUNDED) is good
-    not_a_list = ExtractionAnswer(value="Ada", p_null=0.0)
-    assert _rules(validate(question, not_a_list, UNROUNDED)) == [Rule.value_type]
-    bad_item = ExtractionAnswer(value=("Ada", 3), p_null=0.0)
-    assert _failure(validate(question, bad_item, UNROUNDED), Rule.value_type).observed == "int"
-    scalar_question = extraction("q", "text")
-    listed = ExtractionAnswer(value=("Ada",), p_null=0.0)
-    assert _rules(validate(scalar_question, listed, UNROUNDED)) == [Rule.value_type]
+_LIST: Final = extraction("q", "text", is_list=True)
+_ADA: Final = Span(part=0, start=0, end=3)
+
+
+def test_list_extraction_answer_holds_item_records() -> None:
+    """A list holds one record per item in the provider's order, each with its own value,
+    span and figures, beside the list's own figures; validation hands it back unchanged."""
+    answer = ExtractionAnswer(
+        items=(
+            ExtractionItem(value="Ada", span=_ADA, confidence=0.9, p_null=0.05),
+            ExtractionItem(value="Grace"),
+            ExtractionItem(value="Ada", extras={"salience": 0.4}),
+        ),
+        confidence=0.2,
+        p_null=0.01,
+        extras={"method": "span"},
+    )
+    assert validate(_LIST, answer, UNROUNDED) is answer
+    assert answer.items is not None
+    assert [item.value for item in answer.items] == ["Ada", "Grace", "Ada"]
+    first, second, third = answer.items
+    assert (first.span, first.confidence, first.p_null) == (_ADA, 0.9, 0.05)
+    assert (second.span, second.confidence, second.p_null) == (None, None, None)
+    assert dict(second.extras) == {}
+    assert dict(third.extras) == {"salience": 0.4}
+    assert (answer.value, answer.guess, answer.span) == (None, None, None)
+    assert (answer.confidence, answer.p_null) == (0.2, 0.01)
+    assert dict(answer.extras) == {"method": "span"}
+
+
+def test_a_list_given_empty_and_a_list_not_given_both_pass_and_stay_apart() -> None:
+    empty = ExtractionAnswer(items=(), p_null=0.9)
+    absent = ExtractionAnswer(items=None, p_null=0.9)
+    assert validate(_LIST, empty, UNROUNDED) is empty
+    assert validate(_LIST, absent, UNROUNDED) is absent
+    assert empty != absent
+    assert empty.items == ()
+    assert absent.items is None
+
+
+_SINGLE: Final = extraction("q", "text")
+_ITEMS_ON_SINGLE: Final = ["items on a single value"]
+
+
+@pytest.mark.parametrize(
+    ("question", "answer", "observed"),
+    [
+        (_LIST, ExtractionAnswer(value="Ada", items=()), ["value on a list"]),
+        (_LIST, ExtractionAnswer(guess="Ada", items=()), ["guess on a list"]),
+        (_LIST, ExtractionAnswer(span=_ADA, items=()), ["span on a list"]),
+        (_LIST, ExtractionAnswer(value="Ada"), ["value on a list"]),
+        (
+            _LIST,
+            ExtractionAnswer(value="Ada", guess="Ada", span=_ADA),
+            ["value on a list", "guess on a list", "span on a list"],
+        ),
+        (
+            _LIST,
+            ExtractionAnswer(items=cast(Any, (ExtractionItem(value="Ada"), "Grace", None))),
+            ["str", "NoneType"],
+        ),
+        (_LIST, ExtractionAnswer(items=cast(Any, ["Ada"])), ["list"]),
+        (_LIST, ExtractionAnswer(items=cast(Any, 3)), ["int"]),
+        (_SINGLE, ExtractionAnswer(value="Ada", items=()), _ITEMS_ON_SINGLE),
+        (_SINGLE, ExtractionAnswer(value=None, items=()), _ITEMS_ON_SINGLE),
+        (
+            _SINGLE,
+            ExtractionAnswer(value="Ada", items=(ExtractionItem(value="Ada"),)),
+            _ITEMS_ON_SINGLE,
+        ),
+        (_SINGLE, ExtractionAnswer(items=(ExtractionItem(value=cast(Any, 3)),)), _ITEMS_ON_SINGLE),
+    ],
+)
+def test_list_with_a_value_or_scalar_with_items_is_a_kind_shape_fault(
+    question: Question, answer: ExtractionAnswer, observed: list[str]
+) -> None:
+    """A list holds no value, guess or span of its own and only item records, and a single
+    value holds no items: either form broken is a ``kind_shape`` failure naming what was
+    wrong, one per breach, with the answer kept as mapped. A single value's items are not
+    judged further."""
+    result = validate(question, answer, UNROUNDED)
+    assert isinstance(result, Fault)
+    assert result.mapped is answer
+    assert [(f.rule, f.observed, f.bound) for f in result.failures] == [
+        (Rule.kind_shape, each, None) for each in observed
+    ]
+
+
+def test_a_broken_form_does_not_hide_the_other_rules() -> None:
+    """Every rule is run: the form, each item's value and each figure, in that order."""
+    answer = ExtractionAnswer(
+        value="Ada",
+        items=(ExtractionItem(value=cast(Any, 3), p_null=2.0, confidence=-1.0),),
+        p_null=-0.5,
+        confidence=1.5,
+    )
+    result = validate(_LIST, answer, UNROUNDED)
+    assert isinstance(result, Fault)
+    assert [(f.rule, f.observed, f.bound) for f in result.failures] == [
+        (Rule.kind_shape, "value on a list", None),
+        (Rule.value_type, "int", None),
+        (Rule.p_null_range, 2.0, 1.0),
+        (Rule.confidence_range, -1.0, 0.0),
+        (Rule.p_null_range, -0.5, 0.0),
+        (Rule.confidence_range, 1.5, 1.0),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("value_type", "good", "bad", "observed"),
+    [
+        ("text", "Ada", 1, "int"),
+        ("number", 1.5, True, "bool"),
+        ("date", datetime.date(2026, 1, 1), datetime.datetime(2026, 1, 1), "datetime"),
+        ("time", datetime.time(9, 30), "09:30", "str"),
+        ("datetime", datetime.datetime(2026, 1, 1, 9), datetime.date(2026, 1, 1), "date"),
+        ("duration", datetime.timedelta(hours=1), 3600, "int"),
+        ("text", "Ada", None, "NoneType"),
+        ("text", "Ada", ("Ada",), "tuple"),
+    ],
+)
+def test_each_list_item_value_is_of_the_declared_type(
+    value_type: str, good: Value, bad: object, observed: str
+) -> None:
+    """An item's value is never none: one is a ``value_type`` failure observed
+    ``NoneType``, as any other value not of the declared type is observed as its type."""
+    question = extraction("q", value_type, is_list=True)
+    passing = ExtractionAnswer(items=(ExtractionItem(value=good), ExtractionItem(value=good)))
+    assert validate(question, passing, UNROUNDED) is passing
+    failing = ExtractionAnswer(
+        items=(ExtractionItem(value=good), ExtractionItem(value=cast(Any, bad)))
+    )
+    result = validate(question, failing, UNROUNDED)
+    assert isinstance(result, Fault)
+    assert [(f.rule, f.observed) for f in result.failures] == [(Rule.value_type, observed)]
+
+
+def test_a_tuple_as_a_single_value_is_a_value_type_fault() -> None:
+    listed = ExtractionAnswer(value=cast(Any, ("Ada",)), p_null=0.0)
+    result = validate(extraction("q", "text"), listed, UNROUNDED)
+    assert _rules(result) == [Rule.value_type]
+    assert _failure(result, Rule.value_type).observed == "tuple"
+
+
+def test_every_figure_of_a_list_and_its_items_is_range_checked() -> None:
+    answer = ExtractionAnswer(
+        items=(
+            ExtractionItem(value="Ada", confidence=1.5, p_null=-0.5),
+            ExtractionItem(value="Grace", confidence=0.0, p_null=1.0),
+            ExtractionItem(value="Edsger", confidence=math.inf, p_null=cast(Any, "low")),
+        ),
+        confidence=-0.1,
+        p_null=1.1,
+    )
+    result = validate(_LIST, answer, UNROUNDED)
+    assert isinstance(result, Fault)
+    assert [(f.rule, f.observed, f.bound) for f in result.failures] == [
+        (Rule.p_null_range, -0.5, 0.0),
+        (Rule.confidence_range, 1.5, 1.0),
+        (Rule.not_finite, "str", None),
+        (Rule.not_finite, math.inf, None),
+        (Rule.p_null_range, 1.1, 1.0),
+        (Rule.confidence_range, -0.1, 0.0),
+    ]
+
+
+def test_nothing_is_compared_between_a_lists_figures_and_its_items() -> None:
+    """A list's figures are its own: one far from every item's, in either direction, and
+    a list with figures over no items, all pass."""
+    for answer in (
+        ExtractionAnswer(
+            items=(ExtractionItem(value="Ada", confidence=0.99, p_null=0.0),),
+            confidence=0.01,
+            p_null=1.0,
+        ),
+        ExtractionAnswer(
+            items=(ExtractionItem(value="Ada", confidence=0.0, p_null=1.0),),
+            confidence=1.0,
+            p_null=0.0,
+        ),
+        ExtractionAnswer(items=(), confidence=1.0, p_null=0.0),
+        ExtractionAnswer(items=None, confidence=1.0, p_null=0.0),
+    ):
+        assert validate(_LIST, answer, UNROUNDED) is answer
+
+
+def test_validation_judges_neither_extras_nor_a_span() -> None:
+    """Whatever an answer's or an item's ``extras`` hold passes, and so does a span of any
+    form, on a single value and on an item."""
+    backwards = Span(part=-1, start=9, end=2)
+    extras = {"confidence": 7.5, "p_null": -1, "value": None}
+    single = ExtractionAnswer(value="Ada", span=backwards, extras=extras)
+    assert validate(extraction("q", "text"), single, UNROUNDED) is single
+    listed = ExtractionAnswer(
+        items=(ExtractionItem(value="Ada", span=backwards, extras=extras),), extras=extras
+    )
+    assert validate(_LIST, listed, UNROUNDED) is listed
+    yes = NoulAnswer(probability=0.5, extras=extras)
+    assert validate(noul(), yes, UNROUNDED) is yes
 
 
 def test_extraction_p_null_and_confidence_are_checked() -> None:

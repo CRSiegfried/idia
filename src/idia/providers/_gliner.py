@@ -28,6 +28,7 @@ from idia.core import (
     Capabilities,
     Deadline,
     ExtractionAnswer,
+    ExtractionItem,
     Fault,
     JsonValue,
     MappedAnswer,
@@ -489,8 +490,10 @@ def _answer(question: Question, spans: object) -> MappedAnswer:
         )
     if question.is_list:
         return ExtractionAnswer(
-            value=tuple(text for text, _, _, _ in found),
-            span=tuple(Span(part=0, start=start, end=end) for _, start, end, _ in found),
+            items=tuple(
+                ExtractionItem(value=text, span=Span(part=0, start=start, end=end))
+                for text, start, end, _ in found
+            )
         )
     if not found:
         return ExtractionAnswer(value=None)

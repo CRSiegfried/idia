@@ -845,6 +845,11 @@ class Capabilities:
     label descriptions, and ``carries_structured_instructions`` whether it sends an
     instruction that is a JSON object or array rather than a string. False means the leaf
     refuses that part, so Fit refuses a request that uses it before any call.
+
+    ``confidence`` maps a kind to the name of the formula behind its confidence. The one
+    name covers every typed ``confidence`` of that kind: a single value's, a list's own and
+    each list item's. A kind absent carries no confidence, and a kind present may still
+    return ``None``.
     """
 
     kinds: frozenset[Kind]
@@ -1039,6 +1044,48 @@ class TokenEstimator(Protocol):
 # ----------------------------------------------------------------------------------------
 
 
+def _no_extras() -> Mapping[str, JsonValue]:
+    return MappingProxyType({})
+
+
+def _frozen_extras(owner: str, extras: object) -> Mapping[str, JsonValue]:
+    """``extras`` as a read-only JSON object in the order built, refusing with ``TypeError``
+    anything but a mapping and with ``ValueError`` a key that is not a string, a value outside
+    the JSON domain or a float that is not finite, anywhere inside it."""
+    if not isinstance(extras, Mapping):
+        raise TypeError(f"{owner}.extras must be a mapping, got {type(extras).__name__}")
+    held = cast(Mapping[object, object], extras)
+    try:
+        _check_json(held, f"{owner}.extras", set())
+    except RecursionError:
+        raise ValueError(f"{owner}.extras nests too deep") from None
+    return cast(Mapping[str, JsonValue], _frozen_json(held, f"{owner}.extras"))
+
+
+def _check_json(value: object, where: str, on_path: set[int]) -> None:
+    ident = id(value)
+    if value is None or isinstance(value, bool | int | str):
+        return
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            raise ValueError(f"{where} holds {value!r}, which JSON cannot carry")
+        return
+    if not isinstance(value, Mapping | list | tuple):
+        raise ValueError(f"{where} holds a {type(value).__name__}, which is not a JSON value")
+    if ident in on_path:
+        raise ValueError(f"{where} contains itself")
+    on_path.add(ident)
+    if isinstance(value, Mapping):
+        for key, item in cast(Mapping[object, object], value).items():
+            if not isinstance(key, str):
+                raise ValueError(f"{where} has the key {key!r}, which is not a string")
+            _check_json(item, f"{where}[{key!r}]", on_path)
+    else:
+        for index, item in enumerate(cast(Sequence[object], value)):
+            _check_json(item, f"{where}[{index}]", on_path)
+    on_path.discard(ident)
+
+
 class Rule(enum.StrEnum):
     """Every rule answer validation runs, plus those a leaf sets itself.
 
@@ -1090,7 +1137,8 @@ class LabelAnswer:
     ``probabilities`` pairs each label name with the provider's probability, as given.
     ``chosen``, ``expected_level`` and an echo of the labels are kept where the provider
     reports them. ``off_label_mass`` and ``derived`` are filled by the chat leaf only: a
-    judgement model's answer has ``None`` and an empty set.
+    judgement model's answer has ``None`` and an empty set. ``extras`` holds the figures
+    the provider reports for this answer beyond these, under keys its leaf documents.
     """
 
     probabilities: tuple[tuple[str, float], ...]
@@ -1101,8 +1149,10 @@ class LabelAnswer:
     echo_of: Literal["names", "descriptions"] | None = None
     off_label_mass: float | None = None
     derived: frozenset[str] = frozenset()
+    extras: Mapping[str, JsonValue] = field(default_factory=_no_extras, hash=False)
 
     def __post_init__(self) -> None:
+        object.__setattr__(self, "extras", _frozen_extras("LabelAnswer", self.extras))
         if (self.echo is None) != (self.echo_of is None):
             raise ValueError("an echo names what it echoes: echo and echo_of go together")
 
@@ -1112,13 +1162,19 @@ class NoulAnswer:
     """The answer to a ``noul``: the provider's probability of yes, as given.
 
     There is no second value and no sum check. ``off_label_mass`` and ``derived`` are the
-    chat leaf's; a judgement model's answer has ``None`` and an empty set.
+    chat leaf's; a judgement model's answer has ``None`` and an empty set. ``extras`` holds
+    the figures the provider reports for this answer beyond these, under keys its leaf
+    documents.
     """
 
     probability: float
     confidence: float | None = None
     off_label_mass: float | None = None
     derived: frozenset[str] = frozenset()
+    extras: Mapping[str, JsonValue] = field(default_factory=_no_extras, hash=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "extras", _frozen_extras("NoulAnswer", self.extras))
 
 
 _COMPLEMENT_PRECISION: Final = 400
@@ -1146,11 +1202,10 @@ def noul_complement(probability: float) -> float:
         return float(decimal.Decimal(1) - decimal.Decimal(repr(value)))
 
 
-_Scalar: TypeAlias = (
+Value: TypeAlias = (
     str | int | float | datetime.date | datetime.time | datetime.datetime | datetime.timedelta
 )
-Value: TypeAlias = _Scalar | tuple[_Scalar, ...]
-"""An extracted value: one scalar of the declared type, or a tuple of them for a list."""
+"""An extracted value: one scalar of the declared type. A list holds one per item."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -1168,23 +1223,57 @@ class Span:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class ExtractionAnswer:
-    """The answer to an ``extraction``.
+class ExtractionItem:
+    """One item of a list ``extraction`` answer, as the provider gave it.
 
-    ``value`` is the provider's value of the declared type, or ``None`` when the state does
-    not determine one; ``guess`` is the provider's own guess beside it, which idia never
-    fills and never moves into ``value``. ``p_null`` is the provider's probability that no
-    value exists, or ``None`` where it gives none; idia never computes one. A single
-    value's ``span`` is a :class:`Span` or ``None``; a list's is a tuple of one entry per
-    item, as the provider gives them, each a :class:`Span` or ``None`` where the provider
-    places that item nowhere.
+    ``value`` is the item's value of the declared type, never ``None``. ``span`` is where
+    the provider placed it, or ``None`` where it placed the item nowhere. ``confidence`` and
+    ``p_null`` are the provider's figures for this item, each ``None`` where it gave none;
+    idia computes neither, from the list's figures or from anything else. ``extras`` holds
+    the figures the provider reports for this item beyond these, under keys its leaf
+    documents.
     """
 
-    value: Value | None
+    value: Value
+    span: Span | None = None
+    confidence: float | None = None
+    p_null: float | None = None
+    extras: Mapping[str, JsonValue] = field(default_factory=_no_extras, hash=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "extras", _frozen_extras("ExtractionItem", self.extras))
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ExtractionAnswer:
+    """The answer to an ``extraction``, in one of two forms.
+
+    A single value: ``value`` is the provider's value of the declared type, or ``None`` when
+    the state does not determine one; ``guess`` is the provider's own guess beside it, which
+    idia never fills and never moves into ``value``; ``span`` is where the value was found,
+    or ``None``; ``items`` is ``None``.
+
+    A list: ``items`` holds one :class:`ExtractionItem` per item, in the provider's order,
+    empty for a list the provider gave empty and ``None`` where it gave no list; ``value``,
+    ``guess`` and ``span`` are ``None``.
+
+    On both, ``confidence`` and ``p_null``, the provider's probability that no value exists,
+    are the provider's figures for the answer as a whole, each ``None`` where it gives none:
+    a list's are its own, never computed from its items', nor its items' from them.
+    ``extras`` holds the figures the provider reports for this answer beyond these, under
+    keys its leaf documents.
+    """
+
+    value: Value | None = None
     guess: Value | None = None
     confidence: float | None = None
     p_null: float | None = None
-    span: Span | tuple[Span | None, ...] | None = None
+    span: Span | None = None
+    items: tuple[ExtractionItem, ...] | None = None
+    extras: Mapping[str, JsonValue] = field(default_factory=_no_extras, hash=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "extras", _frozen_extras("ExtractionAnswer", self.extras))
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -1199,10 +1288,16 @@ class Box:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class BoxAnswer:
-    """The answer to a ``box``: the region and an optional confidence."""
+    """The answer to a ``box``: the region, an optional confidence, and in ``extras`` the
+    figures the provider reports for this answer beyond these, under keys its leaf
+    documents."""
 
     region: Box
     confidence: float | None = None
+    extras: Mapping[str, JsonValue] = field(default_factory=_no_extras, hash=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "extras", _frozen_extras("BoxAnswer", self.extras))
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -1262,48 +1357,6 @@ def unknown_options(options: Mapping[str, JsonValue], known: frozenset[str]) -> 
 
 def _no_raw_usage() -> dict[str, JsonValue]:
     return {}
-
-
-def _no_extras() -> Mapping[str, JsonValue]:
-    return MappingProxyType({})
-
-
-def _frozen_extras(owner: str, extras: object) -> Mapping[str, JsonValue]:
-    """``extras`` as a read-only JSON object in the order built, refusing with ``TypeError``
-    anything but a mapping and with ``ValueError`` a key that is not a string, a value outside
-    the JSON domain or a float that is not finite, anywhere inside it."""
-    if not isinstance(extras, Mapping):
-        raise TypeError(f"{owner}.extras must be a mapping, got {type(extras).__name__}")
-    held = cast(Mapping[object, object], extras)
-    try:
-        _check_json(held, f"{owner}.extras", set())
-    except RecursionError:
-        raise ValueError(f"{owner}.extras nests too deep") from None
-    return cast(Mapping[str, JsonValue], _frozen_json(held, f"{owner}.extras"))
-
-
-def _check_json(value: object, where: str, on_path: set[int]) -> None:
-    ident = id(value)
-    if value is None or isinstance(value, bool | int | str):
-        return
-    if isinstance(value, float):
-        if not math.isfinite(value):
-            raise ValueError(f"{where} holds {value!r}, which JSON cannot carry")
-        return
-    if not isinstance(value, Mapping | list | tuple):
-        raise ValueError(f"{where} holds a {type(value).__name__}, which is not a JSON value")
-    if ident in on_path:
-        raise ValueError(f"{where} contains itself")
-    on_path.add(ident)
-    if isinstance(value, Mapping):
-        for key, item in cast(Mapping[object, object], value).items():
-            if not isinstance(key, str):
-                raise ValueError(f"{where} has the key {key!r}, which is not a string")
-            _check_json(item, f"{where}[{key!r}]", on_path)
-    else:
-        for index, item in enumerate(cast(Sequence[object], value)):
-            _check_json(item, f"{where}[{index}]", on_path)
-    on_path.discard(ident)
 
 
 def _no_versions() -> dict[str, str]:

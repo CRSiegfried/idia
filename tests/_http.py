@@ -206,8 +206,33 @@ def load_cassette(path: Path) -> Cassette:
         request=document["request"],
         response=document["response"],
         wire_request=decode(document["wire_request"], WireRequest),
-        expected=None if expected is None else decode(expected, Mapping[str, Answer]),
+        expected=None
+        if expected is None
+        else decode(
+            {key: _as_items(answer) for key, answer in expected.items()},
+            Mapping[str, Answer],
+        ),
     )
+
+
+def _as_items(answer: Any) -> Any:
+    """A stored list extraction answer written with a tuple ``value`` and one ``span`` per
+    item, read as item records, each holding its value and its span; any other answer as
+    stored. Stands in until the cassettes are written again with item records."""
+    if not isinstance(answer, dict):
+        return answer
+    held = cast(dict[str, Any], answer)
+    if held.get("type") == "Fault":
+        return {**held, "mapped": _as_items(held.get("mapped"))}
+    values = held.get("value")
+    if held.get("type") != "ExtractionAnswer" or not isinstance(values, list):
+        return held
+    spans = held.get("span") or [None] * len(cast(list[Any], values))
+    items = [
+        {"type": "ExtractionItem", "value": value, "span": span}
+        for value, span in zip(cast(list[Any], values), cast(list[Any], spans), strict=True)
+    ]
+    return {**held, "value": None, "guess": None, "span": None, "items": items}
 
 
 def parse_body(content: bytes) -> object:

@@ -16,6 +16,7 @@ from idia import (
     Box,
     BoxAnswer,
     ExtractionAnswer,
+    ExtractionItem,
     Fault,
     ImagePart,
     JsonPart,
@@ -70,15 +71,23 @@ ANSWERS: Mapping[str, Answer] = {
         value="Ada", guess=None, p_null=0.1, span=Span(part=0, start=1, end=4)
     ),
     "list": ExtractionAnswer(
-        value=(1, 2.5, "x"),
+        items=(
+            ExtractionItem(value=1, span=Span(part=0, start=0, end=1)),
+            ExtractionItem(value=2.5, span=Span(part=1, start=2, end=5), confidence=0.5),
+            ExtractionItem(value="x", p_null=0.25, extras={"salience": 0.4, "ids": ("a", "b")}),
+        ),
         p_null=None,
-        span=(Span(part=0, start=0, end=1), Span(part=1, start=2, end=5)),
+        extras={"method": "span"},
     ),
     "list_with_unplaced_items": ExtractionAnswer(
-        value=("Ana", "Tom", "Ana"),
+        items=(
+            ExtractionItem(value="Ana"),
+            ExtractionItem(value="Tom", span=Span(part=0, start=4, end=7)),
+            ExtractionItem(value="Ana"),
+        ),
         p_null=0.001,
-        span=(None, Span(part=0, start=4, end=7), None),
     ),
+    "empty_list": ExtractionAnswer(items=(), confidence=0.5),
     "date": ExtractionAnswer(value=datetime.date(2026, 1, 2), p_null=0.0),
     "time": ExtractionAnswer(value=datetime.time(12, 30), p_null=0.0),
     "datetime": ExtractionAnswer(

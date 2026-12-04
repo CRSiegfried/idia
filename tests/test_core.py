@@ -6,9 +6,11 @@ from __future__ import annotations
 
 import ast
 import dataclasses
+import datetime
 import math
 import sys
 import time
+import typing
 from collections.abc import Callable, Mapping, Sequence
 from decimal import Decimal, localcontext
 from pathlib import Path
@@ -29,6 +31,7 @@ from idia import (
     DeadlineExceeded,
     ElicitationNotInRelease,
     ExtractionAnswer,
+    ExtractionItem,
     FailedAttempt,
     Fault,
     ImagePart,
@@ -817,6 +820,7 @@ def test_every_published_shape_is_a_frozen_slotted_dataclass() -> None:
         LabelAnswer,
         NoulAnswer,
         ExtractionAnswer,
+        ExtractionItem,
         BoxAnswer,
         Box,
         core.Span,
@@ -844,6 +848,141 @@ def test_label_answer_echo_names_what_it_echoes() -> None:
     assert Rule.reported_invalid.value == "reported_invalid"
     assert list(Rule)[-1] is Rule.reported_invalid
     assert len(Rule) == 19
+
+
+# ----------------------------------------------------------------------------------------
+# An answer's extras, and a list's item records
+# ----------------------------------------------------------------------------------------
+
+_REGION: Final = Box(top=0.0, left=0.0, bottom=1.0, right=1.0)
+
+_WITH_EXTRAS: Mapping[str, Callable[[Any], Any]] = {
+    "LabelAnswer": lambda extras: LabelAnswer(probabilities=(("a", 1.0),), extras=extras),
+    "NoulAnswer": lambda extras: NoulAnswer(probability=0.5, extras=extras),
+    "ExtractionAnswer": lambda extras: ExtractionAnswer(value="Ada", extras=extras),
+    "ExtractionItem": lambda extras: ExtractionItem(value="Ada", extras=extras),
+    "BoxAnswer": lambda extras: BoxAnswer(region=_REGION, extras=extras),
+}
+"""Each shape that holds ``extras``, by name, built with the extras given."""
+
+_BARE: Mapping[str, Any] = {
+    "LabelAnswer": LabelAnswer(probabilities=(("a", 1.0),)),
+    "NoulAnswer": NoulAnswer(probability=0.5),
+    "ExtractionAnswer": ExtractionAnswer(value="Ada"),
+    "ExtractionItem": ExtractionItem(value="Ada"),
+    "BoxAnswer": BoxAnswer(region=_REGION),
+}
+"""Each of those shapes built with no extras given."""
+
+
+def test_extras_are_on_every_answer_that_holds_a_value_and_on_no_other() -> None:
+    for shape in (LabelAnswer, NoulAnswer, ExtractionAnswer, ExtractionItem, BoxAnswer):
+        assert shape.__name__ in _WITH_EXTRAS
+        assert "extras" in {field.name for field in dataclasses.fields(shape)}, shape
+    for shape in (Refusal, Fault):
+        assert "extras" not in {field.name for field in dataclasses.fields(shape)}, shape
+    hints = typing.get_type_hints(ExtractionAnswer)
+    assert hints["items"] == tuple[ExtractionItem, ...] | None
+    assert hints["span"] == core.Span | None
+    assert typing.get_type_hints(ExtractionItem)["span"] == core.Span | None
+    assert not any(typing.get_origin(member) is tuple for member in typing.get_args(core.Value))
+
+
+@pytest.mark.parametrize("name", sorted(_WITH_EXTRAS))
+def test_answer_extras_are_empty_by_default_and_held_read_only_in_the_order_built(
+    name: str,
+) -> None:
+    build = _WITH_EXTRAS[name]
+    assert dict(build({}).extras) == {}
+    bare = _BARE[name]
+    assert dict(bare.extras) == {}
+    with pytest.raises(TypeError):
+        bare.extras["late"] = 1
+    built: dict[str, Any] = {"salience": 0.4, "detail": {"z": [1, 2.5], "a": None}}
+    held = build(built)
+    built["detail"]["z"].append(3)
+    built["late"] = True
+    assert list(held.extras) == ["salience", "detail"]
+    detail = held.extras["detail"]
+    assert list(detail) == ["z", "a"]
+    assert detail["z"] == (1, 2.5)
+    with pytest.raises(TypeError):
+        detail["a"] = 1
+    with pytest.raises(TypeError):
+        held.extras["salience"] = 1.0
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        held.extras = {}
+
+
+_OUTSIDE_JSON: Final = [
+    pytest.param({1: "x"}, "the key 1, which is not a string", id="int-key"),
+    pytest.param({"a": {"b": {2: 1}}}, "the key 2, which is not a string", id="deep-key"),
+    pytest.param({"a": float("nan")}, "nan, which JSON cannot carry", id="nan"),
+    pytest.param({"a": (1, float("inf"))}, r"\['a'\]\[1\] holds inf", id="deep-inf"),
+    pytest.param({"a": b"x"}, "a bytes, which is not a JSON value", id="bytes"),
+    pytest.param({"a": {1, 2}}, "a set, which is not a JSON value", id="set"),
+    pytest.param({"a": datetime.date(2026, 1, 2)}, "a date, which is not a JSON value", id="date"),
+]
+
+
+@pytest.mark.parametrize("name", sorted(_WITH_EXTRAS))
+@pytest.mark.parametrize(("extras", "message"), _OUTSIDE_JSON)
+def test_answer_extras_refuse_a_value_outside_json_at_build(
+    name: str, extras: Any, message: str
+) -> None:
+    """Each answer and each item refuses what a wire response's ``extras`` refuses, in the
+    same words, naming itself."""
+    with pytest.raises(ValueError, match=f"{name}\\.extras.*{message}"):
+        _WITH_EXTRAS[name](extras)
+    with pytest.raises(ValueError, match=f"WireResponse\\.extras.*{message}"):
+        WireResponse(answers={}, elicitation="passthrough", calibrated=False, extras=extras)
+
+
+@pytest.mark.parametrize("name", sorted(_WITH_EXTRAS))
+def test_answer_extras_refuse_a_non_mapping_a_loop_and_a_value_too_deep(name: str) -> None:
+    build = _WITH_EXTRAS[name]
+    with pytest.raises(TypeError, match=f"{name}\\.extras must be a mapping, got list"):
+        build([("salience", 2)])
+    with pytest.raises(TypeError, match=f"{name}\\.extras must be a mapping, got NoneType"):
+        build(None)
+    looped: dict[str, Any] = {}
+    looped["self"] = looped
+    with pytest.raises(ValueError, match=f"{name}\\.extras.*contains itself"):
+        build(looped)
+    deep: dict[str, Any] = {}
+    for _ in range(sys.getrecursionlimit() + 10):
+        deep = {"d": deep}
+    with pytest.raises(ValueError, match=f"{name}\\.extras nests too deep"):
+        build(deep)
+
+
+@pytest.mark.parametrize("name", sorted(_WITH_EXTRAS))
+def test_answers_compare_extras_without_regard_to_order_and_hash_alike(name: str) -> None:
+    build = _WITH_EXTRAS[name]
+    one = build({"a": 1, "b": {"x": 1, "y": (1, 2)}})
+    other = build({"b": {"y": [1, 2], "x": 1}, "a": 1})
+    assert one == other
+    assert hash(one) == hash(other)
+    assert list(one.extras) != list(other.extras)
+    assert one != build({"a": 1})
+    assert hash(one) == hash(build({}))  # extras are left out of the hash
+    assert len({one, other}) == 1
+
+
+def test_a_list_answer_hashes_and_compares_by_its_items_in_order() -> None:
+    ada = ExtractionItem(value="Ada", span=core.Span(part=0, start=0, end=3), confidence=0.9)
+    grace = ExtractionItem(value="Grace", extras={"salience": 0.1})
+    one = ExtractionAnswer(items=(ada, grace), p_null=0.1)
+    assert one == ExtractionAnswer(items=(ada, grace), p_null=0.1)
+    assert hash(one) == hash(ExtractionAnswer(items=(ada, grace), p_null=0.1))
+    assert one != ExtractionAnswer(items=(grace, ada), p_null=0.1)
+    assert ExtractionAnswer(items=()) != ExtractionAnswer(items=None)
+    assert ExtractionAnswer().items is None
+    assert ExtractionAnswer(items=()).value is None
+    with pytest.raises(TypeError):
+        ExtractionItem()  # type: ignore[call-arg]
+    with pytest.raises(TypeError):
+        ExtractionItem("Ada")  # type: ignore[misc]
 
 
 # ----------------------------------------------------------------------------------------

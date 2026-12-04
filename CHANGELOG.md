@@ -4,8 +4,18 @@ All notable changes to idia are recorded here. The format follows [Keep a Change
 
 ## [Unreleased]
 
+### Added
+
+- `ExtractionItem(value, span=None, confidence=None, p_null=None, extras={})`, one item of a list extraction answer, in `idia.__all__`: its value, where the provider placed it, and the provider's own `confidence` and `p_null` for that item, each `None` where it gives none.
+- `extras: Mapping[str, JsonValue]`, empty by default, on `NoulAnswer`, `LabelAnswer`, `ExtractionAnswer`, `ExtractionItem` and `BoxAnswer`: the figures a source reports for that answer or item beyond its typed fields, under keys its leaf documents. It is held read-only in the order built and refused at build as `WireResponse.extras` is, compared without regard to key order and left out of the shape's hash. A `Refusal` and a `Fault` carry none.
+- `ExtractionAnswer.items`, and validation of it: an entry that is not an `ExtractionItem`, a list holding a `value`, `guess` or `span`, and a single value holding `items` are each a `kind_shape` failure; each item's `value` is of the declared type, `None` included as a `value_type` failure; each item's `confidence` and `p_null` is range-checked as the answer's are. Nothing is compared between a list's figures and its items', and nothing in `extras` is judged.
+
 ### Changed
 
+- **Breaking.** A list `ExtractionAnswer` holds `items`, a tuple of `ExtractionItem`, one per item in the provider's order, empty for an empty list and `None` where the provider gave no list; its `value`, `guess` and `span` are `None`, where `value` was a tuple of the items and `span` a tuple with one entry per item. A caller reading a list's `value` or `span` reads `[item.value for item in answer.items]` and each `item.span` instead. A list keeps its own `confidence` and `p_null`. A single value is unchanged, with `items` `None`.
+- **Breaking.** `Value` is the scalar union of the six value types and holds no tuple, and `ExtractionAnswer.span` is `Span | None`.
+- `ExtractionAnswer.value` defaults to `None`, so a list answer is built from its `items` alone.
+- Clairic and GLiNER read a list as `items`, each with its value and its span. A Clairic list whose `spans` are not one per item is a `kind_shape` fault, and one whose value is not a list is a `kind_shape` fault observed `value on a list`, where it was a `value_type` fault.
 - A `Dispatcher` sends the wire requests of a split plan concurrently, where it sent them one after another; outcomes stay in plan order, and the re-asks go out together once the plan's have ended. `ConcurrencyLimit(n)` bounds how many are in a call at once, and `ConcurrencyLimit(1)` restores one at a time. After a credential error, only wire requests not yet called are left unsent; one already in a call runs to its end, so a bad key may cost one refused call per wire request in flight.
 - A GLiNER call cut by its deadline while queued behind another pass says the pass waited for the worker and will not run.
 - Conformance checks P20 and P21 accept any number of sent wire requests before the stop, each with one failed attempt, and fail a member that makes a call its outcomes do not list.

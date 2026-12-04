@@ -31,6 +31,7 @@ from idia import (
     Dispatcher,
     DoesNotFit,
     ExtractionAnswer,
+    ExtractionItem,
     Fault,
     ImagePart,
     JsonPart,
@@ -1157,12 +1158,16 @@ def test_clairic_a_list_has_spans_and_no_p_null() -> None:
     state = State(parts=(ImagePart(data=png()), TextPart(text="x" * 20)))
     read = _read((question,), {"refs": answer}, state=state).answers["refs"]
     assert read == ExtractionAnswer(
-        value=(datetime.date(2026, 10, 17), datetime.date(2026, 10, 18)),
+        items=(
+            ExtractionItem(value=datetime.date(2026, 10, 17), span=Span(part=1, start=1, end=5)),
+            ExtractionItem(value=datetime.date(2026, 10, 18), span=Span(part=1, start=9, end=12)),
+        ),
         confidence=0.8,
-        span=(Span(part=1, start=1, end=5), Span(part=1, start=9, end=12)),
     )
     bare = _read((question,), {"refs": {"type": "list", "value": None}}).answers["refs"]
-    assert bare == ExtractionAnswer(value=None)
+    assert bare == ExtractionAnswer(items=None)
+    empty = _read((question,), {"refs": {"type": "list", "value": []}}).answers["refs"]
+    assert empty == ExtractionAnswer(items=())
 
 
 def test_clairic_with_no_text_part_carries_no_span() -> None:
@@ -1178,20 +1183,29 @@ def test_clairic_a_value_that_does_not_read_is_left_for_validation() -> None:
         "took": {"type": "duration", "value": "PT45M", "p_null": 0.0},
         "far": {"type": "duration", "value": 1e300, "p_null": 0.0},
         "hours": {"type": "duration", "value": 2, "unit": "hours", "p_null": 0.0},
-        "names": {"type": "list", "value": "Ana", "spans": None},
     }
     questions = (
         _extraction("day", "date"),
         _extraction("took", "duration"),
         _extraction("far", "duration"),
         _extraction("hours", "duration"),
-        _extraction("names", "text", is_list=True),
     )
     read = _read(questions, answers).answers
     for key in answers:
         fault = read[key]
         assert isinstance(fault, Fault), key
         assert [f.rule for f in fault.failures] == [Rule.value_type]
+
+
+def test_clairic_a_list_whose_value_is_not_a_list_is_left_for_validation() -> None:
+    question = _extraction("names", "text", is_list=True)
+    answer = {"type": "list", "value": "Ana", "spans": None, "p_null": 0.1}
+    fault = _read((question,), {"names": answer}).answers["names"]
+    assert fault == Fault(
+        key="names",
+        failures=(idia.RuleFailure(rule=Rule.kind_shape, observed="value on a list", bound=None),),
+        mapped=ExtractionAnswer(value="Ana", p_null=0.1),
+    )
 
 
 @pytest.mark.parametrize(
@@ -1238,6 +1252,17 @@ def test_clairic_list_spans_must_be_a_list() -> None:
     fault = _read((question,), {"names": answer}).answers["names"]
     assert isinstance(fault, Fault)
     assert fault.failures[0].rule is Rule.kind_shape
+
+
+def test_clairic_list_spans_must_be_one_per_item() -> None:
+    answer = {"type": "list", "value": ["a", "b"], "spans": [[0, 1]]}
+    question = _extraction("names", "text", is_list=True)
+    fault = _read((question,), {"names": answer}).answers["names"]
+    assert isinstance(fault, Fault)
+    assert [(f.rule, f.observed) for f in fault.failures] == [
+        (Rule.kind_shape, "1 spans for 2 items")
+    ]
+    assert fault.mapped is None
 
 
 def test_clairic_truncated_adds_no_warning_and_the_usage_is_kept_raw() -> None:
@@ -1442,12 +1467,17 @@ def test_clairic_a_list_carries_a_null_span_per_unplaced_item_and_its_p_null() -
     )
     read = _read_served(questions, {"officials": officials, "numbers": numbers}).answers
     assert read["officials"] == ExtractionAnswer(
-        value=("Ana Ruiz", "Tom Bell", "Ana Ruiz"),
+        items=(
+            ExtractionItem(value="Ana Ruiz"),
+            ExtractionItem(value="Tom Bell", span=Span(part=0, start=92, end=100)),
+            ExtractionItem(value="Ana Ruiz"),
+        ),
         confidence=0.19,
         p_null=0.001,
-        span=(None, Span(part=0, start=92, end=100), None),
     )
-    assert read["numbers"] == ExtractionAnswer(value=(12, 12), p_null=0.0002, span=(None, None))
+    assert read["numbers"] == ExtractionAnswer(
+        items=(ExtractionItem(value=12), ExtractionItem(value=12)), p_null=0.0002
+    )
 
 
 def test_clairic_a_number_carries_its_span() -> None:

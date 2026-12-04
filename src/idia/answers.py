@@ -12,6 +12,7 @@ import datetime
 import math
 from collections.abc import Mapping, Sequence
 from types import MappingProxyType
+from typing import cast
 
 from idia.core import (
     WARNING_CHOSEN_BELOW_MAX,
@@ -19,6 +20,7 @@ from idia.core import (
     Answer,
     BoxAnswer,
     ExtractionAnswer,
+    ExtractionItem,
     Fault,
     LabelAnswer,
     MappedAnswer,
@@ -29,7 +31,6 @@ from idia.core import (
     Rounding,
     Rule,
     RuleFailure,
-    Value,
 )
 
 
@@ -291,32 +292,70 @@ def _has_type(value: object, value_type: str) -> bool:
     return isinstance(value, datetime.timedelta)
 
 
-def _value_failure(value: Value | None, question: Question) -> RuleFailure | None:
-    """``value_type`` when the value is not of the declared type; ``None`` passes."""
-    if value is None:
+def _value_failure(value: object, question: Question) -> RuleFailure | None:
+    """``value_type`` when the value is not of the declared type, observed as its type's
+    name; ``None`` for one that is."""
+    if _has_type(value, question.value_type or "text"):
         return None
-    value_type = question.value_type or "text"
-    if question.is_list:
-        if not isinstance(value, tuple):
-            return RuleFailure(rule=Rule.value_type, observed=type(value).__name__, bound=None)
-        for item in value:
-            if not _has_type(item, value_type):
-                return RuleFailure(rule=Rule.value_type, observed=type(item).__name__, bound=None)
-        return None
-    if isinstance(value, tuple) or not _has_type(value, value_type):
-        return RuleFailure(rule=Rule.value_type, observed=type(value).__name__, bound=None)
-    return None
+    return RuleFailure(rule=Rule.value_type, observed=type(value).__name__, bound=None)
+
+
+def _figures(p_null: float | None, confidence: float | None) -> list[RuleFailure]:
+    """The range rules over one ``p_null`` and one ``confidence``, an answer's or an
+    item's, each skipped when ``None``."""
+    failures: list[RuleFailure] = []
+    if p_null is not None:
+        failures.extend(_unit_interval(p_null, Rule.p_null_range))
+    failures.extend(_confidence(confidence))
+    return failures
+
+
+def _form(observed: str) -> RuleFailure:
+    return RuleFailure(rule=Rule.kind_shape, observed=observed, bound=None)
 
 
 def _extraction_failures(question: Question, answer: ExtractionAnswer) -> list[RuleFailure]:
+    """A single value holds no items, and its value and guess are of the declared type or
+    ``None``. A list holds no value, guess or span of its own, and each item is an item
+    record whose value is of the declared type. Every ``p_null`` and ``confidence`` is in
+    range, the answer's and each item's, and nothing is compared between the two levels.
+    ``extras`` and the spans are not judged."""
     failures: list[RuleFailure] = []
-    for held in (answer.value, answer.guess):
-        failure = _value_failure(held, question)
+    if question.is_list:
+        failures.extend(
+            _form(f"{name} on a list")
+            for name in ("value", "guess", "span")
+            if getattr(answer, name) is not None
+        )
+        failures.extend(_items_failures(question, answer.items))
+    else:
+        if answer.items is not None:
+            failures.append(_form("items on a single value"))
+        for held in (answer.value, answer.guess):
+            failure = None if held is None else _value_failure(held, question)
+            if failure is not None:
+                failures.append(failure)
+    failures.extend(_figures(answer.p_null, answer.confidence))
+    return failures
+
+
+def _items_failures(question: Question, items: object) -> list[RuleFailure]:
+    """A list's items: ``kind_shape`` for items that are not a tuple, observed as their
+    type's name, and for each entry that is not an item record, observed as its type's
+    name; for each record, its value's type, then its figures' ranges."""
+    if items is None:
+        return []
+    if not isinstance(items, tuple):
+        return [_form(type(items).__name__)]
+    failures: list[RuleFailure] = []
+    for item in cast(tuple[object, ...], items):
+        if not isinstance(item, ExtractionItem):
+            failures.append(_form(type(item).__name__))
+            continue
+        failure = _value_failure(item.value, question)
         if failure is not None:
             failures.append(failure)
-    if answer.p_null is not None:
-        failures.extend(_unit_interval(answer.p_null, Rule.p_null_range))
-    failures.extend(_confidence(answer.confidence))
+        failures.extend(_figures(item.p_null, item.confidence))
     return failures
 
 

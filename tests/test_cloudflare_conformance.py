@@ -212,19 +212,21 @@ def test_every_recorded_text_span_slices_the_state_to_its_value() -> None:
             if not isinstance(answer, ExtractionAnswer) or kinds[key] != "text":
                 continue
             text = answer.value if answer.value is not None else answer.guess
-            if text is None:
+            if text is None and answer.items is None:
                 assert answer.span is None, key
                 continue
-            texts = text if isinstance(text, tuple) else (text,)
-            spans = answer.span if isinstance(answer.span, tuple) else (answer.span,)
-            assert len(spans) == len(texts)
+            placed = (
+                [(text, answer.span)]
+                if answer.items is None
+                else [(item.value, item.span) for item in answer.items]
+            )
             state_text = "".join(
                 part.text
                 for part in cassette.wire_request.state.parts
                 if isinstance(part, TextPart)
             )
-            for value, span in zip(texts, spans, strict=True):
-                if span is None and isinstance(answer.span, tuple):
+            for value, span in placed:
+                if span is None and answer.items is not None:
                     assert isinstance(value, str)
                     assert state_text.count(value) > 1, (key, value)
                     continue

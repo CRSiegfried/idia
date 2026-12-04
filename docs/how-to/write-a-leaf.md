@@ -94,6 +94,7 @@ from idia import (
     Capabilities,
     Deadline,
     ExtractionAnswer,
+    ExtractionItem,
     Fault,
     JsonValue,
     MappedAnswer,
@@ -313,7 +314,8 @@ passes through `validate_answers` unchanged. Only an output that cannot be read 
 the whole call, with a non-retryable `ProviderError`. `SpanLeaf` does both, in `call` and
 `_mapped` below. Parse a `date`, `time`, `datetime` or
 `duration` value to its standard-library type before validating, and leave one you cannot
-parse as given, for validation to fault. A list answer has one span per item.
+parse as given, for validation to fault. A list answer holds `items`, one
+`ExtractionItem` per item with its value and its span, and no `value` or `span` of its own.
 
 Never compute a confidence. Pass the model's own score as `confidence` where it gives one,
 for a kind your record lists, and leave it `None` where it gives none, as for a list of
@@ -703,8 +705,10 @@ def _mapped(
 def _answer(question: Question, spans: Sequence[Found]) -> MappedAnswer:
     if question.is_list:
         return ExtractionAnswer(
-            value=tuple(text for text, _, _, _ in spans),
-            span=tuple(Span(part=0, start=start, end=end) for _, start, end, _ in spans),
+            items=tuple(
+                ExtractionItem(value=text, span=Span(part=0, start=start, end=end))
+                for text, start, end, _ in spans
+            )
         )
     if not spans:
         return ExtractionAnswer(value=None)
@@ -881,6 +885,7 @@ from idia import (
     Deadline,
     Dispatcher,
     ExtractionAnswer,
+    ExtractionItem,
     Fault,
     Kind,
     Leaf,
@@ -935,8 +940,10 @@ REQUESTED = ("a person", "a city")
 EXPECTED: Mapping[str, Answer] = {
     "who": ExtractionAnswer(value="Ada", confidence=0.65, span=Span(part=0, start=0, end=3)),
     "cities": ExtractionAnswer(
-        value=("Paris", "Oslo"),
-        span=(Span(part=0, start=14, end=19), Span(part=0, start=23, end=27)),
+        items=(
+            ExtractionItem(value="Paris", span=Span(part=0, start=14, end=19)),
+            ExtractionItem(value="Oslo", span=Span(part=0, start=23, end=27)),
+        )
     ),
 }
 """The answers SpanLeaf maps those outputs to."""
@@ -1212,7 +1219,8 @@ Code that consumes your leaf can be tested with no model at all. `Scripted`, in
 ```python
 # test_spanleaf.py
 def test_code_that_reads_the_cities_with_a_scripted_leaf() -> None:
-    cities = ExtractionAnswer(value=("Oslo",), span=(Span(part=0, start=23, end=27),))
+    oslo = ExtractionItem(value="Oslo", span=Span(part=0, start=23, end=27))
+    cities = ExtractionAnswer(items=(oslo,))
     leaf = Scripted(
         capabilities=CAPABILITIES,
         script=[{"cities": cities}],

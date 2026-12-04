@@ -25,6 +25,7 @@ from idia import (
     Dispatcher,
     DoesNotFit,
     ExtractionAnswer,
+    ExtractionItem,
     Fault,
     Leaf,
     ProviderError,
@@ -682,7 +683,10 @@ def test_a_scalar_is_the_top_span_by_score_and_a_list_has_no_confidence() -> Non
     )
     topics = answers["topics"]
     assert isinstance(topics, ExtractionAnswer)
-    assert topics.value == ("Dana", "Dana Whitfield")
+    assert topics.items == (
+        ExtractionItem(value="Dana", span=Span(part=0, start=21, end=25)),
+        ExtractionItem(value="Dana Whitfield", span=Span(part=0, start=21, end=35)),
+    )
     assert topics.confidence is None
 
 
@@ -690,7 +694,7 @@ def test_no_span_is_a_null_value_and_an_empty_list() -> None:
     model = Answering({"entities": {"the sender": [], "the topics": []}})
     answers = _call(Gliner(revision=REVISION, runtime=model), _wire(SENDER, TOPICS)).answers
     assert answers["sender"] == ExtractionAnswer(value=None)
-    assert answers["topics"] == ExtractionAnswer(value=(), span=())
+    assert answers["topics"] == ExtractionAnswer(items=())
 
 
 def test_one_label_asked_by_two_questions_is_sent_once() -> None:
@@ -709,7 +713,7 @@ def test_a_label_missing_from_the_output_is_a_missing_key_and_its_siblings_stand
     assert isinstance(fault, Fault)
     assert [f.rule for f in fault.failures] == [Rule.missing_key]
     assert fault.mapped is None
-    assert answers["topics"] == ExtractionAnswer(value=(), span=())
+    assert answers["topics"] == ExtractionAnswer(items=())
 
 
 def test_a_label_that_found_nothing_is_a_null_value_from_the_stored_output() -> None:
@@ -758,7 +762,7 @@ def test_spans_that_cannot_be_read_fault_that_question_alone(spans: object) -> N
     fault = answers["sender"]
     assert isinstance(fault, Fault)
     assert fault.failures[0].rule is Rule.kind_shape
-    assert answers["topics"] == ExtractionAnswer(value=(), span=())
+    assert answers["topics"] == ExtractionAnswer(items=())
 
 
 @pytest.mark.parametrize("output", [{"spans": []}, {"entities": []}])

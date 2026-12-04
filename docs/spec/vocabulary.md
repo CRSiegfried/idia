@@ -41,7 +41,7 @@ The public names are those in `idia.__all__` and in the `__all__` of each module
 - **Candidate kinds**: `estimate`, `forecast`, `multi_label`; the candidate value types are `estimate` and `forecast`.
   Building a question with any of them raises `KindNotInRelease(kind, candidate=True)` before any request exists; an unknown kind raises it with `candidate=False`, and an unknown value type raises `ValueError`.
 - **Value types**: `text`, `number`, `date`, `time`, `datetime`, `duration`, each held by the matching Python type (`str`; `int` or `float`, not `bool`; `date`; `time`; `datetime`; `timedelta`).
-  A list value is a tuple of them.
+  A list holds one value of the type per item.
 - **Elicitations**: `passthrough`, which every judgement model reports, and `logprobs`, the chat leaf's.
   The candidates `structured_output`, `verbalised` and `sampled_n` cannot build a chat leaf: construction raises `ElicitationNotInRelease(elicitation, candidate)`.
   `check_elicitation(name)` returns an admitted name or raises it.
@@ -63,22 +63,39 @@ Each map must be a mapping and each of its values a set or frozenset, or the con
 The constructor refuses a map that has a key outside `opt_in_features`, that maps a feature to the empty set, or that maps a feature in `enabled_features` to a kind not in `kinds` or a modality not in `modalities`.
 An off feature may map to a value the record already has, since another feature or the model may supply it.
 
+`confidence: Mapping[Kind, str]` maps a kind to the name of the formula behind its confidence.
+The one name covers every typed `confidence` of that kind: a single value's, a list's own and each list item's; a leaf whose list and item figures differ in method says so in the answer's `extras`.
+A kind absent carries no confidence, and a kind present may still return `None`.
+
 ## Answers
 
 The answer union is `LabelAnswer | NoulAnswer | ExtractionAnswer | BoxAnswer | Refusal | Fault`.
 Nothing in it was computed by idia.
 
-- `NoulAnswer(probability, confidence=None)`: the provider's probability of yes, as given; no second value.
+- `NoulAnswer(probability, confidence=None, off_label_mass=None, derived=frozenset(), extras={})`: the provider's probability of yes, as given; no second value.
   `noul_complement(probability)` gives the probability of no: the exact decimal difference `1 - probability`, of the probability as its repr writes it, converted to the nearest float and never rounded, so `0.7` gives `0.3` where the float subtraction gives `0.30000000000000004`.
   It raises `TypeError` for a bool or a value that is not a number and `ValueError` for one that is not finite or lies outside 0 to 1; nothing stores it on an answer, and a leaf never calls it.
-- `LabelAnswer(probabilities, confidence=None, chosen=None, expected_level=None, echo=None, echo_of=None)`: `probabilities` pairs each label name with its probability in wire order; `echo` is the labels or legend the wire echoed back, and `echo_of` says which.
-- `ExtractionAnswer(value, guess=None, confidence=None, p_null=None, span=None)`: `value` of the declared type or `None`; `guess` the provider's own, never filled by idia and never moved into `value`; `p_null` the provider's probability that no value exists, `None` where it gives none, never computed by idia; `span` a `Span` or `None` for a single value, and for a list a tuple with one entry per item, as the provider gives them, each a `Span` or `None` for an item it places nowhere.
+- `LabelAnswer(probabilities, confidence=None, chosen=None, expected_level=None, echo=None, echo_of=None, off_label_mass=None, derived=frozenset(), extras={})`: `probabilities` pairs each label name with its probability in wire order; `echo` is the labels or legend the wire echoed back, and `echo_of` says which.
+- `ExtractionAnswer(value=None, guess=None, confidence=None, p_null=None, span=None, items=None, extras={})`, in one of two forms, which the question's `is_list` decides.
+  A single value: `value` of the declared type or `None`; `guess` the provider's own, never filled by idia and never moved into `value`; `span` a `Span` or `None`; `items` `None`.
+  A list: `items` a tuple with one `ExtractionItem` per item, in the provider's order, empty for a list the provider gave empty and `None` where it gave no list; `value`, `guess` and `span` `None`.
+  On both, `confidence` and `p_null`, the provider's probability that no value exists, are the provider's figures for the answer as a whole, each `None` where it gives none; a list's are its own.
+- `ExtractionItem(value, span=None, confidence=None, p_null=None, extras={})`: one item of a list. `value` of the declared type, never `None`; `span` a `Span`, or `None` for an item the provider places nowhere; `confidence` and `p_null` the provider's figures for this item, each `None` where it gives none.
+  Every figure is the provider's as given: idia computes no list figure from its items' and no item's from the list's.
 - `Span(part, start, end)`: `part` the index, in `state.parts`, of the text part the value was found in; `start` and `end` 0-based, end-exclusive code-point offsets, so `text[start:end]` is the span's text.
-- `BoxAnswer(region, confidence=None)` with `Box(top, left, bottom, right)` as fractions of the image.
+- `BoxAnswer(region, confidence=None, extras={})` with `Box(top, left, bottom, right)` as fractions of the image.
 - `Refusal()`: the provider declined; an answer, never an exception.
 - `Fault(key, failures, mapped)`: every `RuleFailure(rule, observed, bound)` the answer broke, and the answer as mapped, or `None` when nothing could be mapped.
   A fault is scoped to one question; its siblings stand.
 - `off_label_mass` and `derived` on a label or noul answer are the chat leaf's; a judgement model's answer carries `None` and an empty set.
+- `Value` is the union of the six value types' Python types, one scalar; it holds no tuple.
+
+`NoulAnswer`, `LabelAnswer`, `ExtractionAnswer`, `ExtractionItem` and `BoxAnswer` each carry `extras: Mapping[str, JsonValue]`, empty by default: the figures a source reports for that answer or that item beyond its typed fields, such as a salience or a linked id.
+A `Refusal` and a `Fault` carry none.
+Its keys are the leaf's own, and the [providers spec](providers.md) lists each leaf's; a figure means what its leaf documents.
+It is held and refused as a [wire response's `extras`](#extras) is: read-only at every depth in the order built, each object a read-only mapping and each array a tuple, the constructor raising `TypeError` for an `extras` that is not a mapping and `ValueError` for a key that is not a string, a value outside the JSON domain, a float that is not finite, and a value that contains itself or nests too deep.
+`==` compares it without regard to key order and it is left out of the shape's hash, so two equal answers hash alike.
+A leaf carries a figure, typed or in `extras`, only where its source measured it, and never writes a constant or a default where the source measured nothing: an absent figure is `None`, or no key.
 
 ## Validation
 
@@ -95,10 +112,12 @@ Nothing is renormalized, rounded or corrected.
 - **`choice` and `score`**: the label names are those asked, in order, none added or repeated (`labels_mismatch`); an echo equals the names asked, or the descriptions asked with a label's name standing in where it has no description (`echo_mismatch`); every probability is finite (`not_finite`) and in [0, 1] (`probability_range`); the sum lies within `1e-6 + n · 0.5 · 10^-d` of 1 for `n` labels asked and `d` probability decimals, the second term zero when unrounded (`sum_tolerance`); a reported `chosen` has the maximum probability, ties allowed, or lies below it by at most one step of the declared probability decimals, `10^-d + 1e-6`, or `1e-6` when unrounded (`chosen_not_max`), since a provider may round after it chooses; the chosen label is kept as given.
 - **`score` expected level**, where reported: within `1e-6 + 0.5 · 10^-s + 0.5 · 10^-d · n(n-1)/2` of the sum of each level index times its probability, for `s` score decimals, each term zero when its decimals are `None` (`expected_level`).
 - **`noul`**: the probability is finite and in [0, 1] (`probability_range`).
-- **`extraction`**: `value` and `guess` have the declared type or are `None`, every item for a list (`value_type`); `p_null`, where given, is in [0, 1] (`p_null_range`).
-  The span is not checked.
+- **`extraction`**, a single value: `value` and `guess` have the declared type or are `None` (`value_type`), and `items` is `None` (`kind_shape`, observed `items on a single value`).
+- **`extraction`**, a list: `value`, `guess` and `span` are `None` (`kind_shape`, observed `value on a list`, `guess on a list` or `span on a list`, one failure each); `items` is `None` or a tuple whose every entry is an `ExtractionItem` (`kind_shape`, observed as the type's name of the entry, or of `items` when it is no tuple); each item's `value` has the declared type, `None` included as `NoneType` (`value_type`).
+- **`extraction`**, both: every `p_null`, where given, is in [0, 1] (`p_null_range`), the answer's and each item's.
+  Nothing is compared between a list's figures and its items', nothing in `extras` is judged on any answer, and no span is checked.
 - **`box`**: each edge is in [0, 1] (`box_range`); top is at most bottom and left at most right (`box_order`).
-- **Any `confidence`** present is in [0, 1] (`confidence_range`).
+- **Any `confidence`** present is in [0, 1] (`confidence_range`), a list item's among them.
 - **Every probability, confidence, `p_null` and box edge** is a number, not a bool, and finite (`not_finite`, observing a non-number as its type's name, such as `bool`, and an int too large for a float as `int beyond float`); the sum, the chosen label, the expected level and the box order are not judged over a value that is not a number.
 - **A score's `expected_level`** present is a number, not a bool, that a float can hold (`not_finite`, observed as above), and is then judged against the probabilities.
 

@@ -473,9 +473,12 @@ def _slices(wire_request: WireRequest, result: WireResponse) -> list[str]:
     for key, answer in result.answers.items():
         if not isinstance(answer, ExtractionAnswer) or by_key[key].value_type != "text":
             continue
-        values = answer.value if isinstance(answer.value, tuple) else (answer.value,)
-        spans = answer.span if isinstance(answer.span, tuple) else (answer.span,)
-        for value, span in zip(values, spans, strict=False):
+        placed = (
+            [(answer.value, answer.span)]
+            if answer.items is None
+            else [(item.value, item.span) for item in answer.items]
+        )
+        for value, span in placed:
             if value is None or not isinstance(span, Span):
                 continue
             part = wire_request.state.parts[span.part]

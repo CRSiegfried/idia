@@ -23,6 +23,7 @@ from idia import (
     Deadline,
     Dispatcher,
     ExtractionAnswer,
+    ExtractionItem,
     Kind,
     Leaf,
     Provider,
@@ -43,8 +44,10 @@ EXPECTED: Final[Mapping[str, Answer]] = {
         span=Span(part=0, start=21, end=35),
     ),
     "topics": ExtractionAnswer(
-        value=("Q3 budget", "hiring"),
-        span=(Span(part=0, start=46, end=55), Span(part=0, start=60, end=66)),
+        items=(
+            ExtractionItem(value="Q3 budget", span=Span(part=0, start=46, end=55)),
+            ExtractionItem(value="hiring", span=Span(part=0, start=60, end=66)),
+        )
     ),
 }
 """The answers the leaf maps the stored output of the full request to."""

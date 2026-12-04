@@ -26,6 +26,7 @@ from idia.core import (
     Box,
     BoxAnswer,
     ExtractionAnswer,
+    ExtractionItem,
     Fault,
     ImagePart,
     JsonPart,
@@ -52,6 +53,9 @@ _CHARS_PER_TOKEN: Final = 4
 _PROVENANCE: Final = frozenset({"versions", "client_versions", "unreported", "claimed", "extras"})
 """A wire response's provenance fields and ``extras``, left out of the rendering when empty."""
 
+_WITH_EXTRAS: Final = (LabelAnswer, NoulAnswer, ExtractionAnswer, ExtractionItem, BoxAnswer)
+"""The answers and the list item whose ``extras`` are left out of the rendering when empty."""
+
 _NON_FINITE: Final = {
     repr(math.inf): math.inf,
     repr(-math.inf): -math.inf,
@@ -72,6 +76,7 @@ _DECODABLE: Final[frozenset[object]] = frozenset(
         LabelAnswer,
         NoulAnswer,
         ExtractionAnswer,
+        ExtractionItem,
         BoxAnswer,
         Refusal,
         Fault,
@@ -115,13 +120,18 @@ def _sorted_bytes(value: JsonValue) -> bytes:
 
 
 def _left_out(value: object, name: str) -> bool:
-    """Whether ``encode`` leaves a field out: a request's empty ``options``, and a wire
-    response's provenance fields and ``extras`` when empty, so a log written before them
-    reads the same."""
+    """Whether ``encode`` leaves a field out: a request's empty ``options``, a wire
+    response's provenance fields and ``extras`` when empty, an answer's or a list item's
+    ``extras`` when empty and an extraction answer's ``items`` when ``None``, so a log
+    written before them reads the same."""
     if name == "options" and isinstance(value, (Request, WireRequest)):
         return not value.options
     if name in _PROVENANCE and isinstance(value, WireResponse):
         return not getattr(value, name)
+    if name == "extras" and isinstance(value, _WITH_EXTRAS):
+        return not value.extras
+    if name == "items" and isinstance(value, ExtractionAnswer):
+        return value.items is None
     return False
 
 
@@ -135,8 +145,9 @@ def encode(value: object) -> JsonValue:
     the order held; a set an array sorted by its members' renderings with sorted keys, since
     a set carries no order of its own.
     A request's empty ``options`` are left out, and a wire response's ``versions``,
-    ``client_versions``, ``unreported``, ``claimed`` and ``extras`` when empty. Any other
-    type raises :class:`TypeError`.
+    ``client_versions``, ``unreported``, ``claimed`` and ``extras`` when empty, as are an
+    answer's or a list item's empty ``extras`` and an extraction answer's ``items`` when
+    ``None``. Any other type raises :class:`TypeError`.
 
     The recorded leaf's logs and the HTTP harness's cassettes are written in this
     rendering: a change to it bumps the format of each that holds what changed, the

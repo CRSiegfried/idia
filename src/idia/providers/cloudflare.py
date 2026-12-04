@@ -36,6 +36,7 @@ from idia.core import (
     Capabilities,
     Deadline,
     ExtractionAnswer,
+    ExtractionItem,
     Fault,
     ImagePart,
     JsonPart,
@@ -1035,8 +1036,6 @@ def _value(value: JsonValue, question: Question, unit: JsonValue) -> Value | Non
     value_type = cast(str, question.value_type)
     if value is None:
         return None
-    if question.is_list and isinstance(value, tuple):
-        return cast(Value, tuple(_scalar(item, value_type) for item in value))
     return _scalar(value, value_type, unit)
 
 
@@ -1051,23 +1050,48 @@ def _span(pair: JsonValue, part: int) -> Span:
     return Span(part=part, start=start, end=end)
 
 
-def _spans(
-    answer: Mapping[str, JsonValue], question: Question, part: int | None
-) -> Span | tuple[Span | None, ...] | None:
-    """The span, or a list's spans, into the state's one text part; none without one. A
-    list's spans are one per item as the wire gives them, an item it places nowhere
-    ``None``."""
-    if part is None:
-        return None
-    if question.is_list:
-        spans = answer.get("spans")
-        if spans is None:
-            return None
-        if not isinstance(spans, tuple):
-            raise _Shape(f"spans {spans!r}")
-        return tuple(None if pair is None else _span(pair, part) for pair in spans)
+def _single_span(answer: Mapping[str, JsonValue], part: int | None) -> Span | None:
+    """A single value's span into the state's one text part; none without one."""
     pair = answer.get("span")
-    return None if pair is None else _span(pair, part)
+    return None if part is None or pair is None else _span(pair, part)
+
+
+def _list_spans(
+    answer: Mapping[str, JsonValue], part: int | None, count: int
+) -> tuple[Span | None, ...]:
+    """A list's spans into the state's one text part, one per item as the wire gives them,
+    an item it places nowhere ``None``; every one ``None`` without a text part or without
+    spans on the wire."""
+    spans = answer.get("spans")
+    if part is None or spans is None:
+        return (None,) * count
+    if not isinstance(spans, tuple):
+        raise _Shape(f"spans {spans!r}")
+    if len(spans) != count:
+        raise _Shape(f"{len(spans)} spans for {count} items")
+    return tuple(None if pair is None else _span(pair, part) for pair in spans)
+
+
+def _list_answer(
+    question: Question, answer: Mapping[str, JsonValue], part: int | None
+) -> ExtractionAnswer:
+    """A list read as item records, each holding its value and its span; a value that is
+    not a list is kept as a single value, which validation faults."""
+    value = answer.get("value")
+    confidence = _optional_number(answer.get("confidence"))
+    p_null = _optional_number(answer.get("p_null"))
+    if value is not None and not isinstance(value, tuple):
+        scalar = _scalar(value, cast(str, question.value_type))
+        return ExtractionAnswer(value=scalar, confidence=confidence, p_null=p_null)
+    items = (
+        None
+        if value is None
+        else tuple(
+            ExtractionItem(value=_scalar(item, cast(str, question.value_type)), span=span)
+            for item, span in zip(value, _list_spans(answer, part, len(value)), strict=True)
+        )
+    )
+    return ExtractionAnswer(items=items, confidence=confidence, p_null=p_null)
 
 
 _REPORTED_FLAGS: Final = ("valid", "complete")
@@ -1123,12 +1147,14 @@ def _clairic_read(
         raise _Shape(str(wire_type))
     if "value" not in answer:
         raise _Shape("no value")
+    if question.is_list:
+        return _list_answer(question, answer, part)
     return ExtractionAnswer(
         value=_value(answer.get("value"), question, answer.get("unit", "seconds")),
         guess=_value(answer.get("guess"), question, answer.get("unit", "seconds")),
         confidence=_optional_number(answer.get("confidence")),
         p_null=_optional_number(answer.get("p_null")),
-        span=_spans(answer, question, part),
+        span=_single_span(answer, part),
     )
 
 
