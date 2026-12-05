@@ -841,7 +841,7 @@ def test_the_wire_takes_29929_tiles_and_refuses_30276_where_fit_refuses() -> Non
     """The wire counted the 5,536-pixel card, 173 tiles a side, and refused the 5,568-pixel
     one, 174 a side, with 400 ``image_patch_limit_exceeded``: its limit lies between, and
     the record's 30,000 tiles of 32 pixels with it. Fit refuses the second before any call,
-    and the estimate covers the first."""
+    and plans the first as one wire request."""
     assert _COUNTED["png-5536"] > 173 * 173
     _, leaf, wire_request = _replay("calibration/png-5568")
     error = _raised(leaf, wire_request)

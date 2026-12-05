@@ -608,6 +608,24 @@ def test_an_image_past_max_image_tiles_does_not_fit_and_makes_no_call() -> None:
     assert _plan(_with(at), **_record(**tiled)).outcome_warnings == ((),)
 
 
+def test_a_composites_zero_tile_limit_with_no_side_refuses_every_image() -> None:
+    # Core refuses a zero cap on a leaf's record only, so only a composite's reaches here.
+    refused = _refused(
+        _with(ImagePart(data=png_header(1, 1))),
+        composite=True,
+        max_image_tiles=0,
+        image_tile_side=None,
+    )
+    assert (refused.check, refused.observed, refused.limit) == ("max_image_tiles", 1, 0)
+
+
+def test_an_image_reading_a_side_of_0_passes_the_pixel_and_tile_limits() -> None:
+    webp = {"image_media_types": frozenset({"image/webp"})}
+    limits = {"max_image_pixels": 1, "max_image_tiles": 1, "image_tile_side": 32, **webp}
+    plan = _plan(_with(ImagePart(data=webp_lossy(0, 290))), **_record(**limits))
+    assert plan.outcome_warnings == ((),)
+
+
 def test_the_size_limits_are_checked_side_then_pixels_then_tiles() -> None:
     limits = {
         "max_image_side": 100,

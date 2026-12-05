@@ -1075,5 +1075,7 @@ def test_a_composite_whose_members_know_no_tile_limit_derives_none_or_unbounded(
 def test_a_composite_over_tile_limits_at_different_sides_knows_none() -> None:
     other = {**_OPENAI_IMAGES, "max_image_tiles": 100, "image_tile_side": 28}
     assert _image_limits(_OPENAI_IMAGES, other) == [(None, None, None)] * 2
+    # A member that knows no count does not settle sides the known ones dispute.
+    assert _image_limits(_OPENAI_IMAGES, _CLAIRIC_IMAGES, other) == [(None, None, None)] * 2
     same = {**_OPENAI_IMAGES, "max_image_tiles": 100}
     assert _image_limits(_OPENAI_IMAGES, same) == [(None, 100, 32)] * 2
