@@ -149,7 +149,12 @@ _UNREADABLE: Final[Mapping[str, object]] = {
 class Playback:
     """The model a test injects: it plays the exchanges, one per runtime call, a pass or a
     batch, each success from the stored lone outputs for the rows the leaf passed, and counts
-    each row as stored. ``asked`` logs the labels of each call in the order they ran."""
+    each row as stored. ``asked`` logs the labels of each call in the order they ran.
+
+    One exchange is one runtime call, which is one wire request only while the leaf runs a
+    wire request's rows in one batch: ``test_the_harness_request_runs_as_one_batch`` holds
+    that for the conformance harness's request. Replay proves the plumbing, a batch answered
+    exactly from lone outputs; the gated run against the real model proves the tolerance."""
 
     def __init__(self, exchanges: Sequence[Exchange] = ()) -> None:
         for exchange in exchanges:
@@ -201,9 +206,11 @@ class Playback:
         return [self._stored(text, label, threshold) for label in labels]
 
     def input_tokens(self, text: str, labels: Sequence[str]) -> int:
-        """The stored count of the row ``labels`` names, or 1 for a row not stored."""
+        """The stored count of the row ``labels`` names; a row never stored raises."""
         stored = OUTPUTS.get((text, tuple(labels), THRESHOLD))
-        return 1 if stored is None else stored[1]
+        if stored is None:
+            raise RuntimeError(f"no stored count for {(text, tuple(labels))!r}")
+        return stored[1]
 
 
 class Answering(Playback):
@@ -237,7 +244,9 @@ def assert_answers_close(
     actual: Mapping[str, object], expected: Mapping[str, object], tolerance: float
 ) -> None:
     """The same keys and answer types, every figure but ``confidence`` equal, items in the
-    same order, and each ``confidence`` both ``None`` or within ``tolerance``."""
+    same order, and each ``confidence`` both ``None`` or within ``tolerance``: for a real
+    model's batch against its lone passes, not for replay, which compares with ``==`` (that
+    ignores the order of ``extras``' keys)."""
     assert actual.keys() == expected.keys()
     for key, want in expected.items():
         got = actual[key]

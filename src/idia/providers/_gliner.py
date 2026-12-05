@@ -514,11 +514,18 @@ def _run(
     stop: Callable[[], bool],
 ) -> tuple[list[Mapping[str, Any]], tuple[int, ...], tuple[tuple[str, ...], ...]]:
     """On the worker: count each row, group the rows, and run each group, checking ``stop``
-    before each; the outputs one per label, in order, the counts and the groups."""
+    before each count and each group; the outputs one per label, in order, the counts and the
+    groups."""
     started.set()
-    counts = tuple(runtime.input_tokens(text, (label,)) for label in labels)
-    if any(type(count) is not int for count in counts):
-        raise TypeError("the runtime returned no token count")
+    tallied: list[int] = []
+    for label in labels:
+        if stop():
+            raise _Stopped
+        count = runtime.input_tokens(text, (label,))
+        if type(count) is not int:
+            raise TypeError("the runtime returned no token count")
+        tallied.append(count)
+    counts = tuple(tallied)
     groups = _groups(labels, counts)
     outputs: list[Mapping[str, Any]] = []
     for group in groups:

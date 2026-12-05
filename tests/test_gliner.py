@@ -138,12 +138,14 @@ class _Rows(Answering):
         self._hold = hold
         self.running = threading.Event()
         self.release = threading.Event()
+        self.held_ended = threading.Event()
 
     def _held(self) -> None:
         if len(self.log) == 1:
             self.running.set()
             if self._hold:
                 self.release.wait(self._hold)
+            self.held_ended.set()
 
     def extract_entities(
         self, text: str, labels: Sequence[str], threshold: float
@@ -186,6 +188,12 @@ def test_the_labels_of_a_short_text_run_as_rows_of_one_batch() -> None:
     assert outcome.keys == ("sender", "topics")
     assert outcome.usage is not None
     assert (outcome.usage.input_tokens, outcome.usage.output_tokens) == (60, None)
+
+
+def test_the_harness_request_runs_as_one_batch() -> None:
+    labels = tuple(str(question.instruction) for question in (SENDER, TOPICS))
+    counts = tuple(OUTPUTS[(TEXT, (label,), 0.5)][1] for label in labels)
+    assert _gliner._groups(labels, counts) == (labels,)
 
 
 @pytest.mark.parametrize(("tokens", "batched"), [(1000, True), (1001, False)])
@@ -253,7 +261,8 @@ def test_a_cut_between_passes_runs_no_later_pass_and_is_retryable() -> None:
     with pytest.raises(ProviderError, match="no later batch or pass") as raised:
         _call(leaf, _wire(*_labelled("a", "b", "c")), seconds=0.05)
     assert raised.value.is_retryable
-    time.sleep(0.6)  # the held pass ends on the worker; the next never starts
+    assert model.held_ended.wait(5)  # the held pass ends on the worker
+    leaf._worker.submit(lambda: None).result(5)  # queued behind the call, so after it ends
     assert model.log == [("pass", ("a",))]
     asyncio.run(leaf.aclose())
 
