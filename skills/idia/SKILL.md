@@ -119,7 +119,7 @@ holding a mapping with two or more keys cannot be re-keyed and must be recorded 
 - `gliner` runs a model in process and needs no credential: build it with
   `idia.leaf("gliner")`, `await leaf.load()` once, then pass it to `Dispatcher(...)`;
   `idia.provider("gliner")` raises `ValueError`, since a dispatcher cannot load it. It asks
-  one label per pass, so n questions take n passes: size the deadline for that. A text past
+  each label alone, up to 8 a call, batched on short texts: size the deadline for that. A text past
   2,048 tokens is `DoesNotFit`, so split it first.
 - A leaf is not a provider: build one with `idia.provider(name)`, or build the leaf with
   `idia.leaf(name)`, wrap it in one of your own if you like (to count every call, say), and

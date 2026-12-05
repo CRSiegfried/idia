@@ -257,11 +257,11 @@ its own covering:
   the leaf relies on.
 
 Measure the record rather than assume it, and say in the spec what you measured. GLiNER2
-has no documented cap on the labels of a pass, but its `max_questions` of 1 is measured: a
+has no documented cap on the labels of a pass, but its `max_questions` of 8 is measured: a
 label's answer depends on the other labels asked with it, 45% of answers differing from the
-label asked alone with 2 labels in a pass and 71% with 16, so only one label per pass gives
-each question an answer of its own. `max_questions` is the most questions whose answers do
-not depend on each other.
+label asked alone with 2 labels in a pass and 71% with 16, so GLiNER runs each label in a row
+of its own; `max_questions` is the most questions a call runs with each answer still its own,
+for GLiNER 8, the most rows a batch was measured to gain from.
 
 `docs/spec` is written one sentence per line. Update, too, the README's table of providers,
 and the providers the agent skill in `skills/idia/SKILL.md` names in its description.
