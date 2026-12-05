@@ -37,10 +37,13 @@ from idia.conformance import CheckNotApplicable, Exchange
 from idia.providers._gliner import _RECORD, _REVISION, Gliner
 from tests._gliner_cases import ASKED, OUTPUTS, SENDER, STATE, TOPICS, Playback
 
+_SENDER_OUT: Final = OUTPUTS[ASKED[0]][0]["entities"]["the sender"]
+_TOPICS_OUT: Final = OUTPUTS[ASKED[1]][0]["entities"]["the topics"]
+
 EXPECTED: Final[Mapping[str, Answer]] = {
     "sender": ExtractionAnswer(
         value="Dana Whitfield",
-        confidence=OUTPUTS[ASKED[0]][0]["entities"]["the sender"][0]["confidence"],
+        confidence=_SENDER_OUT[0]["confidence"],
         span=Span(part=0, start=21, end=35),
     ),
     "topics": ExtractionAnswer(
@@ -48,42 +51,18 @@ EXPECTED: Final[Mapping[str, Answer]] = {
             ExtractionItem(
                 value="Q3 budget",
                 span=Span(part=0, start=46, end=55),
-                confidence=OUTPUTS[ASKED[0]][0]["entities"]["the topics"][0]["confidence"],
+                confidence=_TOPICS_OUT[0]["confidence"],
             ),
             ExtractionItem(
                 value="hiring",
                 span=Span(part=0, start=60, end=66),
-                confidence=OUTPUTS[ASKED[0]][0]["entities"]["the topics"][1]["confidence"],
+                confidence=_TOPICS_OUT[1]["confidence"],
             ),
         )
     ),
 }
-"""The answers the leaf maps the stored output of the full request to: both labels in one
-pass."""
-
-EXPECTED_ALONE: Final[Mapping[str, Answer]] = {
-    "sender": ExtractionAnswer(
-        value="Dana Whitfield",
-        confidence=OUTPUTS[ASKED[1]][0]["entities"]["the sender"][0]["confidence"],
-        span=Span(part=0, start=21, end=35),
-    ),
-    "topics": ExtractionAnswer(
-        items=(
-            ExtractionItem(
-                value="Q3 budget",
-                span=Span(part=0, start=46, end=55),
-                confidence=OUTPUTS[ASKED[2]][0]["entities"]["the topics"][0]["confidence"],
-            ),
-            ExtractionItem(
-                value="hiring",
-                span=Span(part=0, start=60, end=66),
-                confidence=OUTPUTS[ASKED[2]][0]["entities"]["the topics"][1]["confidence"],
-            ),
-        )
-    ),
-}
-"""The answers a dispatcher over the leaf as recorded gives the same request: one pass per
-label, each label alone."""
+"""The answers the leaf maps the request to, each label's lone answer: one batch of two rows
+replays them exactly."""
 
 
 class GlinerHarness:

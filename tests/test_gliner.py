@@ -59,7 +59,7 @@ from tests._gliner_cases import (
     Playback,
     recorded_with,
 )
-from tests._gliner_harness import EXPECTED, EXPECTED_ALONE
+from tests._gliner_harness import EXPECTED
 
 REVISION = "7132dc4561c3f94563c6147e75ffa8ef34c4964a"
 
@@ -99,34 +99,80 @@ def test_a_changed_copy_of_the_record_replaces_it() -> None:
     asyncio.run(leaf.aclose())
 
 
-def test_the_record_asks_one_label_per_pass() -> None:
-    assert _RECORD.max_questions == 1
+def test_the_record_runs_up_to_eight_labels_a_call() -> None:
+    assert _RECORD.max_questions == _gliner._BATCH_ROWS == 8
+    assert _gliner._BATCH_TOKENS == 1000
 
 
 class _Logged(Playback):
-    """The stored outputs, with the labels of each pass logged in the order they ran."""
+    """The stored outputs, each runtime call's end released, the stalled one's too."""
 
     def __init__(self, exchanges: Sequence[Success | Stall]) -> None:
         super().__init__(exchanges)
-        self.passes: list[tuple[str, ...]] = []
         self.ended = threading.Semaphore(0)
 
     def extract_entities(
         self, text: str, labels: Sequence[str], threshold: float
     ) -> Mapping[str, Any]:
-        self.passes.append(tuple(labels))
         try:
             return super().extract_entities(text, labels, threshold)
         finally:
             self.ended.release()
+
+    def extract_rows(
+        self, text: str, labels: Sequence[str], threshold: float
+    ) -> Sequence[Mapping[str, Any]]:
+        try:
+            return super().extract_rows(text, labels, threshold)
+        finally:
+            self.ended.release()
+
+
+class _Rows(Answering):
+    """A model that finds nothing, counts ``tokens`` a row, and logs each call as a pass or
+    a batch with its labels; the first call may be held until ``release`` is set."""
+
+    def __init__(self, tokens: int = 30, hold: float = 0.0) -> None:
+        super().__init__({"entities": {}}, tokens)
+        self.log: list[tuple[str, tuple[str, ...]]] = []
+        self._hold = hold
+        self.running = threading.Event()
+        self.release = threading.Event()
+
+    def _held(self) -> None:
+        if len(self.log) == 1:
+            self.running.set()
+            if self._hold:
+                self.release.wait(self._hold)
+
+    def extract_entities(
+        self, text: str, labels: Sequence[str], threshold: float
+    ) -> Mapping[str, Any]:
+        self.log.append(("pass", tuple(labels)))
+        self._held()
+        return {"entities": {label: [] for label in labels}}
+
+    def extract_rows(
+        self, text: str, labels: Sequence[str], threshold: float
+    ) -> Sequence[Mapping[str, Any]]:
+        self.log.append(("batch", tuple(labels)))
+        self._held()
+        return [{"entities": {label: []}} for label in labels]
+
+
+def _labelled(*labels: str) -> tuple[Question, ...]:
+    return tuple(
+        Question(key=f"q{i}", kind="extraction", instruction=label, value_type="text")
+        for i, label in enumerate(labels)
+    )
 
 
 def _both(deadline: float = 5.0) -> Request:
     return Request(state=STATE, questions=(SENDER, TOPICS), deadline=Deadline.after(deadline))
 
 
-def test_a_dispatcher_over_the_record_runs_one_pass_per_question_in_order() -> None:
-    model = _Logged([Success(), Success()])
+def test_the_labels_of_a_short_text_run_as_rows_of_one_batch() -> None:
+    model = _Logged([Success()])
 
     async def ask() -> Response:
         leaf = Gliner(revision=REVISION, runtime=model)
@@ -134,41 +180,113 @@ def test_a_dispatcher_over_the_record_runs_one_pass_per_question_in_order() -> N
             return await provider.answer(_both())
 
     response = asyncio.run(ask())
-    assert model.passes == [("the sender",), ("the topics",)]
-    assert response.answers == EXPECTED_ALONE
-    assert [outcome.keys for outcome in response.outcomes] == [("sender",), ("topics",)]
-    for outcome in response.outcomes:
-        assert outcome.usage is not None
-        assert (outcome.usage.input_tokens, outcome.usage.output_tokens) == (30, None)
+    assert model.asked == [("the sender", "the topics")]
+    assert response.answers == EXPECTED
+    [outcome] = response.outcomes
+    assert outcome.keys == ("sender", "topics")
+    assert outcome.usage is not None
+    assert (outcome.usage.input_tokens, outcome.usage.output_tokens) == (60, None)
 
 
-def test_a_changed_copy_raising_max_questions_asks_the_labels_in_one_pass() -> None:
-    model = _Logged([Success()])
-    record = dataclasses.replace(_RECORD, max_questions=2)
+@pytest.mark.parametrize(("tokens", "batched"), [(1000, True), (1001, False)])
+def test_a_text_of_1000_tokens_is_batched_and_one_of_1001_is_not(
+    tokens: int, batched: bool
+) -> None:
+    model = _Rows(tokens)
+    _call(Gliner(revision=REVISION, runtime=model), _wire(*_labelled("a", "b")))
+    if batched:
+        assert model.log == [("batch", ("a", "b"))]
+    else:
+        assert model.log == [("pass", ("a",)), ("pass", ("b",))]
+
+
+def test_the_labels_of_a_long_text_run_a_pass_each_in_order() -> None:
+    model = _Rows(1500)
+    response = _call(Gliner(revision=REVISION, runtime=model), _wire(*_labelled("a", "b", "c")))
+    assert model.log == [("pass", ("a",)), ("pass", ("b",)), ("pass", ("c",))]
+    assert response.prompt_sent["batches"] == (("a",), ("b",), ("c",))
+    assert response.usage.input_tokens == 4500
+
+
+def test_one_label_runs_a_lone_pass() -> None:
+    model = _Rows()
+    _call(Gliner(revision=REVISION, runtime=model), _wire(*_labelled("a")))
+    assert model.log == [("pass", ("a",))]
+
+
+@pytest.mark.parametrize(
+    ("count", "calls"),
+    [
+        (20, [("batch", 0, 8), ("batch", 8, 16), ("batch", 16, 20)]),
+        (17, [("batch", 0, 8), ("batch", 8, 16), ("pass", 16, 17)]),
+    ],
+)
+def test_more_labels_than_the_cap_run_in_batches_of_eight_in_order(
+    count: int, calls: list[tuple[str, int, int]]
+) -> None:
+    labels = tuple(f"label {i}" for i in range(count))
+    record = dataclasses.replace(_RECORD, max_questions=20)
+    model = _Rows()
+    leaf = Gliner(revision=REVISION, runtime=model, capabilities=record)
+    _call(leaf, _wire(*_labelled(*labels)))
+    assert model.log == [(how, labels[start:end]) for how, start, end in calls]
+
+
+def test_a_request_of_nine_questions_takes_two_wire_requests() -> None:
+    model = _Rows()
+    questions = _labelled(*(f"label {i}" for i in range(9)))
+
+    async def ask() -> Response:
+        leaf = Gliner(revision=REVISION, runtime=model)
+        async with Dispatcher(leaf, retry=RetryPolicy.without_delay()) as provider:
+            request = Request(state=STATE, questions=questions, deadline=Deadline.after(5))
+            return await provider.answer(request)
+
+    response = asyncio.run(ask())
+    assert [len(outcome.keys) for outcome in response.outcomes] == [8, 1]
+    assert [how for how, _ in model.log] == ["batch", "pass"]
+
+
+def test_a_cut_between_passes_runs_no_later_pass_and_is_retryable() -> None:
+    model = _Rows(1500, hold=0.3)
+    leaf = Gliner(revision=REVISION, runtime=model)
+    with pytest.raises(ProviderError, match="no later batch or pass") as raised:
+        _call(leaf, _wire(*_labelled("a", "b", "c")), seconds=0.05)
+    assert raised.value.is_retryable
+    time.sleep(0.6)  # the held pass ends on the worker; the next never starts
+    assert model.log == [("pass", ("a",))]
+    asyncio.run(leaf.aclose())
+
+
+def test_aclose_between_passes_runs_no_later_pass() -> None:
+    model = _Rows(1500, hold=5.0)
+    leaf = Gliner(revision=REVISION, runtime=model)
+
+    async def run() -> None:
+        call = asyncio.ensure_future(leaf.call(_wire(*_labelled("a", "b")), Deadline.after(5)))
+        await asyncio.to_thread(model.running.wait, 5)
+        await leaf.aclose()
+        model.release.set()
+        with pytest.raises(ProviderError, match="the leaf is closed") as raised:
+            await call
+        assert not raised.value.is_retryable
+
+    asyncio.run(run())
+    assert model.log == [("pass", ("a",))]
+
+
+def test_a_deadline_cut_after_the_first_wire_request_fails_only_the_later_key() -> None:
+    model = _Logged([Success(), Stall()])
+    record = dataclasses.replace(_RECORD, max_questions=1)
 
     async def ask() -> Response:
         leaf = Gliner(revision=REVISION, runtime=model, capabilities=record)
         async with Dispatcher(leaf, retry=RetryPolicy.without_delay()) as provider:
-            return await provider.answer(_both())
-
-    response = asyncio.run(ask())
-    assert model.passes == [("the sender", "the topics")]
-    assert response.answers == EXPECTED
-    [outcome] = response.outcomes
-    assert outcome.keys == ("sender", "topics")
-
-
-def test_a_deadline_cut_after_the_first_pass_fails_only_the_later_key() -> None:
-    model = _Logged([Success(), Stall()])
-
-    async def ask() -> Response:
-        leaf = Gliner(revision=REVISION, runtime=model)
-        async with Dispatcher(leaf, retry=RetryPolicy.without_delay()) as provider:
             return await provider.answer(_both(deadline=0.3))
 
     response = asyncio.run(ask())
-    assert model.passes == [("the sender",), ("the topics",)]
-    assert response.answers == {"sender": EXPECTED_ALONE["sender"]}
+    assert model.asked == [("the sender",), ("the topics",)]
+    assert response.answers == {"sender": EXPECTED["sender"]}
     first, second = response.outcomes
     assert (first.keys, first.error) == (("sender",), None)
     assert second.keys == ("topics",)
@@ -257,7 +375,7 @@ def test_load_reports_the_commit_the_revision_resolved_to(
     assert unpinned.snapshot is None
     assert unpinned.unreported["snapshot"] == "not-pinned"
     assert [w.field for w in unpinned.warnings if w.code == WARNING_NO_SNAPSHOT] == ["snapshot"]
-    assert model.calls == 4  # per leaf, one warm-up and one call
+    assert model.calls == 6  # per leaf, a warm-up pass, a warm-up batch and one call
 
 
 def test_loaded_is_true_after_load_or_with_a_runtime_and_false_once_a_loaded_model_is_dropped(
@@ -326,7 +444,7 @@ def test_provider_wraps_a_leaf_given_a_runtime(monkeypatch: pytest.MonkeyPatch) 
             )
 
     response = asyncio.run(ask())
-    assert response.answers == {"sender": EXPECTED_ALONE["sender"]}
+    assert response.answers == {"sender": EXPECTED["sender"]}
 
 
 def test_after_aclose_a_call_and_a_load_are_refused_and_closing_twice_is_harmless() -> None:
@@ -437,7 +555,7 @@ def test_two_loads_at_once_load_the_model_once(monkeypatch: pytest.MonkeyPatch) 
 
     asyncio.run(run())
     assert loads == [REVISION]
-    assert model.calls == 1  # one warm-up
+    assert model.calls == 2  # one warm-up pass and batch
 
 
 def test_a_load_cut_short_leaves_its_model_for_the_next_load_on_a_later_loop(
@@ -464,7 +582,7 @@ def test_a_load_cut_short_leaves_its_model_for_the_next_load_on_a_later_loop(
     asyncio.run(leaf.load())
     assert loads == [REVISION]
     assert leaf._runtime is model
-    assert model.calls == 1  # one warm-up
+    assert model.calls == 2  # one warm-up pass and batch
 
 
 def test_a_loader_failing_after_aclose_raises_the_closed_leafs_error(
@@ -793,15 +911,22 @@ def test_the_response_carries_the_snapshot_usage_versions_and_its_reasons() -> N
     assert response.snapshot == REVISION
     assert response.request_id is None
     assert response.usage is not None
-    assert (response.usage.input_tokens, response.usage.output_tokens) == (33, None)
-    assert response.usage.raw_usage == {"input_tokens": 33, "counted_by": "gliner2 tokenizer"}
+    assert (response.usage.input_tokens, response.usage.output_tokens) == (60, None)
+    assert response.usage.raw_usage == {
+        "input_tokens": 60,
+        "counted_by": "gliner2 tokenizer",
+        "rows": (30, 30),
+    }
     assert response.prompt_sent == {
         "text_chars": len(TEXT),
         "labels": {"sender": "the sender", "topics": "the topics"},
         "threshold": 0.5,
+        "batches": (("the sender", "the topics"),),
     }
     raw_body = cast("dict[str, Any]", response.raw_body)
-    assert raw_body == {"output": _gliner._json(OUTPUTS[ASKED[0]][0])}
+    assert raw_body == {
+        "output": (_gliner._json(OUTPUTS[ASKED[0]][0]), _gliner._json(OUTPUTS[ASKED[1]][0]))
+    }
     # The runtime's packages are read from what is installed: without the extra, Python's
     # version alone.
     assert "python" in response.versions
@@ -902,12 +1027,39 @@ def test_no_span_is_a_null_value_and_an_empty_list() -> None:
     assert answers["topics"] == ExtractionAnswer(items=())
 
 
-def test_one_label_asked_by_two_questions_is_sent_once() -> None:
-    model = Answering({"entities": {"the sender": []}})
+def test_a_label_two_questions_share_is_one_row() -> None:
+    model = _Rows()
     again = Question(key="again", kind="extraction", instruction="the sender", value_type="text")
     response = _call(Gliner(revision=REVISION, runtime=model), _wire(SENDER, again))
     assert set(response.answers) == {"sender", "again"}
     assert response.prompt_sent["labels"] == {"sender": "the sender", "again": "the sender"}
+    assert model.log == [("pass", ("the sender",))]
+
+
+def test_rows_not_one_per_label_cannot_be_read() -> None:
+    class Short(Answering):
+        def extract_rows(
+            self, text: str, labels: Sequence[str], threshold: float
+        ) -> Sequence[Mapping[str, Any]]:
+            return [{"entities": {}}]
+
+    leaf = Gliner(revision=REVISION, runtime=Short({}))
+    with pytest.raises(ProviderError, match="cannot be read") as raised:
+        _call(leaf, _wire(SENDER, TOPICS))
+    assert not raised.value.is_retryable
+
+
+def test_usage_sums_each_rows_count_and_prompt_sent_names_each_batch() -> None:
+    model = _Rows(7)
+    labels = tuple(f"label {i}" for i in range(9))
+    record = dataclasses.replace(_RECORD, max_questions=9)
+    response = _call(
+        Gliner(revision=REVISION, runtime=model, capabilities=record), _wire(*_labelled(*labels))
+    )
+    assert response.usage.input_tokens == 63
+    assert response.usage.raw_usage["rows"] == (7,) * 9
+    assert response.prompt_sent["batches"] == (labels[:8], labels[8:])
+    assert len(response.raw_body["output"]) == 9
 
 
 def test_a_label_missing_from_the_output_is_a_missing_key_and_its_siblings_stand() -> None:
@@ -1010,7 +1162,7 @@ def test_a_recording_replays_with_no_model(tmp_path: Path) -> None:
     live = Gliner(revision=REVISION, runtime=Playback([Success(), Success()]))
     recorded = asyncio.run(ask(Recorded(live, log, "once")))
     replayed = asyncio.run(ask(Recorded(None, log, "none", capabilities=_RECORD)))
-    assert replayed == recorded == EXPECTED_ALONE
+    assert replayed == recorded == EXPECTED
 
 
 # ----------------------------------------------------------------------------------------
@@ -1037,8 +1189,9 @@ def test_the_estimate_with_its_margin_covers_the_stored_count_of_a_text_not_engl
     )
     state = State(parts=(TextPart(text=NON_ASCII),))
     estimate = Gliner().estimator.estimate(state, questions)
-    tokens = OUTPUTS[(NON_ASCII, NON_ASCII_LABELS, 0.5)][1]
-    assert estimate.tokens * (1 + estimate.margin) >= tokens
+    for label in NON_ASCII_LABELS:
+        tokens = OUTPUTS[(NON_ASCII, (label,), 0.5)][1]
+        assert estimate.tokens * (1 + estimate.margin) >= tokens, label
 
 
 def test_the_stored_outputs_name_the_revision_and_every_versioned_package() -> None:
@@ -1085,6 +1238,7 @@ class _Extractor:
     def __init__(self) -> None:
         self.processor = _Processor()
         self.asked: list[tuple[str, list[str], dict[str, Any]]] = []
+        self.batched: list[tuple[list[str], list[list[str]], dict[str, Any]]] = []
 
     def create_schema(self) -> _Schema:
         return _Schema()
@@ -1092,6 +1246,12 @@ class _Extractor:
     def extract_entities(self, text: str, labels: list[str], **options: Any) -> dict[str, Any]:
         self.asked.append((text, labels, options))
         return {"entities": {}}
+
+    def batch_extract(
+        self, texts: list[str], schemas: list[_Built], **options: Any
+    ) -> list[dict[str, Any]]:
+        self.batched.append((texts, [schema.labels for schema in schemas], options))
+        return [{"entities": {}} for _ in texts]
 
 
 def test_the_wrapper_asks_for_scores_and_spans_and_counts_the_text_as_gliner2_ends_it() -> None:
@@ -1106,6 +1266,24 @@ def test_the_wrapper_asks_for_scores_and_spans_and_counts_the_text_as_gliner2_en
     assert extractor.processor.seen == [
         ("a b.", {"entities": ["x", "y"]}),
         ("a b!", {"entities": ["x"]}),
+    ]
+
+
+def test_the_wrapper_runs_one_row_a_label_with_the_row_count_as_the_batch_size() -> None:
+    extractor = _Extractor()
+    runtime = _gliner._LoadedGliner(extractor)
+    assert runtime.extract_rows("a b", ("x", "y", "z"), 0.4) == [{"entities": {}}] * 3
+    assert extractor.batched == [
+        (
+            ["a b"] * 3,
+            [["x"], ["y"], ["z"]],
+            {
+                "batch_size": 3,
+                "threshold": 0.4,
+                "include_confidence": True,
+                "include_spans": True,
+            },
+        )
     ]
 
 

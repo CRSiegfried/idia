@@ -16,7 +16,7 @@ import importlib.metadata
 import platform
 import re
 import threading
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Final, Literal, Protocol, cast
@@ -64,6 +64,11 @@ _CLIENT: Final = ("huggingface_hub",)
 """The package that fetches and resolves the weights, in ``client_versions``."""
 _VERSIONED: Final = (*_RUNTIME, *_CLIENT)
 """Every package whose version the stored outputs record."""
+_BATCH_TOKENS: Final = 1000
+"""The most tokens a row may count, its text and label as the model's tokenizer counts them,
+for a text's rows to run in one batch: past it a batch is barely faster and its memory large."""
+_BATCH_ROWS: Final = 8
+"""The most rows one batch runs: past 8 the speed-up measured stops growing, the memory not."""
 
 
 class _Pinned(str):
@@ -77,7 +82,8 @@ _PINNED: Final = _Pinned(_REVISION)
 
 
 class GlinerRuntime(Protocol):
-    """What the leaf asks of a loaded model: one pass, and its tokenizer's count.
+    """What the leaf asks of a loaded model: one pass, one batch of rows, and its tokenizer's
+    count.
 
     :meth:`Gliner.load` builds one over gliner2; a caller or a test may inject another.
     """
@@ -87,6 +93,14 @@ class GlinerRuntime(Protocol):
     ) -> Mapping[str, Any]:
         """One forward pass over ``text`` with ``labels``: gliner2's
         ``{"entities": {label: [{"text", "confidence", "start", "end"}, ...]}}``."""
+        ...
+
+    def extract_rows(
+        self, text: str, labels: Sequence[str], threshold: float
+    ) -> Sequence[Mapping[str, Any]]:
+        """One call of gliner2's ``batch_extract``: one row per label, each a schema of that
+        label alone, over the same text; one output per row, in order, each as
+        :meth:`extract_entities` gives it."""
         ...
 
     def input_tokens(self, text: str, labels: Sequence[str]) -> int:
@@ -108,6 +122,23 @@ class _LoadedGliner:
             "Mapping[str, Any]",
             self._extractor.extract_entities(
                 text, list(labels), threshold=threshold, include_confidence=True, include_spans=True
+            ),
+        )
+
+    def extract_rows(
+        self, text: str, labels: Sequence[str], threshold: float
+    ) -> Sequence[Mapping[str, Any]]:
+        # batch_size is the row count: gliner2 never splits the rows itself, which is unmeasured.
+        schemas = [self._extractor.create_schema().entities([label]) for label in labels]
+        return cast(
+            "Sequence[Mapping[str, Any]]",
+            self._extractor.batch_extract(
+                [text] * len(labels),
+                schemas,
+                batch_size=len(labels),
+                threshold=threshold,
+                include_confidence=True,
+                include_spans=True,
             ),
         )
 
@@ -143,7 +174,7 @@ _RECORD: Final = Capabilities(
     max_input_tokens=2048,
     max_question_tokens=UNBOUNDED,
     max_body_bytes=UNBOUNDED,
-    max_questions=1,
+    max_questions=_BATCH_ROWS,
     max_text_parts=1,
     max_images=0,
     max_images_per_question=0,
@@ -201,8 +232,10 @@ class Gliner:
     """A leaf for ``fastino/gliner2.5-small-v1``, run in this process with gliner2.
 
     It answers ``extraction`` of text, a value or a list, from one text part: each
-    question's instruction is sent as its label, as it is. The record asks one label per
-    pass, since a label's answer depends on the other labels in its pass. ``revision`` pins
+    question's instruction is sent as its label, as it is, and each label runs in a row of
+    its own, since a label's answer depends on the other labels sharing its pass. On a text
+    whose every row counts at most 1,000 tokens the rows run together in batches of at most
+    8; otherwise each runs a pass of its own. ``revision`` pins
     the weights, by default the commit the record was measured on; ``None`` loads the hub's
     ``main`` and every response warns ``no-snapshot``. ``threshold`` is gliner2's: a span
     scored below it is not returned.
@@ -213,9 +246,9 @@ class Gliner:
     model is there. ``runtime`` is a model already loaded, which needs no load. Its weights
     are the caller's to name: the leaf reports a ``revision`` the caller passed as the
     snapshot, as the caller's claim, and with none passed reports no snapshot and warns
-    ``no-snapshot``. Loading and every pass run on one worker the leaf owns, one at a time.
-    ``capabilities`` replaces the declared record, for a caller who knows better, such as
-    one with a higher ``max_questions`` to ask several labels in a pass.
+    ``no-snapshot``. Loading and every batch or pass run on one worker the leaf owns, one at
+    a time. ``capabilities`` replaces the declared record, for a caller who knows better; a
+    higher ``max_questions`` gives a call more rows, still run 8 to a batch.
     """
 
     def __init__(
@@ -321,6 +354,7 @@ class Gliner:
         if self._closed:
             return None
         runtime.extract_entities("Warm up.", ("x",), self._threshold)
+        runtime.extract_rows("Warm up.", ("x", "y"), self._threshold)
         return runtime, commit
 
     def _refuse_if_closed(self) -> None:
@@ -336,7 +370,8 @@ class Gliner:
             raise ProviderError("the leaf is closed") from None
 
     async def call(self, wire_request: WireRequest, deadline: Deadline) -> WireResponse:
-        """Run one pass over the wire request's text with every question's label."""
+        """Run the wire request's labels over its text, each in a row of its own: batched
+        when the text is short enough, else a pass each, in order."""
         if self._closed:
             raise ProviderError("the leaf is closed")
         runtime = self._runtime
@@ -349,15 +384,22 @@ class Gliner:
             raise ProviderError("the deadline passed before the call", is_retryable=True)
         loop = asyncio.get_running_loop()
         started = threading.Event()
+        cut = threading.Event()
+
+        def stop() -> bool:
+            return cut.is_set() or self._closed
+
         work = loop.run_in_executor(
-            self._worker, _run, runtime, text, sent, self._threshold, started
+            self._worker, _run, runtime, text, sent, self._threshold, started, stop
         )
         try:
-            raw, tokens = await asyncio.wait_for(work, max(deadline.remaining(), 0.0))
+            outputs, counts, groups = await asyncio.wait_for(work, max(deadline.remaining(), 0.0))
         except asyncio.CancelledError:
+            cut.set()
             self._closed_cancellation()
             raise
         except TimeoutError:
+            cut.set()
             error = work.exception() if work.done() and not work.cancelled() else None
             if error is not None:
                 # The runtime raised it: a model failure, not the deadline's cut.
@@ -369,17 +411,28 @@ class Gliner:
                     is_retryable=True,
                 ) from None
             raise ProviderError(
-                "the deadline passed during the pass, which runs to its end on the worker",
+                "the deadline passed during the pass, which runs to its end on the worker; "
+                "no later batch or pass of it starts",
                 is_retryable=True,
             ) from None
+        except _Stopped:
+            # Only a close stops a call still awaited: a cut has already left it.
+            raise ProviderError("the leaf is closed") from None
+        except _Unreadable as error:
+            raise ProviderError(f"the model's output cannot be read: {error}") from None
         except Exception as error:
             raise ProviderError(f"the model failed: {type(error).__name__}: {error}") from error
-        entities: object = raw.get("entities")
-        if not isinstance(entities, Mapping):
-            raise ProviderError("the model's output cannot be read: no entities map")
-        found = cast("Mapping[str, object]", entities)
-        # gliner2 returns every label asked, an empty list where it found nothing, so a
-        # label missing from the output is a key the output left out: validation faults it.
+        found: dict[str, object] = {}
+        for label, output in zip(sent, outputs, strict=True):
+            entities: object = output.get("entities")
+            if not isinstance(entities, Mapping):
+                raise ProviderError("the model's output cannot be read: no entities map")
+            row = cast("Mapping[str, object]", entities)
+            # Each row returns its label, an empty list where it found nothing, so a label
+            # missing from its row's output is a key the output left out: validation faults it.
+            if label in row:
+                found[label] = row[label]
+        tokens = sum(counts)
         mapped = {
             question.key: _answer(question, found[labels[question.key]])
             for question in wire_request.questions
@@ -413,13 +466,18 @@ class Gliner:
                 "text_chars": len(text),
                 "labels": dict(labels),
                 "threshold": self._threshold,
+                "batches": tuple(groups),
             },
             usage=Usage(
                 input_tokens=tokens,
                 output_tokens=None,
-                raw_usage={"input_tokens": tokens, "counted_by": "gliner2 tokenizer"},
+                raw_usage={
+                    "input_tokens": tokens,
+                    "counted_by": "gliner2 tokenizer",
+                    "rows": tuple(counts),
+                },
             ),
-            raw_body={"output": _json(raw)},
+            raw_body={"output": tuple(_json(output) for output in outputs)},
             warnings=warnings,
             versions=self._versions,
             client_versions=self._client_versions,
@@ -439,19 +497,60 @@ class Gliner:
             self._worker.shutdown(wait=False, cancel_futures=True)
 
 
+class _Unreadable(Exception):
+    """The runtime's outputs are not one mapping per label sent."""
+
+
+class _Stopped(Exception):
+    """The call was cut or the leaf closed between two batches or passes."""
+
+
 def _run(
     runtime: GlinerRuntime,
     text: str,
     labels: tuple[str, ...],
     threshold: float,
     started: threading.Event,
-) -> tuple[Mapping[str, Any], int]:
+    stop: Callable[[], bool],
+) -> tuple[list[Mapping[str, Any]], tuple[int, ...], tuple[tuple[str, ...], ...]]:
+    """On the worker: count each row, group the rows, and run each group, checking ``stop``
+    before each; the outputs one per label, in order, the counts and the groups."""
     started.set()
-    raw = runtime.extract_entities(text, labels, threshold)
-    tokens = runtime.input_tokens(text, labels)
-    if not isinstance(raw, Mapping) or type(tokens) is not int:  # pyright: ignore[reportUnnecessaryIsInstance]
-        raise TypeError("the runtime returned no mapping or no token count")
-    return raw, tokens
+    counts = tuple(runtime.input_tokens(text, (label,)) for label in labels)
+    if any(type(count) is not int for count in counts):
+        raise TypeError("the runtime returned no token count")
+    groups = _groups(labels, counts)
+    outputs: list[Mapping[str, Any]] = []
+    for group in groups:
+        if stop():
+            raise _Stopped
+        if len(group) == 1:
+            output = runtime.extract_entities(text, group, threshold)
+            if not isinstance(output, Mapping):  # pyright: ignore[reportUnnecessaryIsInstance]
+                raise _Unreadable("a pass returned no mapping")
+            outputs.append(output)
+            continue
+        rows = runtime.extract_rows(text, group, threshold)
+        if (
+            isinstance(rows, str | bytes | Mapping)
+            or not isinstance(rows, Sequence)  # pyright: ignore[reportUnnecessaryIsInstance]
+            or len(rows) != len(group)
+            or not all(isinstance(row, Mapping) for row in rows)  # pyright: ignore[reportUnnecessaryIsInstance]
+        ):
+            raise _Unreadable("a batch returned not one mapping per row")
+        outputs.extend(rows)
+    return outputs, counts, groups
+
+
+def _groups(labels: tuple[str, ...], counts: tuple[int, ...]) -> tuple[tuple[str, ...], ...]:
+    """The rows in batches of at most :data:`_BATCH_ROWS`, in order, when there is more than
+    one and every row counts at most :data:`_BATCH_TOKENS`; otherwise one label a group. A
+    remainder of one is a lone pass."""
+    if len(labels) > 1 and max(counts) <= _BATCH_TOKENS:
+        return tuple(
+            labels[start : start + _BATCH_ROWS] for start in range(0, len(labels), _BATCH_ROWS)
+        )
+    return tuple((label,) for label in labels)
 
 
 def _one_text(wire_request: WireRequest) -> str:
