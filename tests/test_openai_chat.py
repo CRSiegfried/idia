@@ -411,6 +411,8 @@ def test_a_logprob_above_zero_on_the_wire_is_that_questions_fault() -> None:
             "max_images": 1,
             "max_images_per_question": 1,
             "max_image_side": 1024,
+            "max_image_pixels": 1_048_576,
+            "max_image_tiles": None,
         },
         {"max_image_bytes": 1024},
         {"max_image_side": None},

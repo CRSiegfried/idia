@@ -281,6 +281,34 @@
    "sha256": "878e8b124fb775fab6a96cdb7afdb0db8ed507e1e5f4b055bda80e08af568d9c",
    "input_tokens": null,
    "cassette": "png-8192"
+  },
+  {
+   "family": "images",
+   "name": "png-5536",
+   "parameters": {
+    "state": {
+     "kind": "picture",
+     "side": 5536,
+     "format": "png"
+    }
+   },
+   "sha256": "aeb72b047823447382878eae9ee5c0b9645b5a03e81e09f343ad5097db98ead1",
+   "input_tokens": 30097,
+   "cassette": null
+  },
+  {
+   "family": "images",
+   "name": "png-5568",
+   "parameters": {
+    "state": {
+     "kind": "picture",
+     "side": 5568,
+     "format": "png"
+    }
+   },
+   "sha256": "099686a46b795c08429888f8eac2fa393a2d226d747722f1e319f7f2e9370bca",
+   "input_tokens": null,
+   "cassette": "png-5568"
   }
  ]
 }

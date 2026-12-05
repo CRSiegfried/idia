@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import inspect
+import math
 import tempfile
 import time
 import zlib
@@ -930,6 +931,31 @@ def _image_drivers(
             notes.append(
                 f"max_image_side {most} was not driven: a {header} header holds no side "
                 f"past {widest:,}"
+            )
+    edge = min(most, widest) if isinstance(most, int) and not crossed else widest
+    pixels = record.max_image_pixels
+    if build is not None and isinstance(pixels, int) and not crossed:
+        # As wide as the record lets by, and one row taller than the cap allows.
+        high = max(least, pixels // edge + 1)
+        if high <= edge:
+            caps = {**room, "max_image_tiles": UNBOUNDED}
+            drivers.append(("max_image_pixels", (ImagePart(data=build(edge, high)),), caps))
+        else:
+            notes.append(
+                f"max_image_pixels {pixels} was not driven: no image within the sides "
+                "holds more pixels"
+            )
+    tiles, tile = record.max_image_tiles, record.image_tile_side
+    if build is not None and isinstance(tiles, int) and tile is not None and not crossed:
+        # A square of one tile more a side than the cap's root.
+        side = (math.isqrt(tiles) + 1) * tile
+        if least <= side <= edge:
+            caps = {**room, "max_image_pixels": UNBOUNDED}
+            drivers.append(("max_image_tiles", (ImagePart(data=build(side, side)),), caps))
+        else:
+            notes.append(
+                f"max_image_tiles {tiles} was not driven: no square within the sides "
+                "holds more tiles"
             )
     if accepted is not None:
         if "image/gif" not in accepted:

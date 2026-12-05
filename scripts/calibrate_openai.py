@@ -26,7 +26,8 @@ for decisions, prose for chat. The chat leaf's CJK and records go at 10,000 alon
 more families, for decisions alone, are sent only when named: ``recount``, two hundred
 one-word predicates over a short state, one word refused and one answered, and the fifty
 ``noul`` questions over the 10,000-token prose state; and ``large-images``, the PNG card at
-4,096 pixels and, if the wire counted it whole, at 8,192, a 400 kept whole as a refusal.
+4,096 pixels and, if the wire counted it whole, at 8,192, a 400 kept whole as a refusal;
+and ``tile-limit``, the PNG card at 5,536 and 5,568 pixels, either side of 30,000 tiles.
 
 Last it prints every count against the leaf's estimate, their ratio, the least and greatest
 ratio of each family, and each kind of text's characters per token, for a person to weigh
@@ -344,7 +345,17 @@ async def large_images(run: Run) -> None:
             return
 
 
-_NAMED_ONLY: Final = ("recount", "large-images")
+async def tile_limit(run: Run) -> None:
+    """Where the wire's tile limit falls: the PNG card at 5,536 pixels a side, 29,929
+    32-pixel tiles, and at 5,568, 30,276; a refusal is kept."""
+    if run.leaf != "decisions":
+        return
+    for side in (5_536, 5_568):
+        state = {"kind": "picture", "side": side, "format": "png"}
+        await run.measure("images", f"png-{side}", {"state": state}, 30_200, refusable=True)
+
+
+_NAMED_ONLY: Final = ("recount", "large-images", "tile-limit")
 """The families a run sends only when ``--family`` names them."""
 
 FAMILIES: Final[dict[str, Callable[[Run], Awaitable[None]]]] = {
@@ -355,6 +366,7 @@ FAMILIES: Final[dict[str, Callable[[Run], Awaitable[None]]]] = {
     "long": long,
     "recount": recount,
     "large-images": large_images,
+    "tile-limit": tile_limit,
 }
 
 

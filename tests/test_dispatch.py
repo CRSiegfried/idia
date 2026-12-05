@@ -1335,6 +1335,8 @@ def test_a_lowered_record_keeps_the_leafs_max_image_side() -> None:
         max_images=UNBOUNDED,
         max_images_per_question=UNBOUNDED,
         max_image_side=1_568,
+        max_image_pixels=UNBOUNDED,
+        max_image_tiles=UNBOUNDED,
     )
     dispatcher = Dispatcher(leaf, max_input_tokens=45)
     assert dispatcher.capabilities.max_input_tokens == 45

@@ -49,6 +49,7 @@ from idia.core import (
     WireResponse,
     _declared_media_type,  # pyright: ignore[reportPrivateUsage]
     _image_media_type,  # pyright: ignore[reportPrivateUsage]
+    _ImageCost,  # pyright: ignore[reportPrivateUsage]
     unknown_options,
 )
 from idia.providers._openai import (
@@ -87,6 +88,18 @@ _IMAGE_TILE: Final = 32
 _MAX_IMAGE_TILES: Final = 30_000
 """The most 32 by 32 tiles the wire takes in an image: past them it refuses the request
 with 400 ``image_patch_limit_exceeded``, as it refused an 8,192-pixel square."""
+_IMAGE_RULE: Final = _ImageCost(
+    tile=_IMAGE_TILE,
+    per_tile=1,
+    base=_IMAGE_TOKENS,
+    min_tiles=0,
+    max_tiles=_MAX_IMAGE_TILES,
+    scale_up_to_area=None,
+    unreadable=_IMAGE_TOKENS + _MAX_IMAGE_TILES,
+)
+"""Each image: 50 tokens and one a 32-pixel tile, each side rounded up, counting at most
+the 30,000 tiles the wire takes, which Fit refuses past; one whose size cannot be read
+costs that most."""
 _MARGIN: Final = 0.1
 
 
@@ -111,6 +124,9 @@ def _record() -> Capabilities:
         min_levels=None,
         min_image_side=None,
         max_image_side=None,
+        max_image_pixels=None,
+        max_image_tiles=_MAX_IMAGE_TILES,
+        image_tile_side=_IMAGE_TILE,
         image_media_types=frozenset({"image/png", "image/jpeg"}),
         value_types=frozenset(),
         list_value_types=frozenset(),
@@ -169,10 +185,8 @@ class OpenAIDecisions(OpenAILeafBase):
             per_question=_PER_QUESTION_TOKENS,
             state_chars=_STATE_CHARS_PER_TOKEN,
             question_chars=_QUESTION_CHARS_PER_TOKEN,
-            image_tokens=_IMAGE_TOKENS,
+            image_rule=_IMAGE_RULE,
             margin=_MARGIN,
-            image_tile=_IMAGE_TILE,
-            image_tiles=_MAX_IMAGE_TILES,
         )
 
     @property

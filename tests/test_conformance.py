@@ -75,7 +75,7 @@ from idia.conformance import (
 from idia.conformance._base import validate_spy
 from idia.conformance._provider import _image_drivers
 from idia.conformance._scripted import CAPABILITIES, CASES, STATE, ScriptedHarness
-from idia.core import _image_size
+from idia.core import _image_size, _tiles
 from idia.providers.recorded import Recorded
 from idia.providers.scripted import Item, Reply, Scripted, ScriptFunction
 from tests import _dishonest, _dishonest_retry
@@ -270,6 +270,8 @@ def _router() -> ScriptedProviders:
         max_total_image_bytes=None,
         min_image_side=None,
         max_image_side=None,
+        max_image_pixels=None,
+        max_image_tiles=None,
         image_media_types=None,
         composite=True,
     )
@@ -298,6 +300,8 @@ def _fallback() -> ScriptedProviders:
         max_total_image_bytes=None,
         min_image_side=None,
         max_image_side=None,
+        max_image_pixels=None,
+        max_image_tiles=None,
         image_media_types=None,
         composite=True,
     )
@@ -594,6 +598,8 @@ def test_l35_adds_an_image_to_the_state_of_a_leaf_that_takes_images() -> None:
         max_image_bytes=UNBOUNDED,
         max_total_image_bytes=UNBOUNDED,
         max_image_side=UNBOUNDED,
+        max_image_pixels=UNBOUNDED,
+        max_image_tiles=UNBOUNDED,
         image_media_types=frozenset({"image/png"}),
     )
 
@@ -1329,6 +1335,9 @@ _IMAGES = replace(
     max_total_image_bytes=8192,
     min_image_side=16,
     max_image_side=64,
+    max_image_pixels=3_000,
+    max_image_tiles=8,
+    image_tile_side=16,
     image_media_types=frozenset({"image/png", "image/jpeg"}),
 )
 """The scripted record taking images, every image field known."""
@@ -1378,6 +1387,8 @@ class SkipsImageChecks(ScriptedProviders):
             "max_total_image_bytes": UNBOUNDED,
             "min_image_side": 0,
             "max_image_side": UNBOUNDED,
+            "max_image_pixels": UNBOUNDED,
+            "max_image_tiles": UNBOUNDED,
             "image_media_types": None,
         }
         return super().make(exchanges, overrides=unchecked)
@@ -1390,6 +1401,8 @@ def test_p23_passes_with_a_note_a_composite_whose_wider_member_answers() -> None
         max_total_image_bytes=UNBOUNDED,
         min_image_side=0,
         max_image_side=UNBOUNDED,
+        max_image_pixels=UNBOUNDED,
+        max_image_tiles=UNBOUNDED,
     )
     make = lambda: ScriptedProviders(  # noqa: E731
         "router", [wide, _IMAGES], replace(_IMAGES, kinds=_ASKED), routes=_UNASKED_SECOND
@@ -1425,6 +1438,53 @@ def test_p23_fails_a_provider_that_sends_an_image_past_its_max_image_side() -> N
     verdicts = _verdicts(provider_checks(lambda: SkipsMaxImageSide("leaf", [_IMAGES], _IMAGES)))
     assert _ids(verdicts, "fail") == {"P23"}
     assert "max_image_side" in (verdicts["P23"].reason or "")
+
+
+class SkipsOneImageLimit(ScriptedProviders):
+    """Members whose records know nothing of one size limit, so an image past the
+    declared one reaches the leaf; every other image field is checked."""
+
+    skipped = "max_image_pixels"
+
+    def make(
+        self,
+        exchanges: Sequence[Sequence[Exchange]],
+        *,
+        overrides: Mapping[str, object] | None = None,
+    ) -> Provider:
+        unchecked = {**(overrides or {}), self.skipped: UNBOUNDED}
+        return super().make(exchanges, overrides=unchecked)
+
+
+@pytest.mark.parametrize("field", ["max_image_pixels", "max_image_tiles"])
+def test_p23_fails_a_provider_that_sends_an_image_past_its_pixel_or_tile_limit(
+    field: str,
+) -> None:
+    def make() -> SkipsOneImageLimit:
+        provider = SkipsOneImageLimit("leaf", [_IMAGES], _IMAGES)
+        provider.skipped = field
+        return provider
+
+    verdicts = _verdicts(provider_checks(make))
+    assert _ids(verdicts, "fail") == {"P23"}
+    assert field in (verdicts["P23"].reason or "")
+
+
+def test_p23_drives_the_pixel_and_tile_limits_each_with_an_image_past_it_alone() -> None:
+    drivers = {check: (images, caps) for check, images, caps in _image_drivers(_IMAGES, 0, [])}
+    [pixels] = drivers["max_image_pixels"][0]
+    [tiles] = drivers["max_image_tiles"][0]
+    width, height = _image_size(pixels.data) or (0, 0)
+    assert width * height > 3_000
+    assert min(width, height) >= 16
+    assert max(width, height) <= 64
+    # Each driver lifts the other limit, so only its own field refuses.
+    assert drivers["max_image_pixels"][1]["max_image_tiles"] is UNBOUNDED
+    assert drivers["max_image_tiles"][1]["max_image_pixels"] is UNBOUNDED
+    side = _image_size(tiles.data) or (0, 0)
+    assert _tiles(side, 16) > 8
+    assert min(side) >= 16
+    assert max(side) <= 64
 
 
 def _driven(record: Capabilities) -> tuple[list[str], list[str]]:
@@ -1469,6 +1529,8 @@ def test_p23_drives_neither_side_of_a_record_whose_minimum_side_is_above_its_max
                 "max_total_image_bytes": None,
                 "min_image_side": None,
                 "max_image_side": None,
+                "max_image_pixels": None,
+                "max_image_tiles": None,
                 "image_media_types": None,
             },
             id="all-unknown",
@@ -1596,6 +1658,8 @@ _OPEN = replace(
     max_image_bytes=UNBOUNDED,
     max_total_image_bytes=UNBOUNDED,
     max_image_side=UNBOUNDED,
+    max_image_pixels=UNBOUNDED,
+    max_image_tiles=UNBOUNDED,
     image_media_types=None,
 )
 """Every kind, images too, no cap and no known size limit: nothing in it to exceed."""

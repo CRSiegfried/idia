@@ -707,6 +707,8 @@ def test_composite_with_a_silently_truncating_member_and_an_unknown_limit_is_con
 
 def _imaging(name: str, **fields: Any) -> tuple[Scripted, Dispatcher]:
     fields.setdefault("max_image_side", UNBOUNDED)
+    fields.setdefault("max_image_pixels", UNBOUNDED)
+    fields.setdefault("max_image_tiles", UNBOUNDED)
     return _member(
         name,
         modalities=frozenset({"text", "image"}),
@@ -724,6 +726,8 @@ def test_composite_image_fields_are_the_most_restrictive_known_member_values() -
         max_total_image_bytes=None,
         min_image_side=280,
         max_image_side=1_568,
+        max_image_pixels=UNBOUNDED,
+        max_image_tiles=UNBOUNDED,
         image_media_types=frozenset({"image/png", "image/jpeg"}),
     )
     _, b = _imaging(
@@ -732,6 +736,8 @@ def test_composite_image_fields_are_the_most_restrictive_known_member_values() -
         max_total_image_bytes=8_000,
         min_image_side=None,
         max_image_side=2_000,
+        max_image_pixels=UNBOUNDED,
+        max_image_tiles=UNBOUNDED,
         image_media_types=frozenset({"image/png", "image/webp"}),
     )
     _, unknowing = _imaging(
@@ -740,6 +746,8 @@ def test_composite_image_fields_are_the_most_restrictive_known_member_values() -
         max_total_image_bytes=None,
         min_image_side=None,
         max_image_side=None,
+        max_image_pixels=None,
+        max_image_tiles=None,
         image_media_types=None,
     )
     # A member without images, its 0, 0, 0, a maximum side of 100 and empty set, bears on
@@ -749,6 +757,8 @@ def test_composite_image_fields_are_the_most_restrictive_known_member_values() -
         max_image_bytes=0,
         max_total_image_bytes=0,
         max_image_side=100,
+        max_image_pixels=UNBOUNDED,
+        max_image_tiles=UNBOUNDED,
         image_media_types=frozenset(),
     )
     for composite in (
@@ -810,6 +820,8 @@ def test_composite_extraction_fields_come_from_the_members_that_extract() -> Non
         max_images=UNBOUNDED,
         max_images_per_question=UNBOUNDED,
         max_image_side=UNBOUNDED,
+        max_image_pixels=UNBOUNDED,
+        max_image_tiles=UNBOUNDED,
         max_text_parts=0,
     )
     router = Router({"extraction": a, "noul": b, "choice": deciding, "score": seeing})
@@ -844,6 +856,8 @@ def test_composite_extraction_fields_come_from_the_members_that_extract() -> Non
         max_images=UNBOUNDED,
         max_images_per_question=UNBOUNDED,
         max_image_side=UNBOUNDED,
+        max_image_pixels=UNBOUNDED,
+        max_image_tiles=UNBOUNDED,
         max_text_parts=0,
     )
     assert Router({"noul": seeing, "choice": seeing_too}).capabilities.max_text_parts is None
@@ -907,6 +921,8 @@ def test_composite_image_carriers_follow_the_derived_modalities() -> None:
         max_images=UNBOUNDED,
         max_images_per_question=UNBOUNDED,
         max_image_side=UNBOUNDED,
+        max_image_pixels=UNBOUNDED,
+        max_image_tiles=UNBOUNDED,
     )
     _, b = _member("b")
     assert Router({"noul": a, "choice": b}).capabilities.image_carriers == frozenset({"parts"})
@@ -999,3 +1015,59 @@ def test_a_router_derives_its_members_lowered_limit() -> None:
     assert (raised.value.check, raised.value.limit) == ("max_input_tokens", 500)
     assert raised.value.off_features == frozenset()
     assert noul_leaf.calls == []
+
+
+# The image fields of the four leaves that take images, as their records state them.
+_SYSTEM_ONE_IMAGES: Final[dict[str, Any]] = {
+    "max_image_pixels": 2_458_624,
+    "max_image_tiles": UNBOUNDED,
+    "image_tile_side": None,
+}
+_OPENAI_IMAGES: Final[dict[str, Any]] = {
+    "max_image_pixels": None,
+    "max_image_tiles": 30_000,
+    "image_tile_side": 32,
+}
+_CLEF_IMAGES: Final[dict[str, Any]] = {
+    "max_image_pixels": 16_000_000,
+    "max_image_tiles": UNBOUNDED,
+    "image_tile_side": None,
+}
+_CLAIRIC_IMAGES: Final[dict[str, Any]] = {
+    "max_image_pixels": None,
+    "max_image_tiles": None,
+    "image_tile_side": None,
+}
+
+
+def _image_limits(*members: dict[str, Any]) -> list[tuple[object, object, object]]:
+    """The pixel, tile and tile-side fields a router and a fallback over ``members`` derive."""
+    dispatchers = [_imaging(f"m{i}", **fields)[1] for i, fields in enumerate(members)]
+    routed = Router({"noul": dispatchers[0], "choice": dispatchers[-1]}).capabilities
+    fallen = Fallback(dispatchers).capabilities
+    return [
+        (record.max_image_pixels, record.max_image_tiles, record.image_tile_side)
+        for record in (routed, fallen)
+    ]
+
+
+def test_a_composite_over_system_one_and_openai_carries_openais_tile_limit() -> None:
+    derived = _image_limits(_SYSTEM_ONE_IMAGES, _OPENAI_IMAGES)
+    assert derived == [(2_458_624, 30_000, 32)] * 2
+
+
+def test_a_composite_over_clef_and_system_one_has_no_tile_limit() -> None:
+    derived = _image_limits(_CLEF_IMAGES, _SYSTEM_ONE_IMAGES)
+    assert derived == [(2_458_624, UNBOUNDED, None)] * 2
+
+
+def test_a_composite_over_openai_and_clairic_knows_no_tile_limit() -> None:
+    derived = _image_limits(_OPENAI_IMAGES, _CLAIRIC_IMAGES)
+    assert derived == [(None, None, None)] * 2
+
+
+def test_a_composite_over_tile_limits_at_different_sides_knows_none() -> None:
+    other = {**_OPENAI_IMAGES, "max_image_tiles": 100, "image_tile_side": 28}
+    assert _image_limits(_OPENAI_IMAGES, other) == [(None, None, None)] * 2
+    same = {**_OPENAI_IMAGES, "max_image_tiles": 100}
+    assert _image_limits(_OPENAI_IMAGES, same) == [(None, 100, 32)] * 2

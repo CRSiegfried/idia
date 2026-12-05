@@ -586,13 +586,122 @@ def _image_media_type(  # pyright: ignore[reportUnusedFunction]
 
 
 def _image_size(data: bytes) -> tuple[int, int] | None:  # pyright: ignore[reportUnusedFunction]
-    """Width and height from a PNG's IHDR chunk or a JPEG's first start-of-frame segment,
-    or ``None`` when the bytes are neither or end before the size."""
+    """Width and height from a PNG's IHDR chunk, a JPEG's first start-of-frame segment or
+    a WebP's first chunk (``VP8``, ``VP8L`` or ``VP8X``), or ``None`` when the bytes are
+    none of these or end before the size."""
     if data.startswith(_PNG_SIGNATURE) and data[12:16] == b"IHDR" and len(data) >= 24:
         return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
     if data.startswith(_JPEG_SIGNATURE):
         return _jpeg_size(data)
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return _webp_size(data)
     return None
+
+
+def _webp_size(data: bytes) -> tuple[int, int] | None:
+    """A WebP's canvas from its first chunk: a lossy ``VP8`` frame header's 14-bit sides
+    after its start code, a lossless ``VP8L`` header's 14-bit sides less one after its
+    signature, or an extended ``VP8X`` header's 24-bit sides less one; ``None`` for any
+    other chunk, a missing start code or signature, or bytes that end before the size."""
+    chunk = data[12:16]
+    if chunk == b"VP8 ":
+        if len(data) < 30 or data[23:26] != b"\x9d\x01\x2a":
+            return None
+        width = int.from_bytes(data[26:28], "little") & 0x3FFF
+        height = int.from_bytes(data[28:30], "little") & 0x3FFF
+        return width, height
+    if chunk == b"VP8L":
+        if len(data) < 25 or data[20] != 0x2F:
+            return None
+        bits = int.from_bytes(data[21:25], "little")
+        return (bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1
+    if chunk == b"VP8X":
+        if len(data) < 30:
+            return None
+        width = int.from_bytes(data[24:27], "little") + 1
+        height = int.from_bytes(data[27:30], "little") + 1
+        return width, height
+    return None
+
+
+def _tiles(size: tuple[int, int], side: int) -> int:
+    """How many tiles of ``side`` pixels cover an image of ``size``, each side rounded up:
+    the one count of tiles, for Fit's limit and every leaf's estimate."""
+    width, height = size
+    return -(-width // side) * -(-height // side)
+
+
+def _scaled_up(size: tuple[int, int], area: int) -> tuple[int, int]:
+    """The sides an image of ``size`` under ``area`` pixels is scaled up to, its aspect
+    kept, each side rounded up: the least ``n`` with ``n * n * height >= area * width``
+    for the width, and the same for the height, in integers alone."""
+    width, height = size
+
+    def side(along: int, across: int) -> int:
+        n = math.isqrt(area * along // across)
+        while n * n * across < area * along:
+            n += 1
+        return n
+
+    return side(width, height), side(height, width)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _ImageCost:
+    """One image's tokens under a leaf's estimator, from the size Core's reader gives.
+
+    An image whose size cannot be read, or reads a side of 0, costs ``unreadable``.
+    Otherwise an image under ``scale_up_to_area`` pixels is first scaled up to that area,
+    its aspect kept and each side rounded up; its tiles of ``tile`` pixels are counted,
+    each side rounded up; the count is held to ``min_tiles`` and, when it is set, to
+    ``max_tiles``; and the image costs ``per_tile`` tokens a tile plus ``base``. Every
+    rounding is up, so an estimate errs high, and the arithmetic is in integers alone.
+    ``None`` for ``max_tiles`` or ``scale_up_to_area`` means the step is not applied, not
+    that it is unknown. Each leaf states every figure, measured, in its own estimator.
+    """
+
+    tile: int
+    per_tile: int
+    base: int
+    min_tiles: int
+    max_tiles: int | None
+    scale_up_to_area: int | None
+    unreadable: int
+
+    def __post_init__(self) -> None:
+        for name in ("tile", "per_tile", "base", "min_tiles", "unreadable"):
+            _check_int("_ImageCost", name, getattr(self, name))
+        for name in ("max_tiles", "scale_up_to_area"):
+            figure: object = getattr(self, name)
+            if figure is not None:
+                _check_int("_ImageCost", name, figure)
+        if self.tile < 1 or self.per_tile < 1:
+            raise ValueError("_ImageCost tile and per_tile must each be at least 1")
+        if self.base < 0 or self.min_tiles < 0 or self.unreadable < 0:
+            raise ValueError("_ImageCost base, min_tiles and unreadable must not be negative")
+        if self.max_tiles is not None and self.max_tiles < max(1, self.min_tiles):
+            raise ValueError("_ImageCost max_tiles must be at least 1 and at least min_tiles")
+        if self.scale_up_to_area is not None and self.scale_up_to_area < 1:
+            raise ValueError("_ImageCost scale_up_to_area must be at least 1")
+        if (
+            self.max_tiles is not None
+            and self.unreadable < self.base + self.per_tile * self.max_tiles
+        ):
+            raise ValueError(
+                "_ImageCost unreadable must be at least the cost of the most tiles it counts"
+            )
+
+    def tokens(self, size: tuple[int, int] | None) -> int:
+        """The image's tokens, from its size, or ``None`` when it cannot be read."""
+        if size is None or min(size) <= 0:
+            return self.unreadable
+        area = self.scale_up_to_area
+        if area is not None and size[0] * size[1] < area:
+            size = _scaled_up(size, area)
+        tiles = max(self.min_tiles, _tiles(size, self.tile))
+        if self.max_tiles is not None:
+            tiles = min(self.max_tiles, tiles)
+        return self.base + self.per_tile * tiles
 
 
 def _jpeg_size(data: bytes) -> tuple[int, int] | None:
@@ -1036,6 +1145,8 @@ _LIMIT_FIELDS: Final = (
     "max_image_bytes",
     "max_total_image_bytes",
     "max_image_side",
+    "max_image_pixels",
+    "max_image_tiles",
     "max_labels",
     "max_levels",
     "max_total_options",
@@ -1095,12 +1206,17 @@ class Capabilities:
     refuses a key outside ``opt_in_features``, a feature mapped to the empty set, and an
     enabled feature mapped to a kind not in ``kinds`` or a modality not in ``modalities``.
 
-    ``max_image_bytes``, ``max_total_image_bytes``, ``min_image_side``, ``max_image_side``
-    and ``image_media_types`` bear only on a state with an image. ``max_image_side`` is
-    held against each image's longer side in pixels. The media types are written
-    lower-case and canonical, and a leaf's record may not leave them empty beside the image
-    modality. A leaf's record may not declare a known ``min_image_side`` above a known
-    ``max_image_side``, which would refuse every image.
+    ``max_image_bytes``, ``max_total_image_bytes``, ``min_image_side``, ``max_image_side``,
+    ``max_image_pixels``, ``max_image_tiles`` and ``image_media_types`` bear only on a state
+    with an image. ``max_image_side`` is held against each image's longer side in pixels,
+    ``max_image_pixels`` against its width times its height, and ``max_image_tiles``
+    against its count of tiles of ``image_tile_side`` pixels, each side rounded up, all as
+    its header reads before any scaling the wire does. ``image_tile_side`` is not a limit:
+    it is at least 1 or ``None``, and a leaf's record with the image modality and a known
+    ``max_image_tiles`` above 0 needs it. The
+    media types are written lower-case and canonical, and a leaf's record may not leave
+    them empty beside the image modality. A leaf's record may not declare a known
+    ``min_image_side`` above a known ``max_image_side``, which would refuse every image.
 
     ``max_text_parts`` caps the state's text parts; a leaf's record may not declare 0
     beside the text modality. ``value_types`` holds the value types an ``extraction``
@@ -1137,6 +1253,9 @@ class Capabilities:
     min_levels: int | None
     min_image_side: int | None
     max_image_side: Limit
+    max_image_pixels: Limit
+    max_image_tiles: Limit
+    image_tile_side: int | None
     image_media_types: frozenset[str] | None
     value_types: frozenset[ValueType] | None
     list_value_types: frozenset[ValueType] | None
@@ -1178,6 +1297,23 @@ class Capabilities:
                     )
                 if isinstance(least, bool) or least < 0:
                     raise ValueError(f"Capabilities.{name} must be a non-negative int or None")
+        side = self.image_tile_side
+        if side is not None:
+            _check_int("Capabilities", "image_tile_side", side)
+            if side < 1:
+                raise ValueError("Capabilities.image_tile_side must be at least 1 or None")
+        tiles = self.max_image_tiles
+        if (
+            not self.composite
+            and "image" in self.modalities
+            and isinstance(tiles, int)
+            and tiles > 0
+            and side is None
+        ):
+            raise ValueError(
+                "max_image_tiles is known but image_tile_side is None; "
+                "a count of tiles needs the side it counts them at"
+            )
         _check_media_types(self)
         _check_image_caps(self)
         _check_value_types(self)
@@ -1256,10 +1392,11 @@ def _check_value_types(record: Capabilities) -> None:
 
 
 def _check_image_caps(record: Capabilities) -> None:
-    """Refuse, on a leaf's record, an image count, byte cap or maximum side of 0 beside the
-    image modality, and a known ``min_image_side`` above a known ``max_image_side``, each
-    of which would refuse every image; a composite's derived fields may do either, since
-    its own check never reads the image fields and a router's count is its members'."""
+    """Refuse, on a leaf's record, an image count, byte cap, maximum side, pixel cap or
+    tile cap of 0 beside the image modality, and a known ``min_image_side`` above a known
+    ``max_image_side``, each of which would refuse every image; a composite's derived
+    fields may do either, since its own check never reads the image fields and a router's
+    count is its members'."""
     if record.composite:
         return
     least, most = record.min_image_side, record.max_image_side
@@ -1276,6 +1413,8 @@ def _check_image_caps(record: Capabilities) -> None:
         "max_image_bytes",
         "max_total_image_bytes",
         "max_image_side",
+        "max_image_pixels",
+        "max_image_tiles",
     ):
         if getattr(record, name) == 0:
             raise ValueError(

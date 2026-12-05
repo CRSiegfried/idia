@@ -212,6 +212,8 @@ def test_a_kind_failure_names_the_keys_of_that_kind() -> None:
                 "modalities": frozenset({"text", "image"}),
                 "image_carriers": frozenset({"parts"}),
                 "max_image_side": UNBOUNDED,
+                "max_image_pixels": UNBOUNDED,
+                "max_image_tiles": UNBOUNDED,
                 "max_images": 2,
                 "max_images_per_question": 5,
             },
@@ -223,6 +225,8 @@ def test_a_kind_failure_names_the_keys_of_that_kind() -> None:
                 "modalities": frozenset({"text", "image"}),
                 "image_carriers": frozenset({"parts"}),
                 "max_image_side": UNBOUNDED,
+                "max_image_pixels": UNBOUNDED,
+                "max_image_tiles": UNBOUNDED,
                 "max_images": 5,
                 "max_images_per_question": 2,
             },
@@ -253,6 +257,8 @@ def test_image_without_a_carrier_does_not_fit() -> None:
             max_images=1,
             max_images_per_question=1,
             max_image_side=UNBOUNDED,
+            max_image_pixels=UNBOUNDED,
+            max_image_tiles=UNBOUNDED,
         )
     assert raised.value.check == "image_carriers"
     assert raised.value.observed == 1
@@ -268,6 +274,8 @@ def test_image_with_a_carrier_fits() -> None:
         max_images=1,
         max_images_per_question=1,
         max_image_side=UNBOUNDED,
+        max_image_pixels=UNBOUNDED,
+        max_image_tiles=UNBOUNDED,
     )
     assert _keys(plan) == [("q",)]
 
@@ -383,6 +391,8 @@ def test_limit_failure_still_names_every_off_feature() -> None:
         "max_images": UNBOUNDED,
         "max_images_per_question": UNBOUNDED,
         "max_image_side": UNBOUNDED,
+        "max_image_pixels": UNBOUNDED,
+        "max_image_tiles": UNBOUNDED,
     }
     with pytest.raises(DoesNotFit) as raised:
         _plan(_request(noul(), state=State(parts=(ImagePart(data=b"x"),))), **images)
@@ -488,6 +498,8 @@ _IMAGES: dict[str, Any] = {
     "max_total_image_bytes": UNBOUNDED,
     "min_image_side": 0,
     "max_image_side": UNBOUNDED,
+    "max_image_pixels": UNBOUNDED,
+    "max_image_tiles": UNBOUNDED,
     "image_media_types": frozenset({"image/png", "image/jpeg"}),
 }
 """A record that takes images and checks no image cap or side, only the media types."""
@@ -555,6 +567,102 @@ def test_an_image_side_past_max_image_side_does_not_fit_and_makes_no_call(
     assert leaf.calls == []
 
 
+def test_an_image_past_max_image_pixels_does_not_fit_and_makes_no_call() -> None:
+    record = capabilities(**_record(max_image_pixels=16_000_000), max_question_tokens=UNBOUNDED)
+    leaf = Scripted(capabilities=record, script=[], estimator=Linear())
+    at = ImagePart(data=png_header(4000, 4000))
+    past = ImagePart(data=png_header(4000, 4001))
+    with pytest.raises(DoesNotFit) as raised:
+        asyncio.run(Dispatcher(leaf).answer(_with(at, past)))
+    refused = raised.value
+    assert (refused.check, refused.observed, refused.limit) == (
+        "max_image_pixels",
+        16_004_000,
+        16_000_000,
+    )
+    assert refused.message == (
+        "image 1 is 4000 by 4001 px, 16004000 pixels: max_image_pixels is 16000000"
+    )
+    assert leaf.calls == []
+    assert _plan(_with(at), **_record(max_image_pixels=16_000_000)).outcome_warnings == ((),)
+
+
+def test_an_image_past_max_image_tiles_does_not_fit_and_makes_no_call() -> None:
+    tiled = {"max_image_tiles": 30_000, "image_tile_side": 32}
+    record = capabilities(**_record(**tiled), max_question_tokens=UNBOUNDED)
+    leaf = Scripted(capabilities=record, script=[], estimator=Linear())
+    # 5,536 is 173 tiles a side, 29,929 in all; a pixel wider is 174 by 173, 30,102.
+    at = ImagePart(data=png_header(5536, 5536))
+    past = ImagePart(data=png_header(5537, 5536))
+    with pytest.raises(DoesNotFit) as raised:
+        asyncio.run(Dispatcher(leaf).answer(_with(at, past)))
+    refused = raised.value
+    assert (refused.check, refused.observed, refused.limit) == ("max_image_tiles", 30_102, 30_000)
+    assert refused.message == (
+        "image 1 is 5537 by 5536 px, 30102 tiles of 32 px: max_image_tiles is 30000"
+    )
+    assert leaf.calls == []
+    assert _plan(_with(at), **_record(**tiled)).outcome_warnings == ((),)
+
+
+def test_the_size_limits_are_checked_side_then_pixels_then_tiles() -> None:
+    limits = {
+        "max_image_side": 100,
+        "max_image_pixels": 5_000,
+        "max_image_tiles": 4,
+        "image_tile_side": 32,
+    }
+    # Past all three: the side is named.
+    assert _refused(_with(ImagePart(data=png_header(101, 101))), **limits).check == "max_image_side"
+    # Within the side, past the pixels and the tiles: the pixels are named.
+    assert _refused(_with(ImagePart(data=png_header(100, 100))), **limits).check == (
+        "max_image_pixels"
+    )
+    # Within the side and the pixels, past the tiles: the tiles are named.
+    assert _refused(_with(ImagePart(data=png_header(100, 40))), **limits).check == (
+        "max_image_tiles"
+    )
+    # Every image is held to the pixels before any is held to the tiles.
+    refused = _refused(
+        _with(ImagePart(data=png_header(100, 40)), ImagePart(data=png_header(100, 100))), **limits
+    )
+    assert (refused.check, refused.observed) == ("max_image_pixels", 10_000)
+
+
+def test_an_unreadable_image_escapes_the_pixel_and_tile_limits_with_a_warning_each() -> None:
+    unreadable = ImagePart(data=b"\xff\xd8\xff\xda", media_type="image/jpeg")
+    plan = _plan(
+        _with(unreadable),
+        **_record(max_image_pixels=5_000, max_image_tiles=4, image_tile_side=32),
+    )
+    assert [(w.code, w.field, w.message) for w in plan.outcome_warnings[0]] == [
+        (
+            WARNING_UNCHECKED_LIMIT,
+            "max_image_pixels",
+            "the size of image 0 could not be read, so max_image_pixels was not checked",
+        ),
+        (
+            WARNING_UNCHECKED_LIMIT,
+            "max_image_tiles",
+            "the size of image 0 could not be read, so max_image_tiles was not checked",
+        ),
+    ]
+    # Unbounded, neither is checked or warned.
+    assert _plan(_with(unreadable), **_IMAGES).outcome_warnings == ((),)
+
+
+def test_a_webp_image_is_held_to_the_size_limits() -> None:
+    body = b"WEBPVP8X" + (10).to_bytes(4, "little") + bytes(4)
+    webp = b"RIFF" + (len(body) + 6).to_bytes(4, "little") + body
+    wide = webp + (4000 - 1).to_bytes(3, "little") + (4001 - 1).to_bytes(3, "little")
+    refused = _refused(
+        _with(ImagePart(data=wide)),
+        max_image_pixels=16_000_000,
+        image_media_types=frozenset({"image/webp"}),
+    )
+    assert (refused.check, refused.observed) == ("max_image_pixels", 16_004_000)
+
+
 def test_an_image_at_max_image_side_fits() -> None:
     plan = _plan(_with(ImagePart(data=png_header(1568, 1568))), **_record(max_image_side=1568))
     assert plan.outcome_warnings == ((),)
@@ -570,6 +678,8 @@ def test_an_image_past_both_sides_is_named_under_min_image_side() -> None:
         _with(ImagePart(data=png_header(1569, 280)), ImagePart(data=png_header(279, 280))),
         min_image_side=280,
         max_image_side=1568,
+        max_image_pixels=UNBOUNDED,
+        max_image_tiles=UNBOUNDED,
     )
     assert (refused.check, refused.observed) == ("min_image_side", 279)
 
@@ -681,6 +791,8 @@ def test_unknown_image_fields_pass_preflight_with_an_unchecked_limit_warning_onl
         "max_total_image_bytes": None,
         "min_image_side": None,
         "max_image_side": None,
+        "max_image_pixels": None,
+        "max_image_tiles": None,
         "image_media_types": None,
     }
     assert _plan(_request(noul()), **record).outcome_warnings == ((),)
@@ -693,6 +805,8 @@ def test_unknown_image_fields_pass_preflight_with_an_unchecked_limit_warning_onl
             "max_total_image_bytes",
             "min_image_side",
             "max_image_side",
+            "max_image_pixels",
+            "max_image_tiles",
             "image_media_types",
         ]
     ]
@@ -1169,6 +1283,8 @@ def test_body_bytes_are_measured_by_fit_including_the_questions() -> None:
         "max_images": 1,
         "max_images_per_question": 1,
         "max_image_side": UNBOUNDED,
+        "max_image_pixels": UNBOUNDED,
+        "max_image_tiles": UNBOUNDED,
     }
     state_bytes = 6 + len('{"a":[1,"é"]}'.encode()) + len(base64.b64encode(image.data))
     question_bytes = 1 + 3 + 1 + 3 + 1

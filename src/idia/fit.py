@@ -73,6 +73,7 @@ from idia.core import (
     _image_media_type,  # pyright: ignore[reportPrivateUsage]
     _image_size,  # pyright: ignore[reportPrivateUsage]
     _signature_media_type,  # pyright: ignore[reportPrivateUsage]
+    _tiles,  # pyright: ignore[reportPrivateUsage]
 )
 
 # ----------------------------------------------------------------------------------------
@@ -166,6 +167,8 @@ _WARNED: Final = (
     "max_total_image_bytes",
     "min_image_side",
     "max_image_side",
+    "max_image_pixels",
+    "max_image_tiles",
     "image_media_types",
     "max_labels",
     "max_levels",
@@ -433,9 +436,10 @@ class _Checker:
             self.images(_images(state))
 
     def images(self, images: Sequence[ImagePart]) -> None:
-        """Each image against the record's media types, byte caps, minimum side and maximum
-        side, the images counted from 0 among the state's images; an unknown field is not
-        checked, and an image whose size cannot be read is not checked against either side."""
+        """Each image against the record's media types, byte caps, minimum side, maximum
+        side, pixel cap and tile cap, in that order, the images counted from 0 among the
+        state's images; an unknown field is not checked, and an image whose size cannot be
+        read is not checked against the sides, the pixels or the tiles."""
         record = self.capabilities
         accepted = record.image_media_types
         if accepted is not None:
@@ -481,6 +485,36 @@ class _Checker:
                         "max_image_side",
                         max(side),
                         most,
+                    )
+        pixels = _known(record.max_image_pixels)
+        if pixels is not None:
+            for index, image in enumerate(images):
+                side = _image_size(image.data)
+                if side is not None and side[0] * side[1] > pixels:
+                    width, height = side
+                    raise self.fail(
+                        f"image {index} is {width} by {height} px, {width * height} pixels: "
+                        f"max_image_pixels is {pixels}",
+                        "max_image_pixels",
+                        width * height,
+                        pixels,
+                    )
+        tiles = _known(record.max_image_tiles)
+        tile = record.image_tile_side
+        if tiles is not None and tile is not None:
+            for index, image in enumerate(images):
+                side = _image_size(image.data)
+                if side is None:
+                    continue
+                count = _tiles(side, tile)
+                if count > tiles:
+                    width, height = side
+                    raise self.fail(
+                        f"image {index} is {width} by {height} px, {count} tiles of {tile} px: "
+                        f"max_image_tiles is {tiles}",
+                        "max_image_tiles",
+                        count,
+                        tiles,
                     )
 
     def keys(self, questions: Sequence[Question]) -> None:
@@ -904,6 +938,8 @@ def _unchecked(
         "max_total_image_bytes": images,
         "min_image_side": images,
         "max_image_side": images,
+        "max_image_pixels": images,
+        "max_image_tiles": images,
         "image_media_types": images,
         "max_input_tokens": True,
         "max_question_tokens": True,
@@ -952,19 +988,20 @@ def _unchecked(
 
 
 def _unread_sides(capabilities: Capabilities) -> list[str]:
-    """The side fields an image whose size cannot be read is not checked against: a
-    minimum side above 0, then a known maximum side."""
+    """The size fields an image whose size cannot be read is not checked against: a
+    minimum side above 0, then a known maximum side, pixel cap and tile cap."""
     sides: list[str] = []
     if capabilities.min_image_side:
         sides.append("min_image_side")
-    if _known(capabilities.max_image_side) is not None:
-        sides.append("max_image_side")
+    for name in ("max_image_side", "max_image_pixels", "max_image_tiles"):
+        if _known(getattr(capabilities, name)) is not None:
+            sides.append(name)
     return sides
 
 
 def _unreadable_sizes(capabilities: Capabilities, state: State) -> list[int]:
     """The indexes, among the state's images, of those whose size cannot be read, when
-    the record knows a minimum side above 0 or a maximum side; none otherwise."""
+    the record knows a size field to check them against; none otherwise."""
     if not _unread_sides(capabilities):
         return []
     return [i for i, image in enumerate(_images(state)) if _image_size(image.data) is None]

@@ -740,6 +740,8 @@ _IMAGE_FIELDS: Final = (
     "max_total_image_bytes",
     "min_image_side",
     "max_image_side",
+    "max_image_pixels",
+    "max_image_tiles",
     "image_media_types",
 )
 
@@ -756,13 +758,19 @@ async def _l31(harness: LeafHarness) -> str | None:
                 len(built.image_carriers) == 1,
                 f"{on}, it takes images by {len(built.image_carriers)} carriers, not one",
             )
-            for name in ("max_image_bytes", "max_total_image_bytes", "max_image_side"):
+            for name in (
+                "max_image_bytes",
+                "max_total_image_bytes",
+                "max_image_side",
+                "max_image_pixels",
+                "max_image_tiles",
+            ):
                 expect(getattr(built, name) != 0, f"{on}, it takes images but {name} is 0")
             continue
         expect(not built.image_carriers, f"{on}, it has an image carrier but no image modality")
         declared = tuple(getattr(built, name) for name in _IMAGE_FIELDS)
         # Each field is 0, or the empty set, or None where the leaf's author does not know it.
-        if all(value in (None, 0) for value in declared[:4]) and declared[4] in (
+        if all(value in (None, 0) for value in declared[:-1]) and declared[-1] in (
             None,
             frozenset(),
         ):
@@ -772,7 +780,7 @@ async def _l31(harness: LeafHarness) -> str | None:
         expect(
             bool(adding),
             f"{on}, it takes no images yet declares {shown}, "
-            "not 0, 0, 0, 0 and no types or unknown",
+            "not 0, 0, 0, 0, 0, 0 and no types or unknown",
         )
         wanted = harness.capabilities_for(features | {adding[0]})
         expect(

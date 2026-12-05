@@ -785,7 +785,9 @@ _MEASURED: Final = calibration.load("decisions")
 _COUNTED: Final = {m["name"]: m["input_tokens"] for m in _MEASURED if m["input_tokens"]}
 _REFUSED_SIDE: Final = "png-8192"
 """The card the wire refused as past its limit of 30,000 tiles of 32 pixels."""
-_KEPT: Final = [m["cassette"] for m in _MEASURED if m["cassette"] not in (None, _REFUSED_SIDE)]
+_REFUSED: Final = (_REFUSED_SIDE, "png-5568")
+"""Every card the wire refused, the 5,568-pixel one the least past the limit sent."""
+_KEPT: Final = [m["cassette"] for m in _MEASURED if m["cassette"] not in (None, *_REFUSED)]
 
 
 def test_the_estimate_covers_every_count_of_the_calibration_run() -> None:
@@ -799,7 +801,7 @@ def test_the_estimate_covers_every_count_of_the_calibration_run() -> None:
         assert calibration.digest("decisions", request) == measured["sha256"], measured["name"]
         used = measured["input_tokens"]
         if used is None:
-            assert measured["name"] == _REFUSED_SIDE
+            assert measured["name"] in _REFUSED
             continue
         estimate = estimator.estimate(request.state, request.questions)
         assert used <= estimate.tokens * (1 + estimate.margin), measured["name"]
@@ -835,6 +837,26 @@ def test_each_calibration_cassette_is_the_body_sent_and_its_count_covered(name: 
     assert measured["input_tokens"] <= estimate.tokens * (1 + estimate.margin)
 
 
+def test_the_wire_takes_29929_tiles_and_refuses_30276_where_fit_refuses() -> None:
+    """The wire counted the 5,536-pixel card, 173 tiles a side, and refused the 5,568-pixel
+    one, 174 a side, with 400 ``image_patch_limit_exceeded``: its limit lies between, and
+    the record's 30,000 tiles of 32 pixels with it. Fit refuses the second before any call,
+    and the estimate covers the first."""
+    assert _COUNTED["png-5536"] > 173 * 173
+    _, leaf, wire_request = _replay("calibration/png-5568")
+    error = _raised(leaf, wire_request)
+    assert (error.status_code, error.is_retryable, error.too_large) == (400, False, False)
+    assert "image_patch_limit_exceeded" in error.message
+    record = leaf.capabilities
+    assert (record.max_image_tiles, record.image_tile_side) == (30_000, 32)
+    request = Request(
+        state=wire_request.state, questions=wire_request.questions, deadline=Deadline.after(5)
+    )
+    with pytest.raises(DoesNotFit) as refused:
+        _preflight(request, record, leaf.estimator, Fail())
+    assert (refused.value.check, refused.value.observed) == ("max_image_tiles", 174 * 174)
+
+
 def test_an_image_costs_a_token_a_32_pixel_tile_and_50_more() -> None:
     """The wire counted the test card a token a 32 by 32 tile beyond a fixed part, PNG and
     JPEG alike, up to 4,096 pixels a side; the estimate charges the same tiles and 50 tokens
@@ -859,8 +881,9 @@ def test_an_image_costs_a_token_a_32_pixel_tile_and_50_more() -> None:
 
 def test_a_card_past_30000_tiles_is_refused_by_the_wire_not_marked_too_large() -> None:
     """The wire refused the 8,192-pixel card with 400 ``image_patch_limit_exceeded``, a
-    failure no split mends. No record field expresses a limit on an image's area, so
-    preflight lets it by, warning that ``max_image_side`` is unchecked."""
+    failure no split mends. Preflight now refuses that card on ``max_image_tiles`` before
+    any call, and lets a long thin image of few tiles by, warning that the side and the
+    pixels are unchecked."""
     wire, leaf, wire_request = _replay(f"calibration/{_REFUSED_SIDE}")
     error = _raised(leaf, wire_request)
     assert (error.status_code, error.is_retryable, error.too_large) == (400, False, False)
@@ -868,16 +891,23 @@ def test_a_card_past_30000_tiles_is_refused_by_the_wire_not_marked_too_large() -
     assert body_key(wire.body_sent) == body_key(
         load(DECISIONS_DIR, f"calibration/{_REFUSED_SIDE}")["request"]["body"]
     )
-    for state in (
-        wire_request.state,
-        State(parts=(ImagePart(data=png_header(8192, 64), media_type="image/png"),)),
-    ):
-        request = Request(state=state, questions=wire_request.questions, deadline=Deadline.after(5))
-        plan = _preflight(request, leaf.capabilities, leaf.estimator, Fail())
-        assert len(plan.wire_requests) == 1
-        [warnings] = plan.outcome_warnings
-        unchecked = [w for w in warnings if w.code == WARNING_UNCHECKED_LIMIT]
-        assert any("max_image_side" in (w.field or "") + w.message for w in unchecked)
+    request = Request(
+        state=wire_request.state, questions=wire_request.questions, deadline=Deadline.after(5)
+    )
+    with pytest.raises(DoesNotFit) as refused:
+        _preflight(request, leaf.capabilities, leaf.estimator, Fail())
+    assert (refused.value.check, refused.value.observed, refused.value.limit) == (
+        "max_image_tiles",
+        65_536,
+        30_000,
+    )
+    thin = State(parts=(ImagePart(data=png_header(8192, 64), media_type="image/png"),))
+    request = Request(state=thin, questions=wire_request.questions, deadline=Deadline.after(5))
+    plan = _preflight(request, leaf.capabilities, leaf.estimator, Fail())
+    assert len(plan.wire_requests) == 1
+    [warnings] = plan.outcome_warnings
+    unchecked = {w.field for w in warnings if w.code == WARNING_UNCHECKED_LIMIT}
+    assert {"max_image_side", "max_image_pixels"} <= unchecked
 
 
 def test_each_half_of_a_calibration_request_estimates_no_more_than_the_whole() -> None:

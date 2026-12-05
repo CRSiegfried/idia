@@ -25,6 +25,7 @@ from idia import (
     State,
     TextPart,
 )
+from idia.core import _ImageCost  # pyright: ignore[reportPrivateUsage]
 from idia.providers import _openai
 from idia.providers._openai import OpenAIEstimator, send
 from idia.providers.chat.openai import OpenAIChat
@@ -362,7 +363,7 @@ def test_the_estimate_counts_overhead_state_questions_and_images() -> None:
         per_question=7,
         state_chars=6,
         question_chars=4,
-        image_tokens=500,
+        image_rule=None,
         margin=0.2,
     )
     state = State(
@@ -374,7 +375,8 @@ def test_the_estimate_counts_overhead_state_questions_and_images() -> None:
     )
     alone = estimator.estimate(state, ())
     # 60 characters of quoted text and 8 of JSON: 68 / 6, rounded up.
-    assert alone.tokens == 100 + 12 + 500
+    # An estimator with no image rule costs an image nothing.
+    assert alone.tokens == 100 + 12
     assert alone.margin == 0.2
     question = Question(
         key="c", kind="choice", instruction="Which?", labels=(Label(name="a"), Label(name="b"))
@@ -384,16 +386,23 @@ def test_the_estimate_counts_overhead_state_questions_and_images() -> None:
     assert with_question.tokens == alone.tokens + 7 + -(-len(asked) // 4)
 
 
-def test_the_estimate_costs_an_image_by_its_tiles_when_given_a_tile() -> None:
+def test_the_estimate_costs_an_image_by_its_rule() -> None:
+    rule = _ImageCost(
+        tile=32,
+        per_tile=1,
+        base=50,
+        min_tiles=0,
+        max_tiles=30_000,
+        scale_up_to_area=None,
+        unreadable=30_050,
+    )
     estimator = OpenAIEstimator(
         overhead=10,
         per_question=0,
         state_chars=3.5,
         question_chars=4,
-        image_tokens=50,
+        image_rule=rule,
         margin=0.1,
-        image_tile=32,
-        image_tiles=30_000,
     )
     alone = estimator.estimate(State(parts=()), ()).tokens
     # 7 characters of quoted text at 3.5 a token: 2.
@@ -405,21 +414,6 @@ def test_the_estimate_costs_an_image_by_its_tiles_when_given_a_tile() -> None:
         assert estimator.estimate(state, ()).tokens == alone + 50 + 30_000
     huge = ImagePart(data=png_header(8192, 8192), media_type="image/png")
     assert estimator.estimate(State(parts=(huge,)), ()).tokens == alone + 50 + 30_000
-
-
-@pytest.mark.parametrize("side", [0, -1])
-def test_an_estimator_costing_tiles_needs_a_side_for_an_unread_image(side: int) -> None:
-    with pytest.raises(ValueError, match="image_tiles"):
-        OpenAIEstimator(
-            overhead=0,
-            per_question=0,
-            state_chars=4,
-            question_chars=4,
-            image_tokens=0,
-            margin=0.1,
-            image_tile=32,
-            image_tiles=side,
-        )
 
 
 # ----------------------------------------------------------------------------------------

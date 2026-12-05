@@ -875,6 +875,15 @@ def _derived(
     known_types = [
         record.image_media_types for record in imaging if record.image_media_types is not None
     ]
+    # A count of tiles compares only at one tile side: the smallest known count where the
+    # members that know theirs count at the same side; unknown where any member's count is
+    # unknown or the known ones differ in side; unbounded where every one is.
+    tile_limits = [record.max_image_tiles for record in imaging]
+    tiling = [record for record in imaging if isinstance(record.max_image_tiles, int)]
+    tile_sides = {record.image_tile_side for record in tiling}
+    tile_side = tile_sides.pop() if len(tile_sides) == 1 else None
+    if tiling and (tile_side is None or None in tile_limits):
+        tile_limits = [None]
     return Capabilities(
         kinds=kinds,
         modalities=modalities,
@@ -889,6 +898,9 @@ def _derived(
         max_image_bytes=_min_limit([record.max_image_bytes for record in imaging]),
         max_total_image_bytes=_min_limit([record.max_total_image_bytes for record in imaging]),
         max_image_side=_min_limit([record.max_image_side for record in imaging]),
+        max_image_pixels=_min_limit([record.max_image_pixels for record in imaging]),
+        max_image_tiles=_min_limit(tile_limits),
+        image_tile_side=tile_side if isinstance(_min_limit(tile_limits), int) else None,
         max_labels=_min_limit([record.max_labels for record in labels_from]),
         max_levels=_min_limit([record.max_levels for record in levels_from]),
         max_total_options=_min_limit([record.max_total_options for record in options_from]),

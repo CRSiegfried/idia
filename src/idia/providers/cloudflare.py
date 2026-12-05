@@ -45,6 +45,7 @@ from idia.core import (
     JsonPart,
     JsonValue,
     LabelAnswer,
+    Limit,
     MappedAnswer,
     Notice,
     NoulAnswer,
@@ -63,6 +64,7 @@ from idia.core import (
     WireResponse,
     _image_media_type,  # pyright: ignore[reportPrivateUsage]
     _image_size,  # pyright: ignore[reportPrivateUsage]
+    _ImageCost,  # pyright: ignore[reportPrivateUsage]
     _without_keys,  # pyright: ignore[reportPrivateUsage]
     unknown_options,
 )
@@ -189,6 +191,22 @@ _CLEF_MAX_PATCHES: Final = 1_024
 _CLEF_IMAGE_MARKERS: Final = 3
 _IMAGE_TOKENS: Final = _CLEF_MAX_PATCHES + _CLEF_IMAGE_MARKERS
 """A Clef image whose size cannot be read: the cap."""
+_CLEF_IMAGE: Final = _ImageCost(
+    tile=_CLEF_PATCH,
+    per_tile=1,
+    base=_CLEF_IMAGE_MARKERS,
+    min_tiles=_CLEF_MIN_PATCHES,
+    max_tiles=_CLEF_MAX_PATCHES,
+    scale_up_to_area=None,
+    unreadable=_IMAGE_TOKENS,
+)
+_MAX_IMAGE_PIXELS: Final = 16_000_000
+"""The most pixels Clef and clef-flash take in an image: Workers AI documents 16
+megapixels, read as 16,000,000, the lower of its two readings."""
+_CLEF_MAX_IMAGE_TILES: Final[Limit] = UNBOUNDED
+"""Clef refuses no image for its patches: it scales one past 1,024 down to them."""
+_CLAIRIC_MAX_IMAGE_PIXELS: Final[Limit] = None
+_CLAIRIC_MAX_IMAGE_TILES: Final[Limit] = None
 
 # Clairic's limit is per prompt, the state and its fields; the wire may send the state
 # again in further prompts, which ``input_tokens`` counts, but each prompt is bounded alone,
@@ -205,7 +223,7 @@ _IMAGE_TOKENS: Final = _CLEF_MAX_PATCHES + _CLEF_IMAGE_MARKERS
 # 65,000 pixels up to that area, keeping its aspect: 64 image tokens for a 64-pixel square,
 # 72 for 100 by 50, 100 for 320, 300 for 640 by 480 and 768 for 1,024 by 768. It scales a
 # larger one down, 1,521 tokens for a 2,048-pixel square, which the rule over-counts. An
-# image whose size its PNG or JPEG header gives is costed by that rule; any other is
+# image whose size its PNG, JPEG or WebP header gives is costed by that rule; any other is
 # costed as a 2,048-pixel square, 4,096 patches and the markers.
 _CLAIRIC_OVERHEAD: Final = 10
 _CLAIRIC_INSTRUCTION_COPIES: Final = 2
@@ -225,6 +243,15 @@ _CLAIRIC_LIST_TOKENS: Final = 1_350
 """The schema tokens of one list field, whatever its item type."""
 _CLAIRIC_IMAGE_TOKENS: Final = 4_098
 """An image whose size cannot be read: a 2,048-pixel square's patches and markers."""
+_CLAIRIC_IMAGE: Final = _ImageCost(
+    tile=_CLAIRIC_PATCH,
+    per_tile=1,
+    base=_CLAIRIC_IMAGE_MARKERS,
+    min_tiles=0,
+    max_tiles=None,
+    scale_up_to_area=_CLAIRIC_MIN_IMAGE_AREA,
+    unreadable=_CLAIRIC_IMAGE_TOKENS,
+)
 
 # The body limits. Workers AI documents a body limit of 13 MiB for Clef and 16 MiB for
 # Clairic; a calibration run had each route take a body of that size and one a byte larger.
@@ -316,6 +343,9 @@ def _clef_record(model: str) -> Capabilities:
         min_levels=2,
         min_image_side=None,
         max_image_side=None,
+        max_image_pixels=_MAX_IMAGE_PIXELS,
+        max_image_tiles=_CLEF_MAX_IMAGE_TILES,
+        image_tile_side=None,
         image_media_types=frozenset({"image/png", "image/jpeg", "image/webp"}),
         value_types=frozenset(),
         list_value_types=frozenset(),
@@ -357,6 +387,9 @@ def _clairic_record() -> Capabilities:
         min_levels=None,
         min_image_side=None,
         max_image_side=None,
+        max_image_pixels=_CLAIRIC_MAX_IMAGE_PIXELS,
+        max_image_tiles=_CLAIRIC_MAX_IMAGE_TILES,
+        image_tile_side=None,
         image_media_types=frozenset({"image/png", "image/jpeg", "image/webp"}),
         value_types=frozenset({"text", "number", "date", "time", "datetime", "duration"}),
         list_value_types=frozenset({"text", "number", "date"}),
@@ -409,14 +442,9 @@ def _as_text(value: JsonValue) -> str:
 
 
 def _clef_image_tokens(image: ImagePart) -> int:
-    """One image's tokens: where its PNG or JPEG header gives its size, its 32-pixel
+    """One image's tokens: where its PNG, JPEG or WebP header gives its size, its 32-pixel
     patches, each side rounded up, at least 64 and at most 1,024, plus 3; else the cap."""
-    size = _image_size(image.data)
-    if size is None or min(size) <= 0:
-        return _IMAGE_TOKENS
-    width, height = size
-    patches = math.ceil(width / _CLEF_PATCH) * math.ceil(height / _CLEF_PATCH)
-    return min(_CLEF_MAX_PATCHES, max(_CLEF_MIN_PATCHES, patches)) + _CLEF_IMAGE_MARKERS
+    return _CLEF_IMAGE.tokens(_image_size(image.data))
 
 
 def _clef_question_tokens(index: int, question: Question) -> int:
@@ -474,17 +502,10 @@ def _clairic_field_tokens(question: Question) -> int:
 
 
 def _clairic_image_tokens(image: ImagePart) -> int:
-    """One image's tokens: by Clairic's rule where its PNG or JPEG header gives its size,
+    """One image's tokens: by Clairic's rule where its PNG, JPEG or WebP header gives its size,
     one under 65,000 pixels scaled up to that area with its aspect kept, each side rounded
     up to whole 32-pixel patches, plus 2 markers; 4,098 where the size cannot be read."""
-    size = _image_size(image.data)
-    if size is None or min(size) <= 0:
-        return _CLAIRIC_IMAGE_TOKENS
-    width, height = size
-    scale = max(1.0, math.sqrt(_CLAIRIC_MIN_IMAGE_AREA / (width * height)))
-    across = math.ceil(math.ceil(width * scale) / _CLAIRIC_PATCH)
-    down = math.ceil(math.ceil(height * scale) / _CLAIRIC_PATCH)
-    return across * down + _CLAIRIC_IMAGE_MARKERS
+    return _CLAIRIC_IMAGE.tokens(_image_size(image.data))
 
 
 class _ClairicEstimator:

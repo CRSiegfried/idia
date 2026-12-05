@@ -129,6 +129,8 @@ _TAKES_IMAGES: Final[dict[str, Any]] = {
     "max_images": UNBOUNDED,
     "max_images_per_question": UNBOUNDED,
     "max_image_side": UNBOUNDED,
+    "max_image_pixels": UNBOUNDED,
+    "max_image_tiles": UNBOUNDED,
 }
 
 
@@ -166,7 +168,16 @@ def test_a_zero_max_images_with_the_image_modality_is_rejected_at_construction()
     assert derived.max_images == 0
 
 
-@pytest.mark.parametrize("name", ["max_image_bytes", "max_total_image_bytes", "max_image_side"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "max_image_bytes",
+        "max_total_image_bytes",
+        "max_image_side",
+        "max_image_pixels",
+        "max_image_tiles",
+    ],
+)
 def test_a_zero_image_byte_cap_or_side_with_the_image_modality_is_rejected_at_construction(
     name: str,
 ) -> None:
@@ -239,6 +250,38 @@ def test_both_value_type_sets_empty_beside_the_extraction_kind_is_rejected() -> 
     assert capabilities(
         kinds=extracting, value_types=frozenset(), list_value_types=frozenset(), composite=True
     )
+
+
+def test_capabilities_refuses_a_tile_limit_without_a_tile_side() -> None:
+    with pytest.raises(ValueError, match="image_tile_side is None"):
+        capabilities(**_TAKES_IMAGES | {"max_image_tiles": 30_000})
+    tiled = capabilities(**_TAKES_IMAGES | {"max_image_tiles": 30_000}, image_tile_side=32)
+    assert (tiled.max_image_tiles, tiled.image_tile_side) == (30_000, 32)
+    # Unbounded, unknown, a composite's or a record without images needs no side.
+    for tiles in (UNBOUNDED, None):
+        assert capabilities(**_TAKES_IMAGES | {"max_image_tiles": tiles}).image_tile_side is None
+    capabilities(**_TAKES_IMAGES | {"max_image_tiles": 30_000}, composite=True)
+    capabilities(max_image_tiles=30_000)
+
+
+def test_a_record_without_images_states_zero_pixels_zero_tiles_and_no_tile_side() -> None:
+    record = capabilities(max_image_pixels=0, max_image_tiles=0, image_tile_side=None)
+    assert "image" not in record.modalities
+    assert (record.max_image_pixels, record.max_image_tiles, record.image_tile_side) == (
+        0,
+        0,
+        None,
+    )
+
+
+@pytest.mark.parametrize(
+    ("side", "error"), [(0, ValueError), (-1, ValueError), (True, TypeError), (32.0, TypeError)]
+)
+def test_capabilities_refuses_a_tile_side_that_is_not_a_positive_int(
+    side: object, error: type[Exception]
+) -> None:
+    with pytest.raises(error, match="image_tile_side"):
+        capabilities(image_tile_side=side)
 
 
 def test_capabilities_refuses_a_min_image_side_above_max_image_side() -> None:
@@ -346,6 +389,8 @@ def test_enabled_feature_whose_kinds_are_not_declared_is_rejected_at_constructio
         max_images=UNBOUNDED,
         max_images_per_question=UNBOUNDED,
         max_image_side=UNBOUNDED,
+        max_image_pixels=UNBOUNDED,
+        max_image_tiles=UNBOUNDED,
         enabled_features=on,
         feature_kinds={"long-context": frozenset({"box"})},
         feature_modalities={"long-context": frozenset({"image"})},
@@ -1511,6 +1556,32 @@ def _segment(marker: int, payload: bytes) -> bytes:
     return bytes((0xFF, marker)) + (len(payload) + 2).to_bytes(2, "big") + payload
 
 
+def _webp(chunk: bytes, payload: bytes) -> bytes:
+    body = b"WEBP" + chunk + len(payload).to_bytes(4, "little") + payload
+    return b"RIFF" + len(body).to_bytes(4, "little") + body
+
+
+def _webp_lossy(
+    width: int, height: int, *, scale: int = 0, start: bytes = b"\x9d\x01\x2a"
+) -> bytes:
+    """A ``VP8`` chunk: a 3-byte frame tag, the start code, then 14-bit sides whose top
+    two bits are a scale the size ignores."""
+    sides = (width | scale).to_bytes(2, "little") + (height | scale).to_bytes(2, "little")
+    return _webp(b"VP8 ", b"\x00\x00\x00" + start + sides + bytes(4))
+
+
+def _webp_lossless(width: int, height: int, *, signature: int = 0x2F) -> bytes:
+    """A ``VP8L`` chunk: its signature, then the sides less one in 14 bits each."""
+    bits = (width - 1) | (height - 1) << 14
+    return _webp(b"VP8L", bytes((signature,)) + bits.to_bytes(4, "little") + bytes(4))
+
+
+def _webp_extended(width: int, height: int) -> bytes:
+    """A ``VP8X`` chunk: flags and reserved bytes, then the sides less one in 24 bits each."""
+    sides = (width - 1).to_bytes(3, "little") + (height - 1).to_bytes(3, "little")
+    return _webp(b"VP8X", bytes(4) + sides)
+
+
 _SOF = b"\x08" + (290).to_bytes(2, "big") + (300).to_bytes(2, "big") + b"\x03"
 _JFIF = _segment(0xE0, b"JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00")
 
@@ -1533,6 +1604,20 @@ _JFIF = _segment(0xE0, b"JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00")
         pytest.param(b"\xff\xd8" + _JFIF + b"\x00\x00\x00\x00", None, id="jpeg-no-marker"),
         pytest.param(b"\xff\xd8" + _segment(0xC0, _SOF)[:8], None, id="jpeg-frame-cut-short"),
         pytest.param(b"\xff\xd8" + _JFIF, None, id="jpeg-no-frame"),
+        pytest.param(_webp_lossy(300, 290), (300, 290), id="webp-lossy"),
+        pytest.param(_webp_lossy(0x3FFF, 1, scale=0xC000), (0x3FFF, 1), id="webp-lossy-scale-bits"),
+        pytest.param(_webp_lossless(300, 290), (300, 290), id="webp-lossless"),
+        pytest.param(_webp_lossless(16_384, 16_384), (16_384, 16_384), id="webp-lossless-widest"),
+        pytest.param(_webp_extended(300, 290), (300, 290), id="webp-extended"),
+        pytest.param(_webp_extended(16_777_216, 1), (16_777_216, 1), id="webp-extended-widest"),
+        pytest.param(_webp_lossy(300, 290)[:29], None, id="webp-lossy-cut-short"),
+        pytest.param(_webp_lossy(300, 290, start=b"\x00\x00\x00"), None, id="webp-no-start-code"),
+        pytest.param(_webp_lossless(300, 290)[:24], None, id="webp-lossless-cut-short"),
+        pytest.param(
+            _webp_lossless(300, 290, signature=0x2E), None, id="webp-lossless-no-signature"
+        ),
+        pytest.param(_webp_extended(300, 290)[:29], None, id="webp-extended-cut-short"),
+        pytest.param(b"RIFF\x00\x00\x00\x00WEBPALPH" + bytes(32), None, id="webp-other-chunk"),
     ],
 )
 def test_the_image_size_is_read_from_the_header(data: bytes, size: tuple[int, int] | None) -> None:
@@ -1745,3 +1830,99 @@ def test_a_value_sharing_its_parts_is_walked_once_per_part() -> None:
     looped.append(looped)
     with pytest.raises(ValueError, match=r"^JsonPart\.value\[1\] contains itself$"):
         core.JsonPart(value=cast(Any, looped))
+
+
+# ----------------------------------------------------------------------------------------
+# An image's cost
+# ----------------------------------------------------------------------------------------
+
+
+def _cost(**overrides: Any) -> Any:
+    figures: dict[str, Any] = {
+        "tile": 32,
+        "per_tile": 1,
+        "base": 0,
+        "min_tiles": 0,
+        "max_tiles": None,
+        "scale_up_to_area": None,
+        "unreadable": 1_000,
+    }
+    return core._ImageCost(**figures | overrides)
+
+
+def test_tiles_round_each_side_up() -> None:
+    assert core._tiles((32, 32), 32) == 1
+    assert core._tiles((33, 32), 32) == 2
+    assert core._tiles((65, 33), 32) == 6
+    assert core._tiles((1, 1), 28) == 1
+
+
+def test_an_image_costs_its_tiles_times_per_tile_plus_base() -> None:
+    assert _cost(per_tile=2, base=3).tokens((65, 33)) == 3 + 2 * 6
+
+
+def test_an_unreadable_or_empty_image_costs_the_unreadable_figure() -> None:
+    cost = _cost(unreadable=77)
+    assert cost.tokens(None) == 77
+    assert cost.tokens((0, 32)) == 77
+    assert cost.tokens((32, 0)) == 77
+
+
+def test_the_tile_count_is_held_to_its_least_and_most() -> None:
+    cost = _cost(base=3, min_tiles=64, max_tiles=1_024, unreadable=1_027)
+    assert cost.tokens((32, 32)) == 3 + 64
+    assert cost.tokens((320, 320)) == 3 + 100
+    assert cost.tokens((4096, 4096)) == 3 + 1_024
+
+
+def test_a_small_image_is_scaled_up_to_the_area_keeping_its_aspect() -> None:
+    cost = _cost(base=2, scale_up_to_area=65_000)
+    # A 64-pixel square scales to 255 by 255, 8 by 8 tiles.
+    assert cost.tokens((64, 64)) == 2 + 64
+    # 100 by 50 scales to 361 by 181, 12 by 6 tiles.
+    assert cost.tokens((100, 50)) == 2 + 72
+    assert cost.tokens((1024, 768)) == 2 + 768
+    # An image at or past the area is not scaled.
+    assert cost.tokens((2048, 2048)) == 2 + 4_096
+
+
+def test_scaling_up_rounds_each_side_up_exactly_in_integers() -> None:
+    for width, height in [(1, 1), (3, 7), (100, 50), (255, 254), (64, 64), (1, 64_999)]:
+        across, down = core._scaled_up((width, height), 65_000)
+        assert across * across * height >= 65_000 * width
+        assert (across - 1) ** 2 * height < 65_000 * width
+        assert down * down * width >= 65_000 * height
+        assert (down - 1) ** 2 * width < 65_000 * height
+
+
+def test_the_cost_never_falls_as_an_image_grows() -> None:
+    for cost in (
+        _cost(per_tile=2, unreadable=10**9),
+        _cost(base=3, min_tiles=64, max_tiles=1_024, unreadable=1_027),
+        _cost(base=2, scale_up_to_area=65_000, unreadable=10**9),
+    ):
+        for side in range(1, 600, 7):
+            assert cost.tokens((side + 1, side)) >= cost.tokens((side, side))
+            assert cost.tokens((side, side + 1)) >= cost.tokens((side, side))
+
+
+@pytest.mark.parametrize(
+    ("overrides", "error"),
+    [
+        ({"tile": 0}, ValueError),
+        ({"per_tile": 0}, ValueError),
+        ({"base": -1}, ValueError),
+        ({"min_tiles": -1}, ValueError),
+        ({"max_tiles": 0}, ValueError),
+        ({"min_tiles": 10, "max_tiles": 9}, ValueError),
+        ({"scale_up_to_area": 0}, ValueError),
+        ({"max_tiles": 100, "unreadable": 99}, ValueError),
+        ({"tile": True}, TypeError),
+        ({"max_tiles": 1.5}, TypeError),
+    ],
+)
+def test_an_image_cost_refuses_figures_that_cannot_hold(
+    overrides: dict[str, Any], error: type[Exception]
+) -> None:
+    with pytest.raises(error, match="_ImageCost"):
+        _cost(**overrides)

@@ -176,19 +176,23 @@ know it. Fit checks a number, skips `UNBOUNDED` silently, and skips `None` with 
 documentation or measure it against the real model: `UNBOUNDED` when the documentation
 states that there is no cap, `None` when neither tells you. Do not guess. `min_levels` and
 `min_image_side` are an `int` or `None`, never `UNBOUNDED`, and 0 there means no minimum.
-`max_image_side` is a limit like the others, held against each image's longer side; 0
-there refuses every image, so a leaf with the image modality may not declare it, and no
-leaf may declare a known `min_image_side` above a known `max_image_side`.
+`max_image_side` is a limit like the others, held against each image's longer side, and so
+are `max_image_pixels`, held against its width times its height, and `max_image_tiles`,
+held against its count of tiles of `image_tile_side` pixels, each side rounded up; 0 in
+any of the three refuses every image, so a leaf with the image modality may not declare it,
+and no leaf may declare a known `min_image_side` above a known `max_image_side`.
+`image_tile_side` is not a limit: state it, an `int` of at least 1, wherever a leaf with
+the image modality states a known `max_image_tiles` above 0, and `None` otherwise.
 
 What Fit does with each field:
 
 - `kinds` and `modalities`: a question of a kind not listed, or a state part (text, JSON or
   image) of a modality not listed, does not fit.
 - `image_carriers`, `max_images`, `max_images_per_question`, `max_image_bytes`,
-  `max_total_image_bytes`, `min_image_side`, `max_image_side` and `image_media_types`: the
-  images of a state.
-  A leaf without the image modality usually has no carrier, 0 for each limit and an empty
-  set of media types; it may state `None` where it does not know one, or the values a
+  `max_total_image_bytes`, `min_image_side`, `max_image_side`, `max_image_pixels`,
+  `max_image_tiles`, `image_tile_side` and `image_media_types`: the images of a state.
+  A leaf without the image modality usually has no carrier, 0 for each limit, no tile side
+  and an empty set of media types; it may state `None` where it does not know one, or the values a
   feature that adds images brings. Fit reads none of them without an image in the state.
 - `max_input_tokens`: each wire request's token estimate. `max_question_tokens`: the state
   with each one question.
@@ -263,6 +267,9 @@ CAPABILITIES = Capabilities(
     min_levels=0,
     min_image_side=0,
     max_image_side=0,
+    max_image_pixels=0,
+    max_image_tiles=0,
+    image_tile_side=None,
     image_media_types=frozenset(),
     value_types=frozenset({"text"}),
     list_value_types=frozenset({"text"}),

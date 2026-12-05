@@ -382,6 +382,22 @@ def test_clef_images_past_the_record_do_not_fit_and_make_no_call(
     assert wire.requests == []
 
 
+@pytest.mark.parametrize("model", ["clef", "clef-flash"])
+def test_a_clef_image_past_16_million_pixels_does_not_fit_and_makes_no_call(model: str) -> None:
+    wire = _Wire()
+    leaf = _clef(wire, model=model)
+    at = ImagePart(data=png_header(4000, 4000))
+    past = ImagePart(data=png_header(4000, 4001))
+    request = WireRequest(state=State(parts=(at, past)), questions=CLEF_QUESTIONS["noul"][:1])
+    refused = _refused_by_preflight(leaf, request)
+    assert (refused.check, refused.observed, refused.limit) == (
+        "max_image_pixels",
+        16_004_000,
+        16_000_000,
+    )
+    assert wire.requests == []
+
+
 @pytest.mark.parametrize(("images", "check"), _PAST_THE_RECORD)
 def test_clairic_images_past_the_record_do_not_fit_and_make_no_call(
     images: tuple[ImagePart, ...], check: str

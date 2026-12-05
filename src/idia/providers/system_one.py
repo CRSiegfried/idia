@@ -39,6 +39,7 @@ from idia.core import (
     JsonValue,
     Kind,
     LabelAnswer,
+    Limit,
     MappedAnswer,
     Notice,
     NoulAnswer,
@@ -56,6 +57,8 @@ from idia.core import (
     WireResponse,
     _image_media_type,  # pyright: ignore[reportPrivateUsage]
     _image_size,  # pyright: ignore[reportPrivateUsage]
+    _ImageCost,  # pyright: ignore[reportPrivateUsage]
+    _tiles,  # pyright: ignore[reportPrivateUsage]
     unknown_options,
 )
 from idia.providers.http import HttpLeaf, client_versions, wire_unreported
@@ -128,6 +131,9 @@ _MIN_IMAGE_SIDE: Final = 280
 _TILE_SIDE: Final = 28
 _TILE_TOKENS: Final = 2
 _MAX_IMAGE_SIDE: Final = 1_568
+_MAX_IMAGE_PIXELS: Final[Limit] = 2_458_624
+"""The most pixels the wire documents an image may hold, the area of a 1,568-pixel square."""
+_MAX_IMAGE_TILES: Final[Limit] = UNBOUNDED
 
 
 # The token limits, each the round figure the largest count answered reached, measured on
@@ -189,6 +195,9 @@ def _record(model: str, *, long_context: bool, images: bool) -> Capabilities:
         min_levels=1,
         min_image_side=_MIN_IMAGE_SIDE,
         max_image_side=_MAX_IMAGE_SIDE,
+        max_image_pixels=_MAX_IMAGE_PIXELS,
+        max_image_tiles=_MAX_IMAGE_TILES,
+        image_tile_side=None,
         image_media_types=frozenset({"image/png", "image/jpeg"}),
         value_types=frozenset(),
         list_value_types=frozenset(),
@@ -282,15 +291,23 @@ class _Counts:
 _LETTERS: Final = re.compile(r"[A-Za-z ]")
 
 
+_IMAGE: Final = _ImageCost(
+    tile=_TILE_SIDE,
+    per_tile=_TILE_TOKENS,
+    base=0,
+    min_tiles=0,
+    max_tiles=None,
+    scale_up_to_area=None,
+    unreadable=_TILE_TOKENS * _tiles((_MAX_IMAGE_SIDE, _MAX_IMAGE_SIDE), _TILE_SIDE),
+)
+"""An image's cost: 2 tokens a 28 by 28 tile, a part tile whole; an image whose size
+cannot be read, or whose header reads a side of 0, the cost of a square at
+``_MAX_IMAGE_SIDE``, the side the record declares."""
+
+
 def _image_tokens(image: ImagePart) -> int:
-    """An image's cost: 2 tokens a 28 by 28 tile, a part tile whole; an image whose size
-    cannot be read, or whose header reads a side of 0, the cost of a square at
-    ``_MAX_IMAGE_SIDE``, the side the record declares."""
-    size = _image_size(image.data)
-    if size is None or 0 in size:
-        size = (_MAX_IMAGE_SIDE, _MAX_IMAGE_SIDE)
-    width, height = size
-    return _TILE_TOKENS * -(-width // _TILE_SIDE) * -(-height // _TILE_SIDE)
+    """An image's cost under ``_IMAGE``, from the size Core's reader gives."""
+    return _IMAGE.tokens(_image_size(image.data))
 
 
 def _sent(value: JsonValue) -> str:

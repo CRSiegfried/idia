@@ -109,6 +109,9 @@ def _record() -> Capabilities:
         min_levels=1,
         min_image_side=0,
         max_image_side=0,
+        max_image_pixels=0,
+        max_image_tiles=0,
+        image_tile_side=None,
         image_media_types=frozenset(),
         value_types=frozenset(),
         list_value_types=frozenset(),
@@ -209,7 +212,7 @@ class OpenAIChat(OpenAILeafBase):
             per_question=0,
             state_chars=_STATE_CHARS_PER_TOKEN,
             question_chars=_CHARS_PER_TOKEN,
-            image_tokens=0,
+            image_rule=None,
             margin=_MARGIN,
         )
 

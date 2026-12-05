@@ -36,6 +36,7 @@ from idia.core import (
     TokenEstimate,
     Usage,
     _image_size,  # pyright: ignore[reportPrivateUsage]
+    _ImageCost,  # pyright: ignore[reportPrivateUsage]
     _without_keys,  # pyright: ignore[reportPrivateUsage]
 )
 from idia.providers import http
@@ -266,14 +267,9 @@ def _measurable(value: object) -> object:
 class OpenAIEstimator:
     """Characters of JSON per token: ``overhead`` tokens, the state's text at
     ``state_chars`` characters a token, ``per_question`` tokens for each question and its
-    JSON at ``question_chars``, and ``image_tokens`` per image, with ``margin`` the
-    fraction preflight adds.
-
-    With ``image_tile`` an image also costs a token for each ``image_tile`` by
-    ``image_tile`` tile of its size, a part tile whole, counting at most ``image_tiles``
-    tiles; an image whose size cannot be read, or reads a side of 0, costs
-    ``image_tokens`` and ``image_tiles``, which must then be positive: building with
-    ``image_tile`` and no ``image_tiles`` raises ``ValueError``.
+    JSON at ``question_chars``, and each image by ``image_rule`` from the size Core's
+    reader gives, with ``margin`` the fraction preflight adds. ``image_rule`` is ``None``
+    only for a leaf whose record takes no images, and an image then costs nothing.
 
     A text part is measured as its text, a JSON part as its JSON, and each question as its
     kind, instruction and labels written as JSON, so text outside ASCII is over-counted, on
@@ -287,31 +283,20 @@ class OpenAIEstimator:
         per_question: int,
         state_chars: float,
         question_chars: float,
-        image_tokens: int,
+        image_rule: _ImageCost | None,
         margin: float,
-        image_tile: int = 0,
-        image_tiles: int = 0,
     ) -> None:
-        if image_tile > 0 and image_tiles <= 0:
-            raise ValueError("an estimator that costs images by their tiles needs image_tiles")
         self.overhead = overhead
         self.per_question = per_question
         self.state_chars = state_chars
         self.question_chars = question_chars
-        self.image_tokens = image_tokens
+        self.image_rule = image_rule
         self.margin = margin
-        self.image_tile = image_tile
-        self.image_tiles = image_tiles
 
     def _image(self, data: bytes) -> int:
-        if not self.image_tile:
-            return self.image_tokens
-        size = _image_size(data)
-        if size is None or 0 in size:
-            return self.image_tokens + self.image_tiles
-        width, height = size
-        tiles = -(-width // self.image_tile) * -(-height // self.image_tile)
-        return self.image_tokens + min(tiles, self.image_tiles)
+        if self.image_rule is None:
+            return 0
+        return self.image_rule.tokens(_image_size(data))
 
     def estimate(self, state: State, questions: Sequence[Question]) -> TokenEstimate:
         state_chars = 0
