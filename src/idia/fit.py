@@ -500,8 +500,10 @@ class _Checker:
                         pixels,
                     )
         tiles = _known(record.max_image_tiles)
-        tile = record.image_tile_side
-        if tiles is not None and tile is not None:
+        if tiles is not None:
+            # Core refuses a count above 0 without its side on every record; a count of 0
+            # refuses every image at whatever side it is counted.
+            tile = record.image_tile_side or 1
             for index, image in enumerate(images):
                 side = _image_size(image.data)
                 if side is None:

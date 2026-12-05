@@ -64,7 +64,17 @@ from idia import (
     core,
 )
 from idia.core import _without_keys  # pyright: ignore[reportPrivateUsage]
-from tests._support import FixedEstimator, capabilities, choice, noul, png_header, text_state
+from tests._support import (
+    FixedEstimator,
+    capabilities,
+    choice,
+    noul,
+    png_header,
+    text_state,
+    webp_extended,
+    webp_lossless,
+    webp_lossy,
+)
 
 # ----------------------------------------------------------------------------------------
 # Capabilities
@@ -257,11 +267,15 @@ def test_capabilities_refuses_a_tile_limit_without_a_tile_side() -> None:
         capabilities(**_TAKES_IMAGES | {"max_image_tiles": 30_000})
     tiled = capabilities(**_TAKES_IMAGES | {"max_image_tiles": 30_000}, image_tile_side=32)
     assert (tiled.max_image_tiles, tiled.image_tile_side) == (30_000, 32)
-    # Unbounded, unknown, a composite's or a record without images needs no side.
+    # Unbounded, unknown or 0 needs no side.
     for tiles in (UNBOUNDED, None):
         assert capabilities(**_TAKES_IMAGES | {"max_image_tiles": tiles}).image_tile_side is None
-    capabilities(**_TAKES_IMAGES | {"max_image_tiles": 30_000}, composite=True)
-    capabilities(max_image_tiles=30_000)
+    assert capabilities(max_image_tiles=0).image_tile_side is None
+    # A known count above 0 needs it on every record, a composite's or one without images.
+    with pytest.raises(ValueError, match="image_tile_side is None"):
+        capabilities(**_TAKES_IMAGES | {"max_image_tiles": 30_000}, composite=True)
+    with pytest.raises(ValueError, match="image_tile_side is None"):
+        capabilities(max_image_tiles=30_000)
 
 
 def test_a_record_without_images_states_zero_pixels_zero_tiles_and_no_tile_side() -> None:
@@ -1556,32 +1570,6 @@ def _segment(marker: int, payload: bytes) -> bytes:
     return bytes((0xFF, marker)) + (len(payload) + 2).to_bytes(2, "big") + payload
 
 
-def _webp(chunk: bytes, payload: bytes) -> bytes:
-    body = b"WEBP" + chunk + len(payload).to_bytes(4, "little") + payload
-    return b"RIFF" + len(body).to_bytes(4, "little") + body
-
-
-def _webp_lossy(
-    width: int, height: int, *, scale: int = 0, start: bytes = b"\x9d\x01\x2a"
-) -> bytes:
-    """A ``VP8`` chunk: a 3-byte frame tag, the start code, then 14-bit sides whose top
-    two bits are a scale the size ignores."""
-    sides = (width | scale).to_bytes(2, "little") + (height | scale).to_bytes(2, "little")
-    return _webp(b"VP8 ", b"\x00\x00\x00" + start + sides + bytes(4))
-
-
-def _webp_lossless(width: int, height: int, *, signature: int = 0x2F) -> bytes:
-    """A ``VP8L`` chunk: its signature, then the sides less one in 14 bits each."""
-    bits = (width - 1) | (height - 1) << 14
-    return _webp(b"VP8L", bytes((signature,)) + bits.to_bytes(4, "little") + bytes(4))
-
-
-def _webp_extended(width: int, height: int) -> bytes:
-    """A ``VP8X`` chunk: flags and reserved bytes, then the sides less one in 24 bits each."""
-    sides = (width - 1).to_bytes(3, "little") + (height - 1).to_bytes(3, "little")
-    return _webp(b"VP8X", bytes(4) + sides)
-
-
 _SOF = b"\x08" + (290).to_bytes(2, "big") + (300).to_bytes(2, "big") + b"\x03"
 _JFIF = _segment(0xE0, b"JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00")
 
@@ -1604,19 +1592,19 @@ _JFIF = _segment(0xE0, b"JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00")
         pytest.param(b"\xff\xd8" + _JFIF + b"\x00\x00\x00\x00", None, id="jpeg-no-marker"),
         pytest.param(b"\xff\xd8" + _segment(0xC0, _SOF)[:8], None, id="jpeg-frame-cut-short"),
         pytest.param(b"\xff\xd8" + _JFIF, None, id="jpeg-no-frame"),
-        pytest.param(_webp_lossy(300, 290), (300, 290), id="webp-lossy"),
-        pytest.param(_webp_lossy(0x3FFF, 1, scale=0xC000), (0x3FFF, 1), id="webp-lossy-scale-bits"),
-        pytest.param(_webp_lossless(300, 290), (300, 290), id="webp-lossless"),
-        pytest.param(_webp_lossless(16_384, 16_384), (16_384, 16_384), id="webp-lossless-widest"),
-        pytest.param(_webp_extended(300, 290), (300, 290), id="webp-extended"),
-        pytest.param(_webp_extended(16_777_216, 1), (16_777_216, 1), id="webp-extended-widest"),
-        pytest.param(_webp_lossy(300, 290)[:29], None, id="webp-lossy-cut-short"),
-        pytest.param(_webp_lossy(300, 290, start=b"\x00\x00\x00"), None, id="webp-no-start-code"),
-        pytest.param(_webp_lossless(300, 290)[:24], None, id="webp-lossless-cut-short"),
+        pytest.param(webp_lossy(300, 290), (300, 290), id="webp-lossy"),
+        pytest.param(webp_lossy(0x3FFF, 1, scale=0xC000), (0x3FFF, 1), id="webp-lossy-scale-bits"),
+        pytest.param(webp_lossless(300, 290), (300, 290), id="webp-lossless"),
+        pytest.param(webp_lossless(16_384, 16_384), (16_384, 16_384), id="webp-lossless-widest"),
+        pytest.param(webp_extended(300, 290), (300, 290), id="webp-extended"),
+        pytest.param(webp_extended(16_777_216, 1), (16_777_216, 1), id="webp-extended-widest"),
+        pytest.param(webp_lossy(300, 290)[:29], None, id="webp-lossy-cut-short"),
+        pytest.param(webp_lossy(300, 290, start=b"\x00\x00\x00"), None, id="webp-no-start-code"),
+        pytest.param(webp_lossless(300, 290)[:24], None, id="webp-lossless-cut-short"),
         pytest.param(
-            _webp_lossless(300, 290, signature=0x2E), None, id="webp-lossless-no-signature"
+            webp_lossless(300, 290, signature=0x2E), None, id="webp-lossless-no-signature"
         ),
-        pytest.param(_webp_extended(300, 290)[:29], None, id="webp-extended-cut-short"),
+        pytest.param(webp_extended(300, 290)[:29], None, id="webp-extended-cut-short"),
         pytest.param(b"RIFF\x00\x00\x00\x00WEBPALPH" + bytes(32), None, id="webp-other-chunk"),
     ],
 )
@@ -1868,6 +1856,20 @@ def test_an_unreadable_or_empty_image_costs_the_unreadable_figure() -> None:
     assert cost.tokens((32, 0)) == 77
 
 
+@pytest.mark.parametrize(
+    "data",
+    [
+        pytest.param(webp_lossy(0, 290), id="lossy"),
+        pytest.param(webp_lossy(300, 0), id="lossy-height"),
+    ],
+)
+def test_a_webp_reading_a_side_of_0_costs_the_unreadable_figure(data: bytes) -> None:
+    size = core._image_size(data)
+    assert size is not None
+    assert 0 in size
+    assert _cost(unreadable=77).tokens(size) == 77
+
+
 def test_the_tile_count_is_held_to_its_least_and_most() -> None:
     cost = _cost(base=3, min_tiles=64, max_tiles=1_024, unreadable=1_027)
     assert cost.tokens((32, 32)) == 3 + 64
@@ -1895,7 +1897,7 @@ def test_scaling_up_rounds_each_side_up_exactly_in_integers() -> None:
         assert (down - 1) ** 2 * width < 65_000 * height
 
 
-def test_the_cost_never_falls_as_an_image_grows() -> None:
+def test_the_cost_never_falls_as_a_square_image_grows_by_a_side() -> None:
     for cost in (
         _cost(per_tile=2, unreadable=10**9),
         _cost(base=3, min_tiles=64, max_tiles=1_024, unreadable=1_027),

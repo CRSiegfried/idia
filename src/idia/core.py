@@ -692,7 +692,8 @@ class _ImageCost:
             )
 
     def tokens(self, size: tuple[int, int] | None) -> int:
-        """The image's tokens, from its size, or ``None`` when it cannot be read."""
+        """The image's tokens from its size; ``unreadable`` where the size is ``None`` or reads
+        a side of 0."""
         if size is None or min(size) <= 0:
             return self.unreadable
         area = self.scale_up_to_area
@@ -1212,11 +1213,11 @@ class Capabilities:
     ``max_image_pixels`` against its width times its height, and ``max_image_tiles``
     against its count of tiles of ``image_tile_side`` pixels, each side rounded up, all as
     its header reads before any scaling the wire does. ``image_tile_side`` is not a limit:
-    it is at least 1 or ``None``, and a leaf's record with the image modality and a known
-    ``max_image_tiles`` above 0 needs it. The
-    media types are written lower-case and canonical, and a leaf's record may not leave
-    them empty beside the image modality. A leaf's record may not declare a known
-    ``min_image_side`` above a known ``max_image_side``, which would refuse every image.
+    it is at least 1 or ``None``, and any record with a known ``max_image_tiles`` above 0
+    needs it, a composite's included. The media types are written lower-case and
+    canonical, and a leaf's record may not leave them empty beside the image modality. A
+    leaf's record may not declare a known ``min_image_side`` above a known
+    ``max_image_side``, which would refuse every image.
 
     ``max_text_parts`` caps the state's text parts; a leaf's record may not declare 0
     beside the text modality. ``value_types`` holds the value types an ``extraction``
@@ -1303,13 +1304,7 @@ class Capabilities:
             if side < 1:
                 raise ValueError("Capabilities.image_tile_side must be at least 1 or None")
         tiles = self.max_image_tiles
-        if (
-            not self.composite
-            and "image" in self.modalities
-            and isinstance(tiles, int)
-            and tiles > 0
-            and side is None
-        ):
+        if isinstance(tiles, int) and tiles > 0 and side is None:
             raise ValueError(
                 "max_image_tiles is known but image_tile_side is None; "
                 "a count of tiles needs the side it counts them at"

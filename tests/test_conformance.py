@@ -1504,6 +1504,25 @@ def test_p23_drives_max_image_side_only_as_far_as_a_jpeg_header_holds() -> None:
     assert "max_image_side" in checks
 
 
+def test_p23_notes_a_pixel_limit_no_image_within_the_sides_breaks() -> None:
+    # A 64-pixel square holds 4,096 pixels: none within the sides holds more.
+    checks, notes = _driven(replace(_IMAGES, max_image_side=64, max_image_pixels=4096))
+    assert "max_image_pixels" not in checks
+    assert notes == [
+        "max_image_pixels 4096 was not driven: no image within the sides holds more pixels"
+    ]
+
+
+def test_p23_notes_a_tile_limit_no_square_within_the_sides_breaks() -> None:
+    # A 64-pixel square holds 16 tiles of 16: one more a side is 80 pixels, past the side.
+    record = replace(_IMAGES, max_image_side=64, image_tile_side=16, max_image_tiles=16)
+    checks, notes = _driven(record)
+    assert "max_image_tiles" not in checks
+    assert notes == [
+        "max_image_tiles 16 was not driven: no square within the sides holds more tiles"
+    ]
+
+
 def test_p23_drives_neither_side_of_a_record_whose_minimum_side_is_above_its_maximum() -> None:
     crossed = replace(_IMAGES, min_image_side=1200, max_image_side=1000, composite=True)
     checks, notes = _driven(crossed)
@@ -1552,7 +1571,15 @@ def test_l31_fails_a_leaf_without_images_that_declares_an_unbounded_image_cap() 
 
 
 @pytest.mark.parametrize(
-    "field", ["max_image_bytes", "max_total_image_bytes", "min_image_side", "max_image_side"]
+    "field",
+    [
+        "max_image_bytes",
+        "max_total_image_bytes",
+        "min_image_side",
+        "max_image_side",
+        "max_image_pixels",
+        "max_image_tiles",
+    ],
 )
 def test_l31_fails_a_leaf_without_images_that_declares_image_fields(field: str) -> None:
     # A minimum side needs a maximum that is not below it, or the record is refused.
@@ -1562,7 +1589,10 @@ def test_l31_fails_a_leaf_without_images_that_declares_image_fields(field: str) 
 
 
 def _unbounded_side(field: str) -> dict[str, object]:
-    return {"max_image_side": None} if field == "min_image_side" else {}
+    if field == "min_image_side":
+        return {"max_image_side": None}
+    # A count of tiles needs the side it counts them at, or the record is refused.
+    return {"image_tile_side": 16} if field == "max_image_tiles" else {}
 
 
 @pytest.mark.parametrize("first", [0, 1], ids=["image-member-first", "text-member-first"])

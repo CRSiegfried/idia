@@ -947,9 +947,9 @@ def _image_drivers(
             )
     tiles, tile = record.max_image_tiles, record.image_tile_side
     if build is not None and isinstance(tiles, int) and tile is not None and not crossed:
-        # A square of one tile more a side than the cap's root.
-        side = (math.isqrt(tiles) + 1) * tile
-        if least <= side <= edge:
+        # A square of one tile more a side than the cap's root, at least the minimum side.
+        side = max((math.isqrt(tiles) + 1) * tile, least)
+        if side <= edge:
             caps = {**room, "max_image_pixels": UNBOUNDED}
             drivers.append(("max_image_tiles", (ImagePart(data=build(side, side)),), caps))
         else:

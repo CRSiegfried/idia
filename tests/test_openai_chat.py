@@ -20,6 +20,7 @@ from openai import AsyncOpenAI
 
 import idia
 from idia import (
+    UNBOUNDED,
     WARNING_LABEL_ABSENT_FROM_LOGPROBS,
     WARNING_NO_SNAPSHOT,
     Deadline,
@@ -416,6 +417,9 @@ def test_a_logprob_above_zero_on_the_wire_is_that_questions_fault() -> None:
         },
         {"max_image_bytes": 1024},
         {"max_image_side": None},
+        {"max_image_pixels": None},
+        {"max_image_tiles": UNBOUNDED},
+        {"image_tile_side": 32},
         {"image_media_types": None},
     ],
     ids=[
@@ -428,6 +432,9 @@ def test_a_logprob_above_zero_on_the_wire_is_that_questions_fault() -> None:
         "image-modality",
         "image-bytes",
         "image-side",
+        "image-pixels",
+        "image-tiles",
+        "image-tile-side",
         "image-types",
     ],
 )

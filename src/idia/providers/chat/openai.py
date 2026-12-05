@@ -152,15 +152,18 @@ def _check_record(record: Capabilities) -> None:
             ("max_levels must be at most 20", _within_top_k(record.max_levels)),
             ("the modalities must not include image", "image" not in record.modalities),
             (
-                "the image fields must be 0, 0, 0, 0 and no media types",
+                "the image fields must be 0, 0, 0, 0, 0, 0, no tile side and no media types",
                 (
                     record.max_image_bytes,
                     record.max_total_image_bytes,
                     record.min_image_side,
                     record.max_image_side,
+                    record.max_image_pixels,
+                    record.max_image_tiles,
+                    record.image_tile_side,
                     record.image_media_types,
                 )
-                == (0, 0, 0, 0, frozenset()),
+                == (0, 0, 0, 0, 0, 0, None, frozenset()),
             ),
         )
         if not holds

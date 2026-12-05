@@ -192,3 +192,27 @@ def png_header(width: int = 320, height: int = 320, size: int | None = None) -> 
         assert size >= len(data), f"a PNG header is {len(data)} bytes"
         data += bytes(size - len(data))
     return data
+
+
+def _webp(chunk: bytes, payload: bytes) -> bytes:
+    body = b"WEBP" + chunk + len(payload).to_bytes(4, "little") + payload
+    return b"RIFF" + len(body).to_bytes(4, "little") + body
+
+
+def webp_lossy(width: int, height: int, *, scale: int = 0, start: bytes = b"\x9d\x01\x2a") -> bytes:
+    """A ``VP8`` chunk: a 3-byte frame tag, the start code, then 14-bit sides whose top
+    two bits are a scale the size ignores."""
+    sides = (width | scale).to_bytes(2, "little") + (height | scale).to_bytes(2, "little")
+    return _webp(b"VP8 ", b"\x00\x00\x00" + start + sides + bytes(4))
+
+
+def webp_lossless(width: int, height: int, *, signature: int = 0x2F) -> bytes:
+    """A ``VP8L`` chunk: its signature, then the sides less one in 14 bits each."""
+    bits = (width - 1) | (height - 1) << 14
+    return _webp(b"VP8L", bytes((signature,)) + bits.to_bytes(4, "little") + bytes(4))
+
+
+def webp_extended(width: int, height: int) -> bytes:
+    """A ``VP8X`` chunk: flags and reserved bytes, then the sides less one in 24 bits each."""
+    sides = (width - 1).to_bytes(3, "little") + (height - 1).to_bytes(3, "little")
+    return _webp(b"VP8X", bytes(4) + sides)

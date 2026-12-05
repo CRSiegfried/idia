@@ -126,7 +126,7 @@ from tests._http import (
     record_cassette,
     replay_headers,
 )
-from tests._support import json_state, past_build, png_header, surrogate_state
+from tests._support import json_state, past_build, png_header, surrogate_state, webp_lossy
 from tests._system_one_cases import png
 from tests.test_cloudflare_live import _check, _keep_gone
 
@@ -380,6 +380,24 @@ def test_clef_images_past_the_record_do_not_fit_and_make_no_call(
     request = WireRequest(state=State(parts=images), questions=CLEF_QUESTIONS["noul"][:1])
     assert _refused_by_preflight(_clef(wire), request).check == check
     assert wire.requests == []
+
+
+def test_a_clef_image_whose_size_cannot_be_read_warns_of_the_sides_and_pixels_alone() -> None:
+    unreadable = ImagePart(data=b"\x89PNG\r\n\x1a\n", media_type="image/png")
+    request = Request(
+        state=State(parts=(unreadable,)),
+        questions=CLEF_QUESTIONS["noul"][:1],
+        deadline=Deadline.after(5),
+    )
+    [warnings] = Dispatcher(_clef(_Wire())).plan(request).outcome_warnings
+    assert [w.field for w in warnings] == ["min_image_side", "max_image_side", "max_image_pixels"]
+    assert "could not be read, so max_image_pixels" in warnings[2].message
+
+
+def test_a_readable_webp_is_costed_by_its_size() -> None:
+    webp = ImagePart(data=webp_lossy(320, 320))
+    assert _clef_image_tokens(webp) == 10 * 10 + 3
+    assert _clairic_image_tokens(webp) == 10 * 10 + 2
 
 
 @pytest.mark.parametrize("model", ["clef", "clef-flash"])
@@ -1000,6 +1018,25 @@ def test_every_cassettes_body_is_within_its_measure_and_the_allowance() -> None:
         checked += 1
     assert skipped == []
     assert checked == 48
+
+
+_FLOOR_SIZES: Final = [
+    (width, height)
+    for width in (1, 2, 7, 8, 9, 31, 32, 33, 64, 100, 255, 256, 320, 1024, 4096, 65_000)
+    for height in (1, 2, 8, 33, 255, 1024, 65_000)
+]
+"""Sizes from a pixel to past the scale-up area, thin ones among them, both ways round."""
+
+
+def test_every_images_token_cost_is_at_least_the_floor_its_entry_needs() -> None:
+    """An image's entry adds at most 54 bytes, which 11 tokens pay for at 5 a token; every
+    size costs at least 67 on Clef and 66 on Clairic."""
+    entry = len(',"images":[{"content_type":"image/webp","base64":""}]')
+    assert entry <= 11 * _BYTES_PER_TOKEN
+    for width, height in _FLOOR_SIZES:
+        data = png_header(width, height)
+        assert _clef_image_tokens(ImagePart(data=data)) >= 67, (width, height)
+        assert _clairic_image_tokens(ImagePart(data=data)) >= 66, (width, height)
 
 
 def test_an_images_token_cost_covers_the_bytes_its_entry_adds() -> None:

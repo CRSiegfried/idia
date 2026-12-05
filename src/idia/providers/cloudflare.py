@@ -200,7 +200,7 @@ _CLEF_IMAGE: Final = _ImageCost(
     scale_up_to_area=None,
     unreadable=_IMAGE_TOKENS,
 )
-_MAX_IMAGE_PIXELS: Final = 16_000_000
+_CLEF_MAX_IMAGE_PIXELS: Final = 16_000_000
 """The most pixels Clef and clef-flash take in an image: Workers AI documents 16
 megapixels, read as 16,000,000, the lower of its two readings."""
 _CLEF_MAX_IMAGE_TILES: Final[Limit] = UNBOUNDED
@@ -247,7 +247,8 @@ _CLAIRIC_IMAGE: Final = _ImageCost(
     tile=_CLAIRIC_PATCH,
     per_tile=1,
     base=_CLAIRIC_IMAGE_MARKERS,
-    min_tiles=0,
+    # An image scaled up to 65,000 pixels covers at least 64 patches of 1,024 pixels.
+    min_tiles=64,
     max_tiles=None,
     scale_up_to_area=_CLAIRIC_MIN_IMAGE_AREA,
     unreadable=_CLAIRIC_IMAGE_TOKENS,
@@ -343,7 +344,7 @@ def _clef_record(model: str) -> Capabilities:
         min_levels=2,
         min_image_side=None,
         max_image_side=None,
-        max_image_pixels=_MAX_IMAGE_PIXELS,
+        max_image_pixels=_CLEF_MAX_IMAGE_PIXELS,
         max_image_tiles=_CLEF_MAX_IMAGE_TILES,
         image_tile_side=None,
         image_media_types=frozenset({"image/png", "image/jpeg", "image/webp"}),

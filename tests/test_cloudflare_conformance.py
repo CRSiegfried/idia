@@ -392,8 +392,9 @@ def test_every_recorded_clairic_answer_carries_its_stored_figures_where_the_wire
 
 
 def test_each_recorded_success_plans_one_wire_request_warned_only_of_unknown_image_limits() -> None:
-    """One wire request each, and no warnings but the two a state with an image carries:
-    ``min_image_side`` and ``max_image_side`` are unknown on both leaves."""
+    """One wire request each, and no warnings but those a state with an image carries:
+    ``min_image_side`` and ``max_image_side`` are unknown on both leaves, and
+    ``max_image_pixels`` and ``max_image_tiles`` on Clairic as well."""
     for leaf, cassettes in (
         (Clef(account_id=ACCOUNT, api_token=TOKEN), _successes(clef_dir("clef"))),
         (

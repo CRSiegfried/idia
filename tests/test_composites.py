@@ -1061,9 +1061,15 @@ def test_a_composite_over_clef_and_system_one_has_no_tile_limit() -> None:
     assert derived == [(2_458_624, UNBOUNDED, None)] * 2
 
 
-def test_a_composite_over_openai_and_clairic_knows_no_tile_limit() -> None:
+def test_a_composite_over_openai_and_clairic_carries_openais_tile_limit() -> None:
+    # A known count beats Clairic's unknown one, as for any limit.
     derived = _image_limits(_OPENAI_IMAGES, _CLAIRIC_IMAGES)
-    assert derived == [(None, None, None)] * 2
+    assert derived == [(None, 30_000, 32)] * 2
+
+
+def test_a_composite_whose_members_know_no_tile_limit_derives_none_or_unbounded() -> None:
+    assert _image_limits(_CLEF_IMAGES, _CLAIRIC_IMAGES) == [(16_000_000, None, None)] * 2
+    assert _image_limits(_CLAIRIC_IMAGES, _CLAIRIC_IMAGES) == [(None, None, None)] * 2
 
 
 def test_a_composite_over_tile_limits_at_different_sides_knows_none() -> None:

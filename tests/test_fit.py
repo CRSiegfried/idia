@@ -55,6 +55,9 @@ from ._support import (
     png_header,
     score,
     text_state,
+    webp_extended,
+    webp_lossless,
+    webp_lossy,
 )
 
 
@@ -651,16 +654,23 @@ def test_an_unreadable_image_escapes_the_pixel_and_tile_limits_with_a_warning_ea
     assert _plan(_with(unreadable), **_IMAGES).outcome_warnings == ((),)
 
 
-def test_a_webp_image_is_held_to_the_size_limits() -> None:
-    body = b"WEBPVP8X" + (10).to_bytes(4, "little") + bytes(4)
-    webp = b"RIFF" + (len(body) + 6).to_bytes(4, "little") + body
-    wide = webp + (4000 - 1).to_bytes(3, "little") + (4001 - 1).to_bytes(3, "little")
+@pytest.mark.parametrize(
+    ("data", "observed"),
+    [
+        pytest.param(webp_lossy(4000, 4001), 16_004_000, id="lossy"),
+        pytest.param(webp_lossless(4000, 4001), 16_004_000, id="lossless"),
+        pytest.param(webp_extended(4000, 4001), 16_004_000, id="extended"),
+    ],
+)
+def test_a_webp_image_is_held_to_the_size_limits(data: bytes, observed: int) -> None:
     refused = _refused(
-        _with(ImagePart(data=wide)),
+        _with(ImagePart(data=data)),
         max_image_pixels=16_000_000,
         image_media_types=frozenset({"image/webp"}),
     )
-    assert (refused.check, refused.observed) == ("max_image_pixels", 16_004_000)
+    assert (refused.check, refused.observed) == ("max_image_pixels", observed)
+    fits = _with(ImagePart(data=webp_lossless(4000, 4000)))
+    _plan(fits, **_record(max_image_pixels=16_000_000, image_media_types=frozenset({"image/webp"})))
 
 
 def test_an_image_at_max_image_side_fits() -> None:

@@ -855,6 +855,11 @@ def test_the_wire_takes_29929_tiles_and_refuses_30276_where_fit_refuses() -> Non
     with pytest.raises(DoesNotFit) as refused:
         _preflight(request, record, leaf.estimator, Fail())
     assert (refused.value.check, refused.value.observed) == ("max_image_tiles", 174 * 174)
+    [counted] = [m for m in _MEASURED if m["name"] == "png-5536"]
+    within = calibration.wire_request(counted["parameters"])
+    request = Request(state=within.state, questions=within.questions, deadline=Deadline.after(5))
+    plan = _preflight(request, record, leaf.estimator, Fail())
+    assert len(plan.wire_requests) == 1
 
 
 def test_an_image_costs_a_token_a_32_pixel_tile_and_50_more() -> None:

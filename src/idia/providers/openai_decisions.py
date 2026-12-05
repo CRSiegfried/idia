@@ -86,8 +86,10 @@ _QUESTION_CHARS_PER_TOKEN: Final = 4
 _IMAGE_TOKENS: Final = 50
 _IMAGE_TILE: Final = 32
 _MAX_IMAGE_TILES: Final = 30_000
-"""The most 32 by 32 tiles the wire takes in an image: past them it refuses the request
-with 400 ``image_patch_limit_exceeded``, as it refused an 8,192-pixel square."""
+"""The wire's stated limit of 30,000 patches, 32 pixels a side: it counted a 5,536-pixel
+square and refused a 5,568-pixel one with 400 ``image_patch_limit_exceeded``. Fit counts a
+part tile whole, so its count is never fewer than the wire's, and an image near the limit
+with a part tile errs on the safe side."""
 _IMAGE_RULE: Final = _ImageCost(
     tile=_IMAGE_TILE,
     per_tile=1,
