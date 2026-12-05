@@ -270,10 +270,10 @@ class OpenAIEstimator:
     fraction preflight adds.
 
     With ``image_tile`` an image also costs a token for each ``image_tile`` by
-    ``image_tile`` tile of its size, a part tile whole; an image whose size cannot be read,
-    counting at most ``image_tiles`` tiles; an image whose size cannot be read, or reads a
-    side of 0, costs ``image_tokens`` and ``image_tiles``, which must then be positive:
-    building with ``image_tile`` and no ``image_tiles`` raises ``ValueError``.
+    ``image_tile`` tile of its size, a part tile whole, counting at most ``image_tiles``
+    tiles; an image whose size cannot be read, or reads a side of 0, costs
+    ``image_tokens`` and ``image_tiles``, which must then be positive: building with
+    ``image_tile`` and no ``image_tiles`` raises ``ValueError``.
 
     A text part is measured as its text, a JSON part as its JSON, and each question as its
     kind, instruction and labels written as JSON, so text outside ASCII is over-counted, on
