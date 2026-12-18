@@ -190,7 +190,7 @@ It does the checking, packing and retrying in one place and leaves the answers a
 
 | Name | Extra | Kinds | Claims calibrated |
 |---|---|---|---|
-| `system-one` | `system-one` | `noul`, `choice`, `score`; with `images=True`, `box` too on `jev-1.14.0` and `jev-preview` | yes |
+| `system-one` | `system-one` | `noul`, `choice`, `score`; with `images=True`, `box` too on `jev-1.14.0` and `jev-1.16.0` | yes |
 | `openai-decisions` | `openai` | `noul`, `choice`, `score` | no |
 | `openai-chat` | `openai` | `noul`, `choice`, `score` | no |
 | `cloudflare-clef` | `cloudflare` | `noul`, `choice`, `score` | no |

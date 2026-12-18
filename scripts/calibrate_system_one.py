@@ -112,8 +112,9 @@ _LONG_SECONDS: Final = 600.0
 """The deadline of one call sent with a feature on: a body near 262,000 tokens is slow."""
 _LONG_REQUEST_CANDIDATES: Final = (262_000, 262_144, 262_400)
 """The candidate request limits with the long-context header: the documented "262K"."""
-_LONG_QUESTION_ABOVE: Final = (65_536, 131_072, 262_000, 262_144)
-"""The candidate per-question limits with the header, should it lift the limit."""
+_LONG_QUESTION_ABOVE: Final = (65_536, 131_072, 262_000, 262_144, 262_400)
+"""The candidate per-question limits with the header, should it lift the limit: those of a
+request among them, since one question may be answered a little past 262,144."""
 _LONG_QUESTION_BELOW: Final = (32_000, 32_768)
 """The candidate per-question limits with the header, should it leave the limit as it is."""
 _LONG_STATES: Final = {

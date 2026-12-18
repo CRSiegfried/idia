@@ -6,10 +6,11 @@ single-question requests and the failure (eleven score levels, one past the wire
 and then what the record and the estimator are set from: for ``jev-1.13.0`` a request one
 over the token limit and an image sent with the images header; for ``jev-1.14.0`` the
 image request's questions asked again without the image, so the image's token cost is the
-difference. ``jev-1.14.0`` is also recorded with both headers, as ``SystemOne(images=True)``
-sends by default. Two more are recorded once each, skipped when their cassettes exist: the
-minimum-side probe on ``jev-1.14.0``, sent outside the leaf, and a box question asked
-through ``idia.provider``. A credentials failure stops the run at its first call.
+difference. ``jev-1.14.0`` and ``jev-1.16.0`` are also recorded with both headers, as
+``SystemOne(images=True)`` sends by default. Two more are recorded once per model that
+takes ``box``, skipped when their cassettes exist: the minimum-side probe, sent outside the
+leaf, and a box question asked through ``idia.provider``. A credentials failure stops the
+run at its first call.
 """
 
 from __future__ import annotations
@@ -38,12 +39,15 @@ from idia import (
 from idia.providers.system_one import (
     DEFAULT_BASE_URL,
     SystemOne,
+    SystemOneModel,
     _body,  # pyright: ignore[reportPrivateUsage]
 )
 from tests._http import RecordingTransport, record_cassette, write_cassette
 from tests._system_one_cases import (
+    BOX_MODELS,
     BOX_PROOF,
     BOX_PROOF_REQUEST,
+    EARLIER,
     ELEVEN_LEVELS,
     FAILURE,
     IMAGE_SIDE_PROBES,
@@ -53,6 +57,7 @@ from tests._system_one_cases import (
     WORDING,
     Configuration,
     check_red_square,
+    images_of,
     side_probe,
     side_probe_path,
     wording_request,
@@ -152,22 +157,33 @@ def test_live_jev_1_13_0() -> None:
 
 
 def test_live_jev_1_14_0() -> None:
-    asyncio.run(_run(WITH_IMAGES))
-    with_image = WITH_IMAGES.wire_request("noul")
+    earlier = EARLIER[0]
+    asyncio.run(_run(earlier))
+    with_image = earlier.wire_request("noul")
     text_only = WireRequest(
         state=State(parts=with_image.state.parts[:1]), questions=with_image.questions
     )
-    plain = Configuration(WITH_IMAGES.model, frozenset())
+    plain = Configuration(earlier.model, frozenset())
     asyncio.run(_record(plain, "probe-noul-text", text_only))
 
 
 def test_live_jev_1_14_0_images_and_long_context() -> None:
+    """What ``SystemOne(model="jev-1.14.0", images=True)`` sends by default: both headers."""
+    asyncio.run(_run(EARLIER[1]))
+
+
+def test_live_jev_1_16_0() -> None:
+    """Its image cost is measured by the calibration run's image sizes, not by a probe."""
+    asyncio.run(_run(WITH_IMAGES))
+
+
+def test_live_jev_1_16_0_images_and_long_context() -> None:
     """What ``SystemOne(images=True)`` sends by default: both headers."""
     asyncio.run(_run(IMAGES_BY_DEFAULT))
 
 
 @pytest.mark.parametrize(
-    "configuration", [TEXT_ONLY, WITH_IMAGES, IMAGES_BY_DEFAULT], ids=lambda c: c.id
+    "configuration", [TEXT_ONLY, WITH_IMAGES, IMAGES_BY_DEFAULT, *EARLIER], ids=lambda c: c.id
 )
 def test_live_wording(configuration: Configuration) -> None:
     """A described ``noul`` and a structured instruction in one call, recorded once per
@@ -177,18 +193,19 @@ def test_live_wording(configuration: Configuration) -> None:
     asyncio.run(_record(configuration, WORDING, wording_request()))
 
 
+@pytest.mark.parametrize("model", BOX_MODELS)
 @pytest.mark.parametrize(("width", "height"), IMAGE_SIDE_PROBES)
-def test_live_jev_1_14_0_image_side(width: int, height: int) -> None:
+def test_live_image_side(width: int, height: int, model: str) -> None:
     """One probe of the minimum image side, sent outside the leaf, which would refuse the
-    sizes below it. Recorded once: skipped when its cassette exists."""
-    path = side_probe_path(width, height)
+    sizes below it. Recorded once per model: skipped when its cassette exists."""
+    path = side_probe_path(model, width, height)
     if path.exists():
         pytest.skip("each image-side probe is recorded once; its cassette exists")
-    status = asyncio.run(_probe(WITH_IMAGES, path, side_probe(width, height)))
+    status = asyncio.run(_probe(images_of(model), path, side_probe(width, height)))
     print(f"{width}x{height}: HTTP {status}")
 
 
-async def _box_through_provider(path: Path) -> Response:
+async def _box_through_provider(model: SystemOneModel, path: Path) -> Response:
     """One box question asked through ``idia.provider``, over a recording client;
     its cassette is written only when the wire answered and the box passes
     :func:`check_red_square`, so a wrong box is never kept."""
@@ -196,7 +213,7 @@ async def _box_through_provider(path: Path) -> Response:
     async with httpx2.AsyncClient(transport=recorder, timeout=None) as client:
         provider = idia.provider(
             "system-one",
-            model="jev-1.14.0",
+            model=model,
             images=True,
             long_context=False,
             api_key=_key(),
@@ -214,9 +231,9 @@ async def _box_through_provider(path: Path) -> Response:
             error = failed.response.outcomes[0].error
             status = error.status_code if error is not None else None
             pytest.fail(f"the box request failed: HTTP {status}; nothing kept")
-    check_red_square(response)
+    check_red_square(response, model)
     [(request, http_response, content)] = recorder.exchanges
-    named = _leaf(WITH_IMAGES, None)
+    named = _leaf(images_of(model), None)
     write_cassette(
         path,
         leaf=named,
@@ -230,10 +247,11 @@ async def _box_through_provider(path: Path) -> Response:
     return response
 
 
-def test_live_jev_1_14_0_box_through_the_provider() -> None:
-    """``box`` answered through the public entry point, recorded once."""
-    path = WITH_IMAGES.directory / f"{BOX_PROOF}.json"
+@pytest.mark.parametrize("model", BOX_MODELS)
+def test_live_box_through_the_provider(model: SystemOneModel) -> None:
+    """``box`` answered through the public entry point, recorded once per model."""
+    path = images_of(model).directory / f"{BOX_PROOF}.json"
     if path.exists():
         pytest.skip("the box proof is recorded once; its cassette exists")
-    response = asyncio.run(_box_through_provider(path))
+    response = asyncio.run(_box_through_provider(model, path))
     print(response.answers, response.outcomes[0].request_id)
