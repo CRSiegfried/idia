@@ -32,6 +32,7 @@ from idia import (
     TextPart,
     WireRequest,
 )
+from idia.providers.system_one import SystemOneModel
 from tests._http import features_dir
 
 CASSETTES: Final = Path(__file__).parent / "cassettes" / "system-one"
@@ -146,7 +147,8 @@ IMAGE_SIDE_PROBES: Final[tuple[tuple[int, int], ...]] = (
     (280, 320),
     (320, 280),
 )
-"""The minimum-side probe's sizes, width by height, in the order sent to ``jev-1.14.0``."""
+"""The minimum-side probe's sizes, width by height, in the order sent to each pinned model
+that takes ``box``."""
 
 
 def side_probe(width: int, height: int) -> WireRequest:
@@ -160,7 +162,7 @@ def side_probe(width: int, height: int) -> WireRequest:
 
 BOX_PROOF: Final = "provider-box_red"
 """The cassette of the box proof: the test card and one box question, asked through
-``idia.provider("system-one", model="jev-1.14.0", images=True)``."""
+``idia.provider("system-one", model=..., images=True)`` of each of :data:`BOX_MODELS`."""
 BOX_PROOF_REQUEST: Final = WireRequest(state=PICTURE, questions=PICTURE_QUESTIONS["box"][:1])
 
 
@@ -169,9 +171,9 @@ def _holds(box: Box, at: float) -> bool:
     return box.top <= at <= box.bottom and box.left <= at <= box.right
 
 
-def check_red_square(response: Response) -> None:
+def check_red_square(response: Response, model: str) -> None:
     """The box proof's answer: a box on the red square, which spans 0.25 to 0.5 of each
-    side, that holds its centre and not the blue square's, from a pinned snapshot."""
+    side, that holds its centre and not the blue square's, from the pinned ``model``."""
     [answer] = response.answers.values()
     assert isinstance(answer, BoxAnswer), answer
     box = answer.region
@@ -182,7 +184,7 @@ def check_red_square(response: Response) -> None:
     assert answer.confidence is None or 0 <= answer.confidence <= 1, answer.confidence
     [outcome] = response.outcomes
     assert outcome.error is None, outcome.error
-    assert outcome.snapshot == "jev-1.14.0"
+    assert outcome.snapshot == model
     assert outcome.request_id
 
 
@@ -245,19 +247,35 @@ class Configuration:
         }
 
 
+BOX_MODELS: Final[tuple[SystemOneModel, ...]] = ("jev-1.14.0", "jev-1.16.0")
+"""The models that take ``box`` with the images feature: pinned snapshots, never an alias."""
+
 TEXT_ONLY: Final = Configuration("jev-1.13.0", frozenset())
-WITH_IMAGES: Final = Configuration("jev-1.14.0", frozenset({"images"}))
-IMAGES_BY_DEFAULT: Final = Configuration("jev-1.14.0", frozenset({"images", "long_context"}))
+WITH_IMAGES: Final = Configuration("jev-1.16.0", frozenset({"images"}))
+IMAGES_BY_DEFAULT: Final = Configuration("jev-1.16.0", frozenset({"images", "long_context"}))
 """What ``SystemOne(images=True)`` sends: the long-context header is on by default."""
 CONFIGURATIONS: Final = (TEXT_ONLY, WITH_IMAGES, IMAGES_BY_DEFAULT)
+"""The configurations the conformance suite runs, one harness each."""
+EARLIER: Final = (
+    Configuration("jev-1.14.0", frozenset({"images"})),
+    Configuration("jev-1.14.0", frozenset({"images", "long_context"})),
+)
+"""The image configurations of the earlier pinned model, whose cassettes are still replayed."""
+RECORDED: Final = (*CONFIGURATIONS, *EARLIER)
+"""Every configuration with a recorded cassette set."""
 FAILURE: Final = "failure"
 SIDE_PROBE: Final = "probe-image-side"
-"""The subdirectory of ``jev-1.14.0``'s image cassettes holding the minimum-side probe,
-one cassette per size, kept out of the leaf's ``*.json`` glob."""
+"""The subdirectory of a box model's image cassettes holding the minimum-side probe, one
+cassette per size, kept out of the leaf's ``*.json`` glob."""
 
 
-def side_probe_path(width: int, height: int) -> Path:
-    return WITH_IMAGES.directory / SIDE_PROBE / f"{width}x{height}.json"
+def images_of(model: str) -> Configuration:
+    """``model`` built with the images feature alone."""
+    return Configuration(model, frozenset({"images"}))
+
+
+def side_probe_path(model: str, width: int, height: int) -> Path:
+    return images_of(model).directory / SIDE_PROBE / f"{width}x{height}.json"
 
 
 PROVIDER_KIND: Final[Kind] = "choice"
@@ -273,7 +291,7 @@ def record(model: str, features: frozenset[str]) -> Capabilities:
         "choice": "normalized_top_probability",
         "score": "mad_concentration",
     }
-    boxes = model in ("jev-1.14.0", "jev-preview")
+    boxes = model in BOX_MODELS
     if images and boxes:
         kinds.add("box")
         confidence["box"] = "undocumented"

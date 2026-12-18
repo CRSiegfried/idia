@@ -63,16 +63,19 @@ from idia.providers.system_one import (
     _WIRE_BODY_BYTES,
     SystemOne,
     SystemOneEstimator,
+    SystemOneModel,
 )
 from tests import _system_one_calibration as calibration
 from tests._http import FILTERED, body_key, load_cassette, replay_headers
 from tests._support import json_state, png_header, surrogate_state
 from tests._system_one_cases import (
+    BOX_MODELS,
     BOX_PROOF,
     BOX_PROOF_REQUEST,
     CONFIGURATIONS,
     FAILURE,
     IMAGE_SIDE_PROBES,
+    RECORDED,
     SIDE_PROBE,
     TEXT,
     TEXT_QUESTIONS,
@@ -81,6 +84,7 @@ from tests._system_one_cases import (
     Configuration,
     check_red_square,
     decode,
+    images_of,
     load,
     png,
     record,
@@ -135,7 +139,7 @@ def _raised(leaf: SystemOne, wire_request: WireRequest) -> ProviderError:
     return raised.value
 
 
-def _answering(answers: Mapping[str, object], model: str = "jev-1.14.0") -> Wire:
+def _answering(answers: Mapping[str, object], model: str = "jev-1.16.0") -> Wire:
     return Wire({"model": model, "answers": answers, "usage": {"input_tokens": 9}})
 
 
@@ -173,8 +177,13 @@ _PICTURE = State(parts=(ImagePart(data=png(), media_type="image/png"),))
 # The record
 # ----------------------------------------------------------------------------------------
 
+_MODELS: Final = ["jev-1.13.0", "jev-latest", "jev-1.14.0", "jev-1.16.0", "jev-preview"]
+_WITHOUT_BOX: Final = ["jev-1.13.0", "jev-latest", "jev-preview"]
+"""The models without ``box``: the earliest snapshot, and each moving alias, whose version
+may change under it."""
 
-@pytest.mark.parametrize("model", ["jev-1.13.0", "jev-latest", "jev-1.14.0", "jev-preview"])
+
+@pytest.mark.parametrize("model", _MODELS)
 @pytest.mark.parametrize("long_context", [False, True])
 def test_the_record_per_model_and_long_context(model: str, long_context: bool) -> None:
     leaf = SystemOne(model=model, api_key="k", long_context=long_context)
@@ -184,7 +193,7 @@ def test_the_record_per_model_and_long_context(model: str, long_context: bool) -
     assert "image" not in leaf.capabilities.modalities
 
 
-@pytest.mark.parametrize("model", ["jev-1.14.0", "jev-preview"])
+@pytest.mark.parametrize("model", BOX_MODELS)
 def test_images_add_box_the_image_modality_and_the_placeholder(model: str) -> None:
     leaf = SystemOne(model=model, api_key="k", images=True, long_context=False)
     record_ = leaf.capabilities
@@ -413,8 +422,8 @@ def test_an_unknown_model_is_refused_at_construction() -> None:
         SystemOne(model="jev-9", api_key="k")
 
 
-@pytest.mark.parametrize("model", ["jev-1.13.0", "jev-latest"])
-def test_images_on_1_13_add_the_image_modality_but_not_box(model: str) -> None:
+@pytest.mark.parametrize("model", _WITHOUT_BOX)
+def test_images_on_1_13_and_the_aliases_add_the_image_modality_but_not_box(model: str) -> None:
     capabilities = SystemOne(model=model, api_key="k", images=True, long_context=False).capabilities
     assert capabilities == record(model, frozenset({"images"}))
     assert capabilities.kinds == {"noul", "choice", "score"}
@@ -432,18 +441,18 @@ _FEATURE_SETS = [
 ]
 
 
-@pytest.mark.parametrize("model", ["jev-1.13.0", "jev-latest", "jev-1.14.0", "jev-preview"])
+@pytest.mark.parametrize("model", _MODELS)
 def test_the_feature_maps_are_the_same_whatever_is_enabled(model: str) -> None:
     built = [
         SystemOne(
-            model=model,  # pyright: ignore[reportArgumentType]
+            model=model,
             api_key="k",
             images="images" in features,
             long_context="long_context" in features,
         ).capabilities
         for features in _FEATURE_SETS
     ]
-    boxes = model in ("jev-1.14.0", "jev-preview")
+    boxes = model in BOX_MODELS
     for capabilities in built:
         assert capabilities.feature_kinds == ({"images": {"box"}} if boxes else {})
         assert capabilities.feature_modalities == {"images": {"image"}}
@@ -457,12 +466,14 @@ def _refused(leaf: SystemOne, request: Request) -> DoesNotFit:
     return raised.value
 
 
-def test_a_box_on_1_13_with_images_on_says_no_feature_of_the_model_adds_it() -> None:
+@pytest.mark.parametrize("model", _WITHOUT_BOX)
+def test_a_box_with_images_on_says_no_feature_of_the_model_adds_it(model: str) -> None:
     box = Question(key="b", kind="box", instruction="Where is the sign?")
     noul = Question(key="n", kind="noul", instruction="Is it a sign?")
     request = Request(state=TEXT, questions=(noul, box), deadline=Deadline.after(5))
-    refused = _refused(SystemOne(model="jev-1.13.0", api_key="k", images=True), request)
-    assert str(refused) == "kinds not supported: box; no feature of model jev-1.13.0 adds it"
+    leaf = SystemOne(model=model, api_key="k", images=True)  # pyright: ignore[reportArgumentType]
+    refused = _refused(leaf, request)
+    assert str(refused) == f"kinds not supported: box; no feature of model {model} adds it"
     assert refused.observed == frozenset({"box"})
     assert refused.off_features == frozenset()
 
@@ -523,7 +534,7 @@ def test_it_is_a_leaf_and_not_a_provider_until_wrapped() -> None:
     assert isinstance(leaf, Leaf)
     assert not isinstance(leaf, Provider)
     assert isinstance(Dispatcher(leaf), Provider)
-    assert (leaf.name, leaf.model) == ("system-one", "jev-1.14.0")
+    assert (leaf.name, leaf.model) == ("system-one", "jev-1.16.0")
     with pytest.raises(AttributeError):
         leaf.capabilities = leaf.capabilities  # type: ignore[misc]  # pyright: ignore[reportAttributeAccessIssue]
 
@@ -544,7 +555,7 @@ def test_the_body_per_kind() -> None:
     _call(wire.leaf(), WireRequest(state=TEXT, questions=questions))
     body = wire.body_sent
     assert list(body) == ["model", "state", "questions"]
-    assert body["model"] == "jev-1.14.0"
+    assert body["model"] == "jev-1.16.0"
     assert body["state"] == TEXT.parts[0].text  # type: ignore[union-attr]
     assert list(body["questions"]) == ["q", "choice_weather", "score_rain", "score_mood"]
     assert body["questions"] == {
@@ -575,7 +586,7 @@ def test_a_leaf_built_with_no_flag_sends_the_long_context_header_and_its_record(
     headers = wire.sent[0].headers
     assert headers["typesafe-danger-zone-long-context"] == "true"
     assert "typesafe-danger-zone-images" not in headers
-    assert leaf.capabilities == record("jev-1.14.0", frozenset({"long_context"}))
+    assert leaf.capabilities == record("jev-1.16.0", frozenset({"long_context"}))
     assert leaf.capabilities.max_input_tokens == 262_144
 
 
@@ -683,7 +694,7 @@ def test_the_prompt_sent_is_the_body_without_assets() -> None:
     wire = _answering({"q": {"type": "noul", "noul": 0.5}})
     response = _call(wire.leaf(), _one(_NOUL))
     assert response.prompt_sent == {
-        "model": "jev-1.14.0",
+        "model": "jev-1.16.0",
         "state": TEXT.parts[0].text,  # type: ignore[union-attr]
         "questions": {"q": {"type": "noul", "instructions": "Is it so?"}},
     }
@@ -965,6 +976,10 @@ def test_every_429_is_retryable_until_a_quota_body_is_known() -> None:
 # The estimator
 # ----------------------------------------------------------------------------------------
 
+_CALIBRATED: Final = ("jev-1.14.0", "jev-1.16.0")
+"""The models measured by a full calibration run, each against the one estimator and record."""
+_MEASURED: Final = {model: calibration.load(model) for model in _CALIBRATED}
+
 
 def _estimate(*parts: Part, questions: tuple[Question, ...] = ()) -> int:
     return SystemOneEstimator().estimate(State(parts=parts), questions).tokens
@@ -1036,10 +1051,11 @@ def test_an_unreadable_image_costs_a_square_at_the_records_max_image_side() -> N
     assert unreadable - one_tile + 2 == 2 * tiles * tiles == 6272
 
 
-def test_every_measured_image_costs_exactly_its_tiles() -> None:
+@pytest.mark.parametrize("model", _CALIBRATED)
+def test_every_measured_image_costs_exactly_its_tiles(model: str) -> None:
     """Every picture of the image-size run was counted at the same text plus 2 tokens a
     tile, so the tile cost is the wire's, not merely a cover for it."""
-    measured = [m for m in _MEASURED if m["family"] == "image-sizes"]
+    measured = [m for m in _MEASURED[model] if m["family"] == "image-sizes"]
     assert len(measured) >= 25
     texts = set[int]()
     for m in measured:
@@ -1085,7 +1101,7 @@ def _replay(configuration: Configuration, name: str) -> tuple[Wire, SystemOne, W
 
 _CASES = [
     pytest.param(configuration, name, wire_request, id=f"{configuration.id}-{name}")
-    for configuration in CONFIGURATIONS
+    for configuration in RECORDED
     for name, wire_request in [
         *((kind, configuration.wire_request(kind)) for kind in configuration.kinds),
         *configuration.singles().items(),
@@ -1108,7 +1124,7 @@ def test_each_cassette_is_the_body_sent_and_its_answers_as_recorded(
     assert cassette["request"]["headers"].get("authorization", FILTERED) == FILTERED
 
 
-@pytest.mark.parametrize("configuration", CONFIGURATIONS, ids=lambda c: c.id)
+@pytest.mark.parametrize("configuration", RECORDED, ids=lambda c: c.id)
 def test_the_wording_cassette_sends_criteria_and_the_structured_instruction(
     configuration: Configuration,
 ) -> None:
@@ -1200,7 +1216,7 @@ def test_a_413_is_too_large_by_the_inherited_table() -> None:
 
 
 def test_the_estimate_covers_the_recorded_usage() -> None:
-    for configuration in CONFIGURATIONS:
+    for configuration in RECORDED:
         for name in [*configuration.kinds, *configuration.singles()]:
             cassette = load(configuration, name)
             wire_request = decode(cassette["wire_request"])
@@ -1215,22 +1231,22 @@ def test_the_estimate_covers_the_recorded_usage() -> None:
 # The estimator, against the calibration run
 # ----------------------------------------------------------------------------------------
 
-_CALIBRATED: Final = "jev-1.14.0"
-_MEASURED: Final = calibration.load(_CALIBRATED)
 _TOO_LARGE: Final = {"status": 400, "body": {"detail": {"error_type": "max_tokens_exceeded"}}}
 
 
-def test_each_calibration_body_is_rebuilt_as_it_was_sent() -> None:
-    assert len(_MEASURED) >= 80
-    for measured in _MEASURED:
+@pytest.mark.parametrize("model", _CALIBRATED)
+def test_each_calibration_body_is_rebuilt_as_it_was_sent(model: str) -> None:
+    assert len(_MEASURED[model]) >= 80
+    for measured in _MEASURED[model]:
         request = calibration.wire_request(measured["parameters"])
-        assert calibration.digest(_CALIBRATED, request) == measured["sha256"], measured
+        assert calibration.digest(model, request) == measured["sha256"], measured
 
 
 @pytest.mark.filterwarnings("default::UserWarning")
-def test_the_estimate_covers_every_count_of_the_calibration_run() -> None:
+@pytest.mark.parametrize("model", _CALIBRATED)
+def test_the_estimate_covers_every_count_of_the_calibration_run(model: str) -> None:
     estimator = SystemOneEstimator()
-    for measured in _MEASURED:
+    for measured in _MEASURED[model]:
         used = measured["input_tokens"]
         if used is None:
             continue
@@ -1244,14 +1260,15 @@ def test_the_estimate_covers_every_count_of_the_calibration_run() -> None:
             )
 
 
-def test_each_half_of_a_request_estimates_no_more_than_the_whole() -> None:
+@pytest.mark.parametrize("model", _CALIBRATED)
+def test_each_half_of_a_request_estimates_no_more_than_the_whole(model: str) -> None:
     """The state is counted once and each question adds its own cost, so the first half of
     a request's questions, and the rest, each estimate no more than the whole: over every
     stored calibration body of several questions, and a request of mixed kinds."""
     estimator = SystemOneEstimator()
     requests = [
         calibration.wire_request(measured["parameters"])
-        for measured in _MEASURED
+        for measured in _MEASURED[model]
         if int(measured["parameters"].get("questions", {}).get("count", 1)) > 1
     ]
     requests.append(WireRequest(state=TEXT, questions=(_NOUL, _CHOICE, _SCORE)))
@@ -1277,11 +1294,11 @@ _LIMIT_SEARCHES: Final = [
 with, which build the record preflight is held to."""
 
 
-def _refused_as_too_large(family: str, features: frozenset[str]) -> list[Request]:
-    """Each body of ``family`` the wire refused as too large, as a request; every body of
-    the family was sent with ``features``."""
+def _refused_as_too_large(model: str, family: str, features: frozenset[str]) -> list[Request]:
+    """Each body of ``model``'s ``family`` the wire refused as too large, as a request;
+    every body of the family was sent with ``features``."""
     requests: list[Request] = []
-    for measured in _MEASURED:
+    for measured in _MEASURED[model]:
         if measured["family"] != family:
             continue
         assert calibration.features(measured["parameters"]) == features
@@ -1296,37 +1313,46 @@ def _refused_as_too_large(family: str, features: frozenset[str]) -> list[Request
     return requests
 
 
-def _calibrated(features: frozenset[str]) -> SystemOne:
-    return SystemOne(api_key="k", model=_CALIBRATED, long_context="long_context" in features)
+def _calibrated(model: str, features: frozenset[str]) -> SystemOne:
+    return SystemOne(
+        api_key="k",
+        model=model,
+        long_context="long_context" in features,
+    )
 
 
+@pytest.mark.parametrize("model", _CALIBRATED)
 @pytest.mark.parametrize(("question", "request_family", "features"), _LIMIT_SEARCHES)
 def test_preflight_refuses_each_question_the_wire_refused_as_too_large(
-    question: str, request_family: str, features: frozenset[str]
+    question: str, request_family: str, features: frozenset[str], model: str
 ) -> None:
-    leaf = _calibrated(features)
-    for request in _refused_as_too_large(question, features):
+    leaf = _calibrated(model, features)
+    for request in _refused_as_too_large(model, question, features):
         with pytest.raises(DoesNotFit) as raised:
             _preflight(request, leaf.capabilities, leaf.estimator, Fail())
         assert raised.value.check == "max_question_tokens"
 
 
+@pytest.mark.parametrize("model", _CALIBRATED)
 @pytest.mark.parametrize(("question", "request_family", "features"), _LIMIT_SEARCHES)
 def test_preflight_splits_each_request_the_wire_refused_as_too_large(
-    question: str, request_family: str, features: frozenset[str]
+    question: str, request_family: str, features: frozenset[str], model: str
 ) -> None:
-    leaf = _calibrated(features)
-    for request in _refused_as_too_large(request_family, features):
+    leaf = _calibrated(model, features)
+    for request in _refused_as_too_large(model, request_family, features):
         plan = _preflight(request, leaf.capabilities, leaf.estimator, Fail())
         assert len(plan.wire_requests) > 1
 
 
+@pytest.mark.parametrize("model", _CALIBRATED)
 @pytest.mark.parametrize("name", ["minimal", "structured-instruction"])
-def test_each_calibration_cassette_is_the_body_sent_and_its_count_estimated(name: str) -> None:
-    cassette = load_cassette(calibration.cassette_path(_CALIBRATED, name))
+def test_each_calibration_cassette_is_the_body_sent_and_its_count_estimated(
+    name: str, model: str
+) -> None:
+    cassette = load_cassette(calibration.cassette_path(model, name))
     response = cassette.response
     wire = Wire(response["body"], status=response["status"], headers=response["headers"])
-    leaf = wire.leaf(model=_CALIBRATED)
+    leaf = wire.leaf(model=model)
     answered = _call(leaf, cassette.wire_request)
     assert body_key(wire.body_sent) == body_key(cassette.request["body"])
     estimate = leaf.estimator.estimate(cassette.wire_request.state, cassette.wire_request.questions)
@@ -1343,15 +1369,16 @@ def test_each_calibration_cassette_is_the_body_sent_and_its_count_estimated(name
         pytest.param("request-refused", frozenset({"long_context"}), 40, id="long-request"),
     ],
 )
+@pytest.mark.parametrize("model", _CALIBRATED)
 def test_a_body_over_a_limit_is_refused_by_the_wire_as_too_large(
-    name: str, features: frozenset[str], questions: int
+    name: str, features: frozenset[str], questions: int, model: str
 ) -> None:
-    cassette = load_cassette(calibration.cassette_path(_CALIBRATED, name, features))
+    cassette = load_cassette(calibration.cassette_path(model, name, features))
     request = cassette.wire_request
     assert len(request.questions) == questions
     response = cassette.response
     wire = Wire(response["body"], status=response["status"], headers=response["headers"])
-    error = _raised(wire.leaf(model=_CALIBRATED, long_context="long_context" in features), request)
+    error = _raised(wire.leaf(model=model, long_context="long_context" in features), request)
     assert (error.status_code, error.is_retryable, error.too_large) == (400, False, True)
     assert "max_tokens_exceeded" in error.message
     assert body_key(wire.body_sent) == body_key(cassette.request["body"])
@@ -1359,35 +1386,36 @@ def test_a_body_over_a_limit_is_refused_by_the_wire_as_too_large(
     assert sent_header == ("true" if "long_context" in features else None)
 
 
+@pytest.mark.parametrize("model", _CALIBRATED)
 @pytest.mark.parametrize("size", ["1569x280", "280x1569"])
 def test_an_image_with_a_side_past_1568_is_refused_by_the_wire_not_as_too_large(
-    size: str,
+    size: str, model: str
 ) -> None:
     """The wire takes a side of 1,568, answered in the image-size run, and refuses one of
     1,569 either way round with a 400 that no split can mend, so it is not too large."""
     cassette = load_cassette(
-        calibration.cassette_path(_CALIBRATED, f"side-refused-{size}", frozenset({"images"}))
+        calibration.cassette_path(model, f"side-refused-{size}", frozenset({"images"}))
     )
     request = cassette.wire_request
     response = cassette.response
     wire = Wire(response["body"], status=response["status"], headers=response["headers"])
-    error = _raised(wire.leaf(model=_CALIBRATED, long_context=False, images=True), request)
+    error = _raised(wire.leaf(model=model, long_context=False, images=True), request)
     assert (error.status_code, error.is_retryable, error.too_large) == (400, False, False)
     assert "Invalid image dimensions" in error.message
     assert body_key(wire.body_sent) == body_key(cassette.request["body"])
     sides = {
         (m["parameters"]["state"]["width"], m["parameters"]["state"]["height"])
-        for m in _MEASURED
+        for m in _MEASURED[model]
         if m["family"] == "image-sizes"
     }
     assert {(1568, 280), (280, 1568), (1568, 1568)} <= sides
     # Fit refuses the stored request before any call, and lets every size the run answered by.
     refused = Wire(response["body"], status=response["status"])
-    _, outcome = _ask(WITH_IMAGES, request, refused)
+    _, outcome = _ask(images_of(model), request, refused)
     assert isinstance(outcome, DoesNotFit)
     assert (outcome.check, outcome.observed, outcome.limit) == ("max_image_side", 1569, 1568)
     assert refused.sent == []
-    leaf = SystemOne(api_key="k", **WITH_IMAGES.options())
+    leaf = SystemOne(api_key="k", **images_of(model).options())
     for width, height in sides:
         answered = Request(
             state=State(parts=(ImagePart(data=png_header(width, height)),)),
@@ -1397,30 +1425,33 @@ def test_an_image_with_a_side_past_1568_is_refused_by_the_wire_not_as_too_large(
         _preflight(answered, leaf.capabilities, leaf.estimator, Fail())
 
 
-def test_a_body_past_33554432_bytes_is_refused_by_the_wire_as_too_large() -> None:
+@pytest.mark.parametrize("model", _CALIBRATED)
+def test_a_body_past_33554432_bytes_is_refused_by_the_wire_as_too_large(model: str) -> None:
     """The smallest body padded to 33,554,432 bytes was answered and to one byte more
     refused with a 413, which the leaf marks too large. The replay sends the leaf's body
     unpadded and is answered by the stored status and body alone: the size sent is the
     stored ``content-length``, which is the calibration entry's padded size."""
     answered = [
         m["input_tokens"]
-        for m in _MEASURED
+        for m in _MEASURED[model]
         if m["family"] == "body-size" and m["parameters"]["pad"] == 33_554_432
     ]
     assert answered
     assert all(tokens is not None for tokens in answered)
     [refused] = [
-        m for m in _MEASURED if m["family"] == "body-size" and m["parameters"]["pad"] == 33_554_433
+        m
+        for m in _MEASURED[model]
+        if m["family"] == "body-size" and m["parameters"]["pad"] == 33_554_433
     ]
     assert refused["input_tokens"] is None
     assert refused["refused"]["status"] == 413
     cassette = load_cassette(
-        calibration.cassette_path(_CALIBRATED, "body-refused-33554433", frozenset({"long_context"}))
+        calibration.cassette_path(model, "body-refused-33554433", frozenset({"long_context"}))
     )
     assert cassette.request["headers"]["content-length"] == str(refused["parameters"]["pad"])
     response = cassette.response
     wire = Wire(response["body"], status=response["status"], headers=response["headers"])
-    error = _raised(wire.leaf(model=_CALIBRATED), cassette.wire_request)
+    error = _raised(wire.leaf(model=model), cassette.wire_request)
     assert (error.status_code, error.is_retryable, error.too_large) == (413, False, True)
     assert "hard maximum of 33554432 bytes" in error.message
     assert body_key(wire.body_sent) == body_key(cassette.request["body"])
@@ -1438,15 +1469,21 @@ def test_an_image_with_a_side_past_1568_does_not_fit_and_makes_no_call(
     assert wire.sent == []
 
 
-_COMPARED: Final = json.loads(calibration.comparison_path(_CALIBRATED).read_text(encoding="utf-8"))
+_COMPARED: Final = {
+    model: json.loads(calibration.comparison_path(model).read_text(encoding="utf-8"))
+    for model in _CALIBRATED
+}
 
 
-def test_each_compared_body_was_sent_off_and_on_by_turns_and_is_rebuilt_as_sent() -> None:
-    assert len(_COMPARED["bodies"]) == 31
-    for body in _COMPARED["bodies"]:
+@pytest.mark.parametrize("model", _CALIBRATED)
+def test_each_compared_body_was_sent_off_and_on_by_turns_and_is_rebuilt_as_sent(
+    model: str,
+) -> None:
+    assert len(_COMPARED[model]["bodies"]) == 31
+    for body in _COMPARED[model]["bodies"]:
         parameters = body["parameters"]
         request = calibration.wire_request(parameters)
-        assert calibration.digest(_CALIBRATED, request) == body["sha256"], parameters
+        assert calibration.digest(model, request) == body["sha256"], parameters
         base = calibration.features(parameters)
         sent = [frozenset(run["features"]) for run in sorted(body["runs"], key=_order)]
         assert sent == [base, base | {"long_context"}] * 3, parameters
@@ -1457,19 +1494,20 @@ def _order(run: Mapping[str, Any]) -> int:
     return int(run["order"])
 
 
-def test_the_long_context_header_changes_no_count_and_no_model_reported() -> None:
+@pytest.mark.parametrize("model", _CALIBRATED)
+def test_the_long_context_header_changes_no_count_and_no_model_reported(model: str) -> None:
     """Each compared body was counted the same and answered by the same model on all six
     sends, and the estimate covers each count."""
     estimator = SystemOneEstimator()
-    for body in _COMPARED["bodies"]:
+    for body in _COMPARED[model]["bodies"]:
         request = calibration.wire_request(body["parameters"])
         [used] = {run["input_tokens"] for run in body["runs"]}
-        assert {run["model"] for run in body["runs"]} == {_CALIBRATED}
+        assert {run["model"] for run in body["runs"]} == {model}
         estimate = estimator.estimate(request.state, request.questions)
         assert used <= estimate.tokens, body["parameters"]
 
 
-@pytest.mark.parametrize("configuration", CONFIGURATIONS, ids=lambda c: c.id)
+@pytest.mark.parametrize("configuration", RECORDED, ids=lambda c: c.id)
 def test_eleven_levels_are_refused_by_the_wire(configuration: Configuration) -> None:
     _, leaf, wire_request = _replay(configuration, FAILURE)
     assert len(wire_request.questions[0].labels) == 11
@@ -1502,8 +1540,8 @@ def test_provider_builds_and_wraps_it() -> None:
     [outcome] = response.outcomes
     assert (outcome.provider, outcome.model_requested, outcome.snapshot) == (
         "system-one",
-        "jev-1.14.0",
-        "jev-1.14.0",
+        "jev-1.16.0",
+        "jev-1.16.0",
     )
 
 
@@ -1626,16 +1664,17 @@ def test_a_body_with_no_answers_object_is_not_retryable(body: object) -> None:
     assert "answers" in error.message
 
 
-def test_box_is_answered_through_the_provider_as_recorded() -> None:
-    """The box proof, recorded 2026-10-22 through ``idia.provider``: one box over the
-    test card, answered on the red square by a pinned snapshot."""
-    cassette = load(WITH_IMAGES, BOX_PROOF)
+@pytest.mark.parametrize("model", BOX_MODELS)
+def test_box_is_answered_through_the_provider_as_recorded(model: SystemOneModel) -> None:
+    """The box proof, recorded through ``idia.provider`` once per model that takes ``box``:
+    one box over the test card, answered on the red square by that pinned snapshot."""
+    cassette = load(images_of(model), BOX_PROOF)
     response = cassette["response"]
     wire = Wire(response["body"], status=response["status"], headers=response["headers"])
     assert decode(cassette["wire_request"]) == BOX_PROOF_REQUEST
     provider = idia.provider(
         "system-one",
-        model="jev-1.14.0",
+        model=model,
         images=True,
         long_context=False,
         api_key="k",
@@ -1649,7 +1688,7 @@ def test_box_is_answered_through_the_provider_as_recorded() -> None:
     answered = asyncio.run(provider.answer(request))
     assert body_key(wire.body_sent) == body_key(cassette["request"]["body"])
     assert answered.answers == decode(cassette["expected"])
-    check_red_square(answered)
+    check_red_square(answered, model)
 
 
 def test_box_without_images_does_not_fit_before_any_call() -> None:
@@ -1697,27 +1736,29 @@ def _pixels(wire_request: WireRequest) -> WireRequest:
     return dataclasses.replace(wire_request, state=state)
 
 
-def test_the_minimum_image_side_is_what_the_wire_refused() -> None:
-    """The probe, recorded 2026-10-22 outside the leaf: each size got a 400 exactly when a
-    side was below the minimum. Fit refuses those same sizes before any call; a leaf called
-    past Fit sends them and meets the wire's refusal."""
-    directory = WITH_IMAGES.directory / SIDE_PROBE
+@pytest.mark.parametrize("model", BOX_MODELS)
+def test_the_minimum_image_side_is_what_the_wire_refused(model: str) -> None:
+    """The probe, recorded outside the leaf once per model: each size got a 400 exactly
+    when a side was below the minimum. Fit refuses those same sizes before any call; a leaf
+    called past Fit sends them and meets the wire's refusal."""
+    configuration = images_of(model)
+    directory = configuration.directory / SIDE_PROBE
     recorded = sorted(path.name for path in directory.iterdir())
     assert recorded == sorted(f"{w}x{h}.json" for w, h in IMAGE_SIDE_PROBES)
     for width, height in IMAGE_SIDE_PROBES:
-        cassette = load_cassette(side_probe_path(width, height))
+        cassette = load_cassette(side_probe_path(model, width, height))
         assert _pixels(cassette.wire_request) == _pixels(side_probe(width, height))
         status = cassette.response["status"]
         below = min(width, height) < _MIN_IMAGE_SIDE
         assert status == (400 if below else 200), (width, height)
         wire = Wire(cassette.response["body"], status=status, headers=cassette.response["headers"])
-        leaf = wire.leaf(**WITH_IMAGES.options())
+        leaf = wire.leaf(**configuration.options())
         if below:
             error = _raised(leaf, cassette.wire_request)
             assert (error.status_code, error.is_retryable) == (400, False)
             assert len(wire.sent) == 1
             refused = Wire(cassette.response["body"], status=status)
-            _, outcome = _ask(WITH_IMAGES, cassette.wire_request, refused)
+            _, outcome = _ask(configuration, cassette.wire_request, refused)
             assert isinstance(outcome, DoesNotFit)
             assert outcome.check == "min_image_side"
             assert refused.sent == []
@@ -1727,10 +1768,11 @@ def test_the_minimum_image_side_is_what_the_wire_refused() -> None:
             assert body_key(wire.body_sent) == body_key(cassette.request["body"])
 
 
-def test_the_estimate_covers_the_side_probes_usage() -> None:
+@pytest.mark.parametrize("model", BOX_MODELS)
+def test_the_estimate_covers_the_side_probes_usage(model: str) -> None:
     estimator = SystemOne(api_key="k").estimator
     for width, height in IMAGE_SIDE_PROBES:
-        cassette = load_cassette(side_probe_path(width, height))
+        cassette = load_cassette(side_probe_path(model, width, height))
         if cassette.response["status"] != 200:
             continue
         request = cassette.wire_request
@@ -1761,7 +1803,7 @@ def _ask(
 @pytest.mark.parametrize(
     ("configuration", "name", "check"),
     [
-        *(pytest.param(c, FAILURE, "max_levels", id=f"{c.id}-levels") for c in CONFIGURATIONS),
+        *(pytest.param(c, FAILURE, "max_levels", id=f"{c.id}-levels") for c in RECORDED),
         pytest.param(CONFIGURATIONS[0], "over-limit", "max_question_tokens", id="tokens"),
     ],
 )

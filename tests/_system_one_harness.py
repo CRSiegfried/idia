@@ -27,6 +27,7 @@ from idia.providers.system_one import SystemOne
 from tests._http import HttpLeafHarness
 from tests._system_one_calibration import cassette_path
 from tests._system_one_cases import (
+    EARLIER,
     FAILURE,
     IMAGES_BY_DEFAULT,
     PROVIDER_KIND,
@@ -46,9 +47,9 @@ class SystemOneHarness(HttpLeafHarness):
     configuration: ClassVar[Configuration] = TEXT_ONLY
     cassette_dir = TEXT_ONLY.directory
     failure_cassette = FAILURE
-    # One recorded refusal, jev-1.13.0's over-limit.json, serves both configurations (the
-    # image one inherits it): the leaf marks a size refusal by status and body alone, never
-    # by the model, so another model's refusal maps the same.
+    # One recorded refusal, jev-1.13.0's over-limit.json, serves the text configuration and
+    # each with images alone, which inherit it: the leaf marks a size refusal by status and
+    # body alone, never by the model, so another model's refusal maps the same.
     too_large_cassette = TEXT_ONLY.directory / "over-limit.json"
     request_id_header = "x-typesafe-request-id"
 
@@ -118,6 +119,24 @@ class ImagesByDefaultHarness(SystemOneHarness):
     cassette_dir = IMAGES_BY_DEFAULT.directory
     too_large_cassette = cassette_path(
         IMAGES_BY_DEFAULT.model, "request-refused", frozenset({"long_context"})
+    )
+
+
+class EarlierWithImagesHarness(SystemOneHarness):
+    """The earlier pinned model that takes ``box``, with images: its cassettes are still
+    replayed body by body, though the conformance suite runs the current one."""
+
+    configuration: ClassVar[Configuration] = EARLIER[0]
+    cassette_dir = EARLIER[0].directory
+
+
+class EarlierImagesByDefaultHarness(SystemOneHarness):
+    """The earlier pinned model with both features, as :class:`ImagesByDefaultHarness`."""
+
+    configuration: ClassVar[Configuration] = EARLIER[1]
+    cassette_dir = EARLIER[1].directory
+    too_large_cassette = cassette_path(
+        EARLIER[1].model, "request-refused", frozenset({"long_context"})
     )
 
 

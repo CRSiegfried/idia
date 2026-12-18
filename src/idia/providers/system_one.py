@@ -7,9 +7,9 @@ them with the record's rounding. It is registered as ``system-one``, installed b
 
 The record depends on the model and on the two opt-in features. Every model takes
 ``noul``, ``choice`` and ``score`` over text and JSON. ``images`` adds the image modality,
-and on ``jev-1.14.0`` and ``jev-preview`` the ``box`` kind with it. ``long_context``, on
-by default, raises the request and per-question token limits from 65,536 and 32,768 to
-262,144 each; ``long_context=False`` turns its header off.
+and on the pinned ``jev-1.14.0`` and ``jev-1.16.0`` the ``box`` kind with it, never on a
+moving alias. ``long_context``, on by default, raises the request and per-question token
+limits from 65,536 and 32,768 to 262,144 each; ``long_context=False`` turns its header off.
 """
 
 from __future__ import annotations
@@ -84,25 +84,30 @@ _BASE_KINDS: Final[frozenset[Kind]] = frozenset({"noul", "choice", "score"})
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class _Model:
-    """What one model alias or version offers."""
+    """What one model alias or version offers. A moving alias, ``jev-latest`` or
+    ``jev-preview``, offers no ``box``, since the version it serves may change under it."""
 
     box: bool
 
 
-SystemOneModel: TypeAlias = Literal["jev-1.13.0", "jev-latest", "jev-1.14.0", "jev-preview"]
+SystemOneModel: TypeAlias = Literal[
+    "jev-1.13.0", "jev-latest", "jev-1.14.0", "jev-1.16.0", "jev-preview"
+]
 """The models System One knows, as ``provider("system-one", model=...)`` types them."""
 
 _MODELS: Final[Mapping[str, _Model]] = {
     "jev-1.13.0": _Model(box=False),
     "jev-latest": _Model(box=False),
     "jev-1.14.0": _Model(box=True),
-    "jev-preview": _Model(box=True),
+    "jev-1.16.0": _Model(box=True),
+    "jev-preview": _Model(box=False),
 }
 
 # The estimator, fitted to jev-1.14.0's 77 answered counts of input tokens, 268 to 65,744:
 # 64 bodies of English, accented Latin and CJK text with emoji, nested JSON records, and
 # noul, choice and score questions, 268 to 35,930, and the probes of the two limits. Every
-# count came out at or under the estimate before its margin, and at least 0.85 of it. Box
+# count came out at or under the estimate before its margin, and at least 0.85 of it.
+# jev-1.16.0, measured over the same bodies, counted each exactly as jev-1.14.0 did. Box
 # questions were not measured. Text is counted by the characters sent: an ASCII letter or space is
 # cheap, any other ASCII character, a digit or a mark, costs about a token, and text outside
 # ASCII costs by its UTF-8 bytes.
@@ -115,19 +120,20 @@ _CRITERION_TOKENS: Final = 7
 _DESCRIBED_LABEL_TOKENS: Final = 6
 _MARGIN: Final = 0.1
 
-# The smallest side the wire takes, measured on jev-1.14.0 with PNGs: 280 by 280 and 280 by
-# 320 either way were answered, 279 by 279 and 279 by 320 either way refused with a 400.
+# The smallest side the wire takes, measured on jev-1.14.0 and jev-1.16.0 with PNGs: 280 by
+# 280 and 280 by 320 either way were answered, 279 by 279 and 279 by 320 either way refused
+# with a 400.
 # The rule is per side, not by area. JPEG was not measured.
 # The record declares it, and Fit refuses a smaller image before any call.
 _MIN_IMAGE_SIDE: Final = 280
 
-# An image's cost, measured on jev-1.14.0 with PNGs at 25 sizes, squares from 280 to 1,568 a
-# side and wide, tall and thin shapes: 2 tokens for each 28 by 28 pixel tile, a part tile
-# counted whole, every count exactly so. The wire refuses a side past 1,568 ("Invalid image
-# dimensions"), recorded at 1,569 by 280 and 280 by 1,569; the record declares it, and Fit
-# refuses a larger image before any call. An image whose size cannot be read, or whose
-# header reads a side of 0, costs as a square at that largest side, since no image the wire
-# answers costs more. JPEG was not measured.
+# An image's cost, measured on jev-1.14.0 and jev-1.16.0 with PNGs at 25 sizes, squares from
+# 280 to 1,568 a side and wide, tall and thin shapes: 2 tokens for each 28 by 28 pixel tile,
+# a part tile counted whole, every count exactly so. The wire refuses a side past 1,568
+# ("Invalid image dimensions"), recorded at 1,569 by 280 and 280 by 1,569 on each; the
+# record declares it, and Fit refuses a larger image before any call. An image whose size
+# cannot be read, or whose header reads a side of 0, costs as a square at that largest side,
+# since no image the wire answers costs more. JPEG was not measured.
 _TILE_SIDE: Final = 28
 _TILE_TOKENS: Final = 2
 _MAX_IMAGE_SIDE: Final = 1_568
@@ -141,6 +147,8 @@ _MAX_IMAGE_TILES: Final[Limit] = UNBOUNDED
 # and refused at about 65,830, a question at 33,012 and about 33,030; with it a request of
 # 40 questions was answered at 262,364 and refused at about 262,379, and one question at
 # 262,400 and about 262,401: the header lifts the per-question limit to the request's.
+# jev-1.16.0 gave the same: a request answered at 65,744 and 262,364, a question at 32,988
+# and, with the header, 262,394, and each refused just past.
 # jev-1.13.0 answered, with the header, a request at 98,364 tokens and one question at
 # 39,990; its limits were not searched.
 _REQUEST_LIMIT: Final = 65_536
@@ -148,13 +156,14 @@ _QUESTION_LIMIT: Final = 32_768
 _LONG_CONTEXT_LIMIT: Final = 262_144
 
 # The wire refuses a body past 33,554,432 bytes with a 413 ("exceeds the hard maximum of
-# 33554432 bytes"), measured on jev-1.14.0 with the smallest body padded with whitespace
-# to that size, answered, and to one byte more, refused. Fit measures the payload, not the
-# JSON the leaf wraps around it: the body's keys, each question's keys and type, a choice's
-# nulls, quotes and escapes, and each asset's entry. That grows with what is sent, by at most
-# 53 bytes a question, 8 a criterion and 5 an escaped character, under 4.77 bytes an
-# estimated token and 59 bytes besides, so under 1,140,000 bytes for a request within the
-# long-context limit with its margin. The record declares the cap less 2 MiB.
+# 33554432 bytes"), measured on jev-1.14.0 and jev-1.16.0 with the smallest body padded
+# with whitespace to that size, answered, and to one byte more, refused. Fit measures the
+# payload, not the JSON the leaf wraps around it: the body's keys, each question's keys
+# and type, a choice's nulls, quotes and escapes, and each asset's entry. That grows with
+# what is sent, by at most 53 bytes a question, 8 a criterion and 5 an escaped character,
+# under 4.77 bytes an estimated token and 59 bytes besides, so under 1,140,000 bytes for a
+# request within the long-context limit with its margin. The record declares the cap less
+# 2 MiB.
 _WIRE_BODY_BYTES: Final = 33_554_432
 _ENVELOPE_ALLOWANCE: Final = 2 * 1024 * 1024
 
@@ -232,9 +241,10 @@ class SystemOneEstimator:
 
     ``margin`` is the fraction preflight adds. Measured on jev-1.14.0 over 77 answered
     counts of 268 to 65,744 input tokens, the estimate before its margin covered every
-    count, each at least 0.85 of it; ``noul``, ``choice`` and ``score`` were measured, ``box``
-    was not. The image cost was measured on PNGs at 25 sizes from 280 to 1,568 a side; it is
-    applied to any image by its size in pixels, JPEG unmeasured.
+    count, each at least 0.85 of it, and jev-1.16.0 counted the same bodies the same;
+    ``noul``, ``choice`` and ``score`` were measured, ``box`` was not. The image cost was
+    measured on PNGs at 25 sizes from 280 to 1,568 a side; it is applied to any image by
+    its size in pixels, JPEG unmeasured.
     """
 
     def __init__(self, *, margin: float = _MARGIN) -> None:
@@ -362,7 +372,7 @@ class SystemOne(HttpLeaf):
     def __init__(
         self,
         *,
-        model: str = "jev-1.14.0",
+        model: str = "jev-1.16.0",
         api_key: str | None = None,
         base_url: str = DEFAULT_BASE_URL,
         client: httpx2.AsyncClient | None = None,
