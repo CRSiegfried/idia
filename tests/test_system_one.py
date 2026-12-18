@@ -193,6 +193,16 @@ def test_the_record_per_model_and_long_context(model: str, long_context: bool) -
     assert "image" not in leaf.capabilities.modalities
 
 
+@pytest.mark.parametrize("images", [False, True])
+@pytest.mark.parametrize("long_context", [False, True])
+def test_jev_1_14_0_declares_the_record_jev_1_16_0_does(images: bool, long_context: bool) -> None:
+    # jev-1.14.0 is replayed outside the conformance run on the strength of this: should the two
+    # records part, it goes back into that run.
+    flags = {"api_key": "k", "images": images, "long_context": long_context}
+    earlier = SystemOne(model="jev-1.14.0", **flags).capabilities  # pyright: ignore[reportArgumentType]
+    assert earlier == SystemOne(model="jev-1.16.0", **flags).capabilities  # pyright: ignore[reportArgumentType]
+
+
 @pytest.mark.parametrize("model", BOX_MODELS)
 def test_images_add_box_the_image_modality_and_the_placeholder(model: str) -> None:
     leaf = SystemOne(model=model, api_key="k", images=True, long_context=False)
@@ -471,7 +481,7 @@ def test_a_box_with_images_on_says_no_feature_of_the_model_adds_it(model: str) -
     box = Question(key="b", kind="box", instruction="Where is the sign?")
     noul = Question(key="n", kind="noul", instruction="Is it a sign?")
     request = Request(state=TEXT, questions=(noul, box), deadline=Deadline.after(5))
-    leaf = SystemOne(model=model, api_key="k", images=True)  # pyright: ignore[reportArgumentType]
+    leaf = SystemOne(model=model, api_key="k", images=True)
     refused = _refused(leaf, request)
     assert str(refused) == f"kinds not supported: box; no feature of model {model} adds it"
     assert refused.observed == frozenset({"box"})
