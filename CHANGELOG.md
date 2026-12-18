@@ -4,6 +4,15 @@ All notable changes to idia are recorded here. The format follows [Keep a Change
 
 ## [Unreleased]
 
+### Added
+
+- `SystemOne(model="jev-1.16.0")`, a pinned Jev snapshot, with `box` when built with `images=True`, and `"jev-1.16.0"` in `SystemOneModel`. Its record is the same as `jev-1.14.0`'s.
+
+### Changed
+
+- `SystemOne`, and `idia.provider("system-one")`, ask `jev-1.16.0` by default, where they asked `jev-1.14.0`. It was measured as `jev-1.14.0` was, before the change: every body sent to both was counted the same, 268 to 262,394 input tokens, each at or under the estimate before its margin and at least 0.85 of it; it answered and refused within a few tokens of the same token limits with and without the long-context header, the header lifting the per-question limit to the request's; it costs an image 2 tokens a 28-pixel tile, takes sides from 280 to 1,568 pixels, refuses a body past 33,554,432 bytes with a 413, rounds its answers to two decimals and reports its `model` as `jev-1.16.0`. The record and the estimate are unchanged. A caller who wants `jev-1.14.0` passes it as `model`.
+- **Breaking.** `jev-preview` no longer offers `box`: it is a moving alias, which now serves `jev-1.16.0`, and an alias is offered without `box`, as `jev-latest` is, since the version it names may change. A `box` question to a `jev-preview` leaf built with `images=True` now does not fit, before any call, where it was sent. Pass `model="jev-1.16.0"` for `box`.
+
 ## [0.4.0] - 2026-12-04
 
 ### Added
