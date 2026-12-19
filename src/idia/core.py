@@ -198,10 +198,17 @@ class ProviderError(IdiaError):
     The leaf's status mapper sets ``is_retryable`` and ``retry_after``; the core decides
     whether to try again. ``too_large`` marks the wire's refusal of a wire request for its
     size: never retryable, it has the dispatcher send a wire request of more than one question
-    once more as two halves. A fault in one answer is never a provider error. The message has
-    every key-shaped substring, an ``sk-`` key or a bearer token written out, replaced by
-    ``<filtered>`` when the error is built, so neither it nor a ``RequestFailed`` quoting it
-    carries such a key; the other fields are kept as given.
+    once more as two halves. ``holds_for_leaf`` marks an error the leaf's next call would meet
+    the same way whatever wire request it carried, such as a refused key or an unknown model:
+    never retryable and never too large, it has the dispatcher leave unsent every wire request
+    of the plan not yet called. Only the leaf sets it; the core reads no status to set it.
+    ``diagnosis`` is idia's own account of the cause, given by the leaf where it can say more
+    than the wire did; ``message`` stays the wire's text alone, and the error's text is the
+    message followed by `` (diagnosis: ...)`` where a diagnosis is given. A fault in one answer
+    is never a provider error. The message and the diagnosis have every key-shaped substring,
+    an ``sk-`` key or a bearer token written out, replaced by ``<filtered>`` when the error is
+    built, so neither they nor a ``RequestFailed`` quoting the error carry such a key; the
+    other fields are kept as given.
     """
 
     message: str
@@ -210,6 +217,8 @@ class ProviderError(IdiaError):
     status_code: int | None
     request_id: str | None
     too_large: bool
+    holds_for_leaf: bool
+    diagnosis: str | None
 
     def __init__(
         self,
@@ -220,20 +229,43 @@ class ProviderError(IdiaError):
         status_code: int | None = None,
         request_id: str | None = None,
         too_large: bool = False,
+        holds_for_leaf: bool = False,
+        diagnosis: str | None = None,
     ) -> None:
         if too_large and is_retryable:
             raise ValueError(
                 "a ProviderError cannot be both too_large and is_retryable: "
                 "a wire request refused for its size is never tried again as it was"
             )
+        if holds_for_leaf and is_retryable:
+            raise ValueError(
+                "a ProviderError cannot be both holds_for_leaf and is_retryable: "
+                "an error the leaf's next call would meet is never tried again"
+            )
+        if holds_for_leaf and too_large:
+            raise ValueError(
+                "a ProviderError cannot be both holds_for_leaf and too_large: "
+                "an error the leaf's next call would meet is not one of a wire request's size"
+            )
+        if diagnosis is not None:
+            if not isinstance(diagnosis, str):  # pyright: ignore[reportUnnecessaryIsInstance]
+                raise TypeError(
+                    f"ProviderError.diagnosis must be a str, got {type(diagnosis).__name__}"
+                )
+            if not diagnosis.strip():
+                raise ValueError("ProviderError.diagnosis must not be empty or blank")
+            diagnosis = _without_keys(diagnosis)
         filtered = _without_keys(message)
-        super().__init__(filtered)
+        text = filtered if diagnosis is None else f"{filtered} (diagnosis: {diagnosis})"
+        super().__init__(text)
         self.message = filtered
         self.is_retryable = is_retryable
         self.retry_after = retry_after
         self.status_code = status_code
         self.request_id = request_id
         self.too_large = too_large
+        self.holds_for_leaf = holds_for_leaf
+        self.diagnosis = diagnosis
 
 
 class DeadlineExceeded(ProviderError):
@@ -241,7 +273,8 @@ class DeadlineExceeded(ProviderError):
     the deadline passed, or one whose next retry it could not fit, its failed attempts
     listed with their own errors.
 
-    The dispatcher or a limiter raises it, never a leaf, and it is never retryable.
+    The dispatcher or a limiter raises it, never a leaf; it is never retryable, never marked
+    ``holds_for_leaf`` and carries no diagnosis.
     """
 
     def __init__(

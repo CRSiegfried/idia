@@ -909,6 +909,57 @@ def test_a_too_large_error_is_never_retryable() -> None:
         ProviderError("HTTP 413", False, None, 413, None, True)  # pyright: ignore[reportCallIssue]
 
 
+def test_a_marked_error_is_never_retryable_or_too_large() -> None:
+    error = ProviderError("HTTP 401: invalid key", status_code=401, holds_for_leaf=True)
+    assert error.holds_for_leaf
+    assert error.is_retryable is False
+    assert error.too_large is False
+    assert ProviderError("HTTP 401").holds_for_leaf is False
+    with pytest.raises(ValueError, match="holds_for_leaf") as raised:
+        ProviderError("HTTP 429", is_retryable=True, holds_for_leaf=True)
+    assert "is_retryable" in str(raised.value)
+    with pytest.raises(ValueError, match="holds_for_leaf") as raised:
+        ProviderError("HTTP 413", too_large=True, holds_for_leaf=True)
+    assert "too_large" in str(raised.value)
+
+
+@pytest.mark.parametrize("diagnosis", ["", " ", "\t\n"], ids=["empty", "space", "white-space"])
+def test_an_empty_diagnosis_is_refused(diagnosis: str) -> None:
+    with pytest.raises(ValueError, match="diagnosis"):
+        ProviderError("HTTP 403", diagnosis=diagnosis)
+
+
+def test_a_diagnosis_that_is_not_a_string_is_refused_with_type_error() -> None:
+    with pytest.raises(TypeError, match="diagnosis"):
+        ProviderError("HTTP 403", diagnosis=403)  # pyright: ignore[reportArgumentType]
+
+
+def test_an_error_has_no_diagnosis_unless_given() -> None:
+    error = ProviderError("HTTP 403: forbidden")
+    assert error.diagnosis is None
+    assert str(error) == "HTTP 403: forbidden"
+    assert error.args == ("HTTP 403: forbidden",)
+
+
+def test_the_diagnosis_is_filtered_and_shown_in_the_errors_text() -> None:
+    error = ProviderError(
+        f"HTTP 403: key {_KEY} limit exceeded",
+        status_code=403,
+        holds_for_leaf=True,
+        diagnosis=f"the key {_KEY} has spent its budget",
+    )
+    assert error.message == "HTTP 403: key <filtered> limit exceeded"
+    assert error.diagnosis == "the key <filtered> has spent its budget"
+    expected = (
+        "HTTP 403: key <filtered> limit exceeded "
+        "(diagnosis: the key <filtered> has spent its budget)"
+    )
+    assert str(error) == expected
+    assert error.args == (expected,)
+    assert error.status_code == 403
+    assert error.holds_for_leaf
+
+
 def test_the_split_warning_code_is_public() -> None:
     assert idia.WARNING_SPLIT_TOO_LARGE == "split-too-large"
     assert "WARNING_SPLIT_TOO_LARGE" in idia.__all__
@@ -918,6 +969,8 @@ def test_deadline_exceeded_is_a_non_retryable_provider_error() -> None:
     error = DeadlineExceeded()
     assert isinstance(error, ProviderError)
     assert error.is_retryable is False
+    assert error.holds_for_leaf is False
+    assert error.diagnosis is None
     assert "deadline" in str(error)
 
 
@@ -1711,6 +1764,9 @@ _TOKEN: Final = "Bearer abcdefghijklmnop0123456789"
     "text",
     [
         pytest.param(f"HTTP 401: invalid key {_KEY}", id="sk-key"),
+        pytest.param(
+            "HTTP 401: invalid key sk-or-v1-abcdefghijklmnop0123456789", id="sk-or-v1-key"
+        ),
         pytest.param(f"the wire echoed Authorization: {_TOKEN}", id="bearer"),
         pytest.param(f"Illegal header value b'{_TOKEN}\\n'", id="bearer-in-a-header-error"),
     ],
@@ -1725,9 +1781,8 @@ def test_a_provider_error_text_never_carries_a_key_shaped_substring(text: str) -
     assert ProviderError(error.message).message == error.message  # filtering again is a no-op
 
 
-def test_a_request_failed_message_carries_no_key_shaped_substring() -> None:
-    error = ProviderError(f"HTTP 401: invalid key {_KEY}", status_code=401)
-    outcome = Outcome(
+def _failed_outcome(error: ProviderError) -> Outcome:
+    return Outcome(
         rounding=Rounding(probability_decimals=2, score_decimals=2),
         keys=("q",),
         error=error,
@@ -1745,9 +1800,19 @@ def test_a_request_failed_message_carries_no_key_shaped_substring() -> None:
         failed_attempts=(),
         warnings=(),
     )
-    message = str(RequestFailed(Response(answers={}, outcomes=(outcome,))))
+
+
+def test_a_request_failed_message_carries_no_key_shaped_substring() -> None:
+    error = ProviderError(f"HTTP 401: invalid key {_KEY}", status_code=401)
+    message = str(RequestFailed(Response(answers={}, outcomes=(_failed_outcome(error),))))
     assert _KEY not in message
     assert "no wire request answered: p m: HTTP 401: invalid key <filtered>" in message
+
+
+def test_a_request_failed_message_shows_the_diagnosis() -> None:
+    error = ProviderError("HTTP 404", status_code=404, diagnosis="the model is unknown")
+    message = str(RequestFailed(Response(answers={}, outcomes=(_failed_outcome(error),))))
+    assert "p m: HTTP 404 (diagnosis: the model is unknown)" in message
 
 
 def test_text_that_is_not_key_shaped_passes_unchanged() -> None:
