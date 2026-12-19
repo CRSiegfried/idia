@@ -160,8 +160,9 @@ def test_the_recorded_failure_neither_holds_for_the_leaf_nor_is_retried() -> Non
 
 
 def test_the_recorded_401_holds_for_the_leaf() -> None:
-    if not recorded(HOLDS_FOR_LEAF):
-        pytest.skip(LIVE_RUN)
+    # Recorded with the rest, so L36, P18 and P20 drive the wire's own 401, not a stand-in.
+    assert recorded(HOLDS_FOR_LEAF)
+    assert OpenRouterHarness.holds_for_leaf_cassette is not None
     result, _, _ = _replay(HOLDS_FOR_LEAF)
     assert isinstance(result, ProviderError)
     assert result.status_code == 401
