@@ -918,6 +918,16 @@ def test_openrouter_marks_only_the_errors_limit_source_places(
     assert not error.too_large
 
 
+@pytest.mark.parametrize("source", [[], {}, 5, None], ids=["list", "object", "number", "null"])
+@pytest.mark.parametrize("status", [402, 403])
+def test_a_limit_source_that_is_not_a_string_is_read_as_none(status: int, source: object) -> None:
+    error = _failed(status, _error_body(status, {"limit_source": source}))
+    assert isinstance(error, ProviderError)
+    assert error.diagnosis is None
+    # A 403 with no source is unmarked; a 402 with none is left to the inherited table.
+    assert (error.holds_for_leaf, error.is_retryable) == (False, False)
+
+
 def test_a_413_is_too_large_by_the_inherited_table() -> None:
     error = _failed(413, _error_body(413))
     assert (error.too_large, error.is_retryable, error.holds_for_leaf) == (True, False, False)

@@ -269,6 +269,23 @@ def test_a_cut_between_passes_runs_no_later_pass_and_is_retryable() -> None:
     asyncio.run(leaf.aclose())
 
 
+def test_a_close_during_a_pass_the_deadline_then_cuts_is_the_marked_closed_error() -> None:
+    model = _Rows(1500, hold=5.0)
+    leaf = Gliner(revision=REVISION, runtime=model)
+
+    async def run() -> None:
+        call = asyncio.ensure_future(leaf.call(_wire(*_labelled("a", "b")), Deadline.after(0.3)))
+        await asyncio.to_thread(model.running.wait, 5)
+        await leaf.aclose()
+        with pytest.raises(ProviderError, match="the leaf is closed") as raised:
+            await call
+        model.release.set()
+        assert not raised.value.is_retryable
+        assert raised.value.holds_for_leaf
+
+    asyncio.run(run())
+
+
 def test_aclose_between_passes_runs_no_later_pass() -> None:
     model = _Rows(1500, hold=5.0)
     leaf = Gliner(revision=REVISION, runtime=model)

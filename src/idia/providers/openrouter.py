@@ -89,7 +89,7 @@ _QUESTION_TOKENS_CAP: Final = 500
 # trajectory alone in usage.input_tokens, the questions not at all, and, in the 422 that
 # refuses a question past 500 tokens, that question's own count, instructions, answer options
 # and criteria together. Six trajectories of 51 to 28,768 tokens (prose, CJK, records) came
-# out at 0.14 to 0.88 of the estimate of the state alone, and eight questions of 539 to 1,139
+# out at 0.14 to 0.83 of the estimate of the state alone, and eight questions of 539 to 1,139
 # tokens (prose, accented Latin, CJK and JSON-record instructions, a structured one, 16
 # described labels, 10 described levels, a described noul) at 0.79 to 0.99 of the estimate of
 # their own text, the structured instruction the highest. Text is counted by the characters
@@ -207,7 +207,7 @@ class OpenRouterEstimator:
     8 tokens a question and 7 for each criterion sent, a ``choice`` label, a ``score`` level
     or a described side of a ``noul``. The state is counted once, whatever the questions.
 
-    Measured on ``langchain/raven-1:free``: six trajectories counted at 0.14 to 0.88 of the
+    Measured on ``langchain/raven-1:free``: six trajectories counted at 0.14 to 0.83 of the
     estimate of the state alone, and eight questions of 539 to 1,139 tokens, as the wire's
     refusal past 500 named them, at 0.79 to 0.99 of the estimate of their own instructions
     and criteria. Text made of one-letter words is counted past the estimate, about a token
@@ -440,11 +440,13 @@ class OpenRouter(HttpLeaf):
         if error is None:
             return base
         metadata = error.get("metadata")
-        source = (
+        raw = (
             cast(Mapping[str, object], metadata).get("limit_source")
             if isinstance(metadata, Mapping)
             else None
         )
+        # Only a string names a source; any other value is read as none, never looked up.
+        source = raw if isinstance(raw, str) else None
         if source in _HOLDS_FOR_LEAF:
             marked, retryable = True, False
         elif status == _PAYMENT_REQUIRED and source == _IN_FLIGHT:

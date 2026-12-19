@@ -869,6 +869,45 @@ def test_p21_fails_a_provider_that_stops_on_an_unmarked_error() -> None:
     )
 
 
+class _MarksByStatus:
+    """Wraps a leaf and re-marks each error it raises by its status alone, so the member's
+    dispatcher stops on a 401 or 403 and on nothing else, as a loop that read the status
+    rather than the mark would."""
+
+    def __init__(self, inner: Leaf) -> None:
+        self._inner = inner
+        self.name, self.model = inner.name, inner.model
+        self.capabilities, self.estimator = inner.capabilities, inner.estimator
+
+    async def call(self, wire_request: WireRequest, deadline: Deadline) -> WireResponse:
+        try:
+            return await self._inner.call(wire_request, deadline)
+        except ProviderError as error:
+            by_status = not error.is_retryable and error.status_code in (401, 403)
+            raise ProviderError(
+                error.message,
+                is_retryable=error.is_retryable,
+                status_code=error.status_code,
+                request_id=error.request_id,
+                too_large=error.too_large,
+                holds_for_leaf=by_status,
+            ) from None
+
+
+class StopsOnAStatusProviders(ScriptedProviders):
+    """The scripted leaf behind a dispatcher that stops on a 401 or 403, not on the mark."""
+
+    def _wrap(self, leaf: Scripted) -> Leaf:
+        return _MarksByStatus(leaf)
+
+
+def test_p20_fails_a_provider_that_stops_on_a_status_rather_than_the_mark() -> None:
+    verdicts = _verdicts(
+        provider_checks(lambda: StopsOnAStatusProviders("leaf", [CAPABILITIES], CAPABILITIES))
+    )
+    assert "P20" in _ids(verdicts, "fail")
+
+
 class InventedUnsentProviders(ScriptedProviders):
     """The scripted leaf wrapped in a provider that invents an outcome left unsent by a marked
     error."""
