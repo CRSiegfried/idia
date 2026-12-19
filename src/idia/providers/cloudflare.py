@@ -86,6 +86,16 @@ _QUOTA_CODES: Final = frozenset({3036, 4006})
 """Workers AI error codes that mark a quota spent, not a rate, which waiting will not cure:
 the errors page names 3036 for the daily neuron allowance, and the wire answered 4006 when
 the free allocation ran out."""
+_MODEL_CODES: Final = frozenset({3042, 5007})
+"""Workers AI error codes that name the model unknown: the errors page lists 3042 for an
+invalid model and 5007 for no such model or task. Each leaf sends to one fixed route, so every
+later call meets the same error."""
+_QUOTA_DIAGNOSIS: Final = (
+    "the account's Workers AI allocation is spent; every call fails until it is renewed"
+)
+_MODEL_DIAGNOSIS: Final = (
+    "Workers AI does not know this leaf's model; every call to its route fails the same way"
+)
 
 _PAST_CONTEXT: Final = (3030, "exceeds the trained context")
 """The error code and the words in its message with which Clairic refuses an input past its
@@ -584,7 +594,14 @@ class _CloudflareLeaf(HttpLeaf):
         retryable on any status. A 413 is marked too large by the table; so is an error
         whose code is 3030 and whose message says the input exceeds the trained context,
         Clairic's refusal of an input past its context, or names the tokens counted and the
-        maximum, Clef's, each never retryable."""
+        maximum, Clef's, each never retryable.
+
+        An error is marked as holding for the leaf where the table marks it, a non-retryable
+        401 or 403 among them, or where any envelope error carries 3036 or 4006, the quota
+        spent, or 3042 or 5007, the model unknown, never retryable then on any status; an
+        error marked too large is never marked so, the size mark winning. Only an error marked
+        by its code is given a diagnosis, idia's own words for the cause, quoting nothing from
+        the wire; any other keeps the table's."""
         base = super().map_status(response)
         errors = _envelope_errors(response.content)
         if not errors:
@@ -597,18 +614,30 @@ class _CloudflareLeaf(HttpLeaf):
             *self._credentials,
         )
         quota = any(code in _QUOTA_CODES for code, _ in errors)
+        unknown_model = any(code in _MODEL_CODES for code, _ in errors)
         past_context = any(
             code == code_past and message is not None and words_past in message
             for code, message in errors
             for code_past, words_past in (_PAST_CONTEXT, _CLEF_PAST_CONTEXT)
         )
+        too_large = base.too_large or past_context
+        by_code = (quota or unknown_model) and not too_large
+        holds = (base.holds_for_leaf or by_code) and not too_large
+        causes = [
+            text
+            for cause, text in ((quota, _QUOTA_DIAGNOSIS), (unknown_model, _MODEL_DIAGNOSIS))
+            if cause
+        ]
+        diagnosis = _without_keys("; ".join(causes)) if by_code else base.diagnosis
         return ProviderError(
             f"HTTP {response.status_code}: {detail}",
-            is_retryable=base.is_retryable and not quota and not past_context,
+            is_retryable=base.is_retryable and not quota and not past_context and not holds,
             retry_after=base.retry_after,
             status_code=base.status_code,
             request_id=base.request_id,
-            too_large=base.too_large or past_context,
+            too_large=too_large,
+            holds_for_leaf=holds,
+            diagnosis=diagnosis,
         )
 
     async def _exchange(
