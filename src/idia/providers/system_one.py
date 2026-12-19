@@ -484,6 +484,9 @@ class SystemOne(HttpLeaf):
             status_code=base.status_code,
             request_id=base.request_id,
             too_large=True,
+            # The table marks no 400; were it to, Core would refuse the mark with too_large.
+            holds_for_leaf=base.holds_for_leaf,
+            diagnosis=base.diagnosis,
         )
 
     def _top_level(

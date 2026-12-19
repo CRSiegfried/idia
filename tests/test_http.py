@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import datetime
 import email.utils
+import inspect
 import json
 from collections.abc import Callable, Mapping
 from typing import Final
@@ -23,7 +24,9 @@ from idia.providers.http import (
     OTHER_LOOP,
     HttpLeaf,
     created_client,
+    follow_the_loop,
     json_loads,
+    malformed_request,
     retry_after,
     status_error,
     within,
@@ -81,6 +84,24 @@ def test_other_statuses_are_not_retryable(status: int) -> None:
     assert not error.is_retryable
     assert error.status_code == status
     assert error.request_id is None
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_a_401_or_403_holds_for_the_leaf_with_no_diagnosis(status: int) -> None:
+    for raised in (
+        _error(_respond(status, {"error": "denied"})),
+        status_error(status, {}, b"", None),
+    ):
+        assert (raised.holds_for_leaf, raised.diagnosis, raised.is_retryable) == (True, None, False)
+        assert str(raised) == raised.message
+
+
+@pytest.mark.parametrize(
+    "status", [302, 400, 404, 408, 409, 413, 415, 418, 422, 429, 451, 500, 502, 503, 504, 529, 599]
+)
+def test_no_other_status_holds_for_the_leaf(status: int) -> None:
+    for raised in (_error(_respond(status, {"error": "no"})), status_error(status, {}, b"", None)):
+        assert (raised.holds_for_leaf, raised.diagnosis) == (False, None)
 
 
 def test_retry_after_ms_is_read_before_retry_after() -> None:
@@ -225,11 +246,77 @@ def test_a_malformed_request_the_client_refuses_is_not_retried(
     raised = asyncio.run(_post_with(leaf(), headers))
     assert isinstance(raised, ProviderError)
     assert (raised.is_retryable, raised.status_code) == (False, None)
+    assert (raised.holds_for_leaf, raised.diagnosis) == (True, None)
     if message.endswith(": "):
         assert raised.message.startswith(message)
     else:
         assert raised.message == message
     assert "XYZsecret" not in raised.message
+
+
+@pytest.mark.parametrize("holds", [True, False])
+def test_malformed_request_passes_on_its_callers_mark_and_diagnosis(holds: bool) -> None:
+    error = malformed_request(
+        httpx2.LocalProtocolError(_ILLEGAL_HEADER),
+        holds_for_leaf=holds,
+        diagnosis="the api key holds a newline",
+    )
+    assert error is not None
+    assert (error.holds_for_leaf, error.diagnosis) == (holds, "the api key holds a newline")
+    assert str(error) == (
+        "the request is malformed: LocalProtocolError (diagnosis: the api key holds a newline)"
+    )
+    assert error.message == "the request is malformed: LocalProtocolError"
+
+
+def test_malformed_request_gives_no_diagnosis_unless_its_caller_does() -> None:
+    error = malformed_request(httpx2.InvalidURL("bad"), holds_for_leaf=True)
+    assert error is not None
+    assert (error.holds_for_leaf, error.diagnosis) == (True, None)
+
+
+def test_malformed_request_filters_the_credentials_from_the_diagnosis() -> None:
+    error = malformed_request(
+        httpx2.UnsupportedProtocol("no scheme"),
+        (_CREDENTIAL,),
+        holds_for_leaf=True,
+        diagnosis=f"the key {_CREDENTIAL} cannot be sent",
+    )
+    assert error is not None
+    assert error.diagnosis is not None
+    assert _CREDENTIAL not in error.diagnosis
+    assert _CREDENTIAL not in str(error)
+    assert error.diagnosis == "the key <filtered> cannot be sent"
+
+
+def test_malformed_request_is_none_for_another_error_whatever_the_mark() -> None:
+    assert malformed_request(httpx2.ConnectError("refused"), holds_for_leaf=True) is None
+
+
+def test_malformed_request_takes_the_mark_by_keyword_with_no_default() -> None:
+    parameter = inspect.signature(malformed_request).parameters["holds_for_leaf"]
+    assert parameter.kind is inspect.Parameter.KEYWORD_ONLY
+    assert parameter.default is inspect.Parameter.empty
+
+
+def test_follow_the_loop_marks_a_closed_leaf_and_another_loop() -> None:
+    async def refusals() -> list[ProviderError]:
+        other = asyncio.new_event_loop()
+        found: list[ProviderError] = []
+        try:
+            for bound, closed in ((None, True), (other, False)):
+                try:
+                    follow_the_loop(bound, created=False, closed=closed)
+                except ProviderError as error:
+                    found.append(error)
+        finally:
+            other.close()
+        return found
+
+    found = asyncio.run(refusals())
+    assert [error.message for error in found] == ["the leaf is closed", OTHER_LOOP]
+    assert all(error.holds_for_leaf and error.diagnosis is None for error in found)
+    assert not any(error.is_retryable for error in found)
 
 
 @pytest.mark.parametrize(
@@ -300,11 +387,13 @@ def test_connection_errors_and_timeouts_are_retryable(error: Exception) -> None:
     raised = _error(_raising(error))
     assert raised.is_retryable
     assert raised.status_code is None
+    assert (raised.holds_for_leaf, raised.diagnosis) == (False, None)
 
 
 def test_another_request_error_is_not_retryable() -> None:
     raised = _error(_raising(httpx2.DecodingError("garbled")))
     assert not raised.is_retryable
+    assert (raised.holds_for_leaf, raised.diagnosis) == (False, None)
 
 
 def test_a_runtime_error_from_the_client_mid_call_is_a_retryable_provider_error() -> None:
@@ -314,6 +403,7 @@ def test_a_runtime_error_from_the_client_mid_call_is_a_retryable_provider_error(
     assert raised.is_retryable
     assert raised.status_code is None
     assert raised.message == "the client failed: RuntimeError: Event loop is closed"
+    assert (raised.holds_for_leaf, raised.diagnosis) == (False, None)
 
 
 def test_a_runtime_error_subclass_propagates() -> None:
@@ -342,6 +432,7 @@ def test_a_closed_injected_client_is_refused_before_sending() -> None:
     assert raised.message == "the client is closed"
     assert not raised.is_retryable
     assert raised.status_code is None
+    assert (raised.holds_for_leaf, raised.diagnosis) == (True, None)
     assert sent == []
 
 
@@ -366,6 +457,7 @@ def test_a_created_client_the_caller_closes_is_refused_before_sending(
     raised = asyncio.run(close_then_post())
     assert isinstance(raised, ProviderError)
     assert (raised.message, raised.is_retryable) == ("the client is closed", False)
+    assert (raised.holds_for_leaf, raised.diagnosis) == (True, None)
     assert sent == []
 
 
@@ -385,6 +477,7 @@ def test_the_deadline_is_the_calls_timeout() -> None:
     raised, elapsed = asyncio.run(run())
     assert isinstance(raised, ProviderError)
     assert raised.is_retryable
+    assert not raised.holds_for_leaf
     assert "deadline" in raised.message
     assert elapsed < 1.0
 
@@ -399,6 +492,7 @@ def test_a_passed_deadline_ends_the_call_before_it_is_sent() -> None:
     raised = asyncio.run(_post(_leaf(handler), deadline=-1.0))
     assert isinstance(raised, ProviderError)
     assert raised.is_retryable
+    assert not raised.holds_for_leaf
     assert sent == []
 
 
@@ -422,6 +516,7 @@ def test_a_success_is_read_as_a_json_object() -> None:
 def test_a_body_that_cannot_be_read_is_not_retryable(body: bytes) -> None:
     error = _error(_respond(200, body, {"x-req": "r-9"}))
     assert not error.is_retryable
+    assert (error.holds_for_leaf, error.diagnosis) == (False, None)
     assert error.status_code == 200
     assert error.request_id == "r-9"
 
@@ -544,6 +639,7 @@ def test_an_injected_client_on_another_loop_is_a_non_retryable_error() -> None:
     assert raised.message == OTHER_LOOP
     assert not raised.is_retryable
     assert raised.status_code is None
+    assert (raised.holds_for_leaf, raised.diagnosis) == (True, None)
     assert len(sent) == 1
     assert not leaf.client.is_closed
 
@@ -588,6 +684,7 @@ def test_a_call_after_aclose_is_a_non_retryable_error(
     assert isinstance(raised, ProviderError), raised
     assert raised.message == "the leaf is closed"
     assert not raised.is_retryable
+    assert (raised.holds_for_leaf, raised.diagnosis) == (True, None)
     assert len(made) == 1
 
 
@@ -609,6 +706,7 @@ def test_an_injected_leaf_after_aclose_is_a_non_retryable_error_and_its_client_s
     assert isinstance(raised, ProviderError), raised
     assert raised.message == "the leaf is closed"
     assert not raised.is_retryable
+    assert (raised.holds_for_leaf, raised.diagnosis) == (True, None)
     assert len(sent) == 1
     assert not leaf.client.is_closed
 

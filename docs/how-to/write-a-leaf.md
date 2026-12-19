@@ -383,13 +383,15 @@ and nothing else. `is_retryable` tells the dispatcher whether another attempt co
 
 Set `status_code` only to a status the wire returned, `retry_after` to the seconds the wire
 asks you to wait (its `retry-after-ms` or `retry-after`), `None` otherwise, and `request_id`
-when you have one. Set `holds_for_leaf` on an error your leaf's next call would meet whatever
-it carried, such as a refused key, an unknown model, a spent quota, a model not loaded or the
-leaf closed, and on no other: the dispatcher leaves the rest of the plan unsent on that mark
-alone, never on a status, and L36 checks you set it. Such an error is never retryable and
-never too large. Where your wire says no more than a status, mark a non-retryable 401 or 403;
-where it says more, judge by what it says. Give `diagnosis` your own account of the cause
-where you can say more than the wire did; `message` stays the wire's text.
+when you have one. Set `holds_for_leaf=True` on an error your leaf's next call would meet
+whatever it carried, such as a refused key, an unknown model, a spent quota, a model not
+loaded or the leaf closed, and on no other: leave it off an error about one request's
+content, such as a 403 for text a moderation filter blocked. The dispatcher leaves the rest
+of the plan unsent on that mark alone, never on a status, and L36 checks you set it. Such an
+error is never retryable and never too large. Where your wire says no more than a status,
+mark a non-retryable 401 or 403; where it says more, judge by what it says. Give `diagnosis`
+your own account of the cause where you can say more than the wire did; it is filtered for
+keys as the message is, and `message` stays the wire's text.
 Never raise `DeadlineExceeded`: the dispatcher puts that on an outcome. Let
 `asyncio.CancelledError` propagate; it is not a failure of the model. A model that declines
 a question gives a `Refusal` answer, not an error.
