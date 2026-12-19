@@ -682,6 +682,7 @@ def test_a_marked_error_leaves_the_wire_requests_not_yet_called_unsent() -> None
     assert unsent.keys == keys[200:]
     assert unsent.attempts == 0
     assert unsent.error is error
+    assert unsent.error is not None
     assert unsent.error.diagnosis == "the key was refused"
     assert unsent.failed_attempts == ()
     assert unsent.request_id is None

@@ -223,7 +223,7 @@ Each leaf's `aclose` closes that leaf: after Clairic's own, its calls raise `the
 The created client follows the running event loop: Clef makes a fresh one on another loop, and Clairic sends with whichever Clef holds, so one router serves successive `asyncio.run` calls over one client per loop.
 `retry`, `concurrency` and `rate` go to both dispatchers, the same limiter instances to each.
 The router's derived token limits are the lesser of its members': 65,273 over `clef`, Clairic's, and 24,000 over `clef-flash`; each member's share is still fitted to that member's own record.
-The credential stop holds within each dispatcher, as [Dispatch](dispatch.md) says: on a token refused with 401 or 403, a request with questions for both leaves makes one call on Clef and one on Clairic, and a request asking only label kinds or only extraction makes one.
+The stop on a marked error holds within each dispatcher, as [Dispatch](dispatch.md) says: on a token refused with 401 or 403, which the status table marks, a request with questions for both leaves makes one call on Clef and one on Clairic, and a request asking only label kinds or only extraction makes one.
 A request's options reach every member, so a mixed request carrying `reference_date` hands it to Clef as well, which takes it without a warning (below); any option neither leaf knows draws an `unknown-option` warning on every outcome, as the rule for an unknown option says.
 
 - **The envelope.** Every body comes wrapped in `{success, errors, messages, result}`.

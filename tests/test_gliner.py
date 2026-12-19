@@ -288,10 +288,6 @@ def test_aclose_between_passes_runs_no_later_pass() -> None:
     assert model.log == [("pass", ("a",))]
 
 
-@pytest.mark.xfail(
-    reason="the Dispatcher still stops a plan on a 401 or 403 status; it stops on "
-    "holds_for_leaf once Dispatch's change merges",
-)
 def test_a_leaf_closed_mid_plan_leaves_the_later_wire_requests_unsent() -> None:
     model = _Rows(1500, hold=5.0)
     leaf = Gliner(revision=REVISION, runtime=model)
