@@ -870,9 +870,8 @@ def test_p21_fails_a_provider_that_stops_on_an_unmarked_error() -> None:
 
 
 class _MarksByStatus:
-    """Wraps a leaf and re-marks each error it raises by its status alone, so the member's
-    dispatcher stops on a 401 or 403 and on nothing else, as a loop that read the status
-    rather than the mark would."""
+    """Wraps a leaf and re-marks each error it raises by its status alone, marking a 401 or 403
+    and nothing else, as a leaf or provider that read the status rather than the mark would."""
 
     def __init__(self, inner: Leaf) -> None:
         self._inner = inner
@@ -894,18 +893,20 @@ class _MarksByStatus:
             ) from None
 
 
-class StopsOnAStatusProviders(ScriptedProviders):
-    """The scripted leaf behind a dispatcher that stops on a 401 or 403, not on the mark."""
+class MarksByStatusProviders(ScriptedProviders):
+    """The scripted leaf behind a wrapper that marks by a 401 or 403, not by the leaf's mark."""
 
     def _wrap(self, leaf: Scripted) -> Leaf:
         return _MarksByStatus(leaf)
 
 
-def test_p20_fails_a_provider_that_stops_on_a_status_rather_than_the_mark() -> None:
+def test_p20_fails_a_provider_that_marks_by_status_rather_than_the_leafs_mark() -> None:
+    # The stop on the mark itself, whatever the status, is Dispatch's own test.
     verdicts = _verdicts(
-        provider_checks(lambda: StopsOnAStatusProviders("leaf", [CAPABILITIES], CAPABILITIES))
+        provider_checks(lambda: MarksByStatusProviders("leaf", [CAPABILITIES], CAPABILITIES))
     )
-    assert "P20" in _ids(verdicts, "fail")
+    assert _ids(verdicts, "fail") >= {"P20"}
+    assert "not one error marked as holding for its leaf" in (verdicts["P20"].reason or "")
 
 
 class InventedUnsentProviders(ScriptedProviders):

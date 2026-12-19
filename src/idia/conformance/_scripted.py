@@ -263,7 +263,8 @@ class ScriptedHarness:
                 holds_for_leaf=not retryable and status in _HOLDS_FOR_LEAF,
             )
         if isinstance(exchange, HoldsForLeaf):
-            # No status, so a loop that stops on a 401 or 403 rather than on the mark fails P20.
+            # No status, so a leaf or provider that marks by status rather than keeping the
+            # leaf's mark fails P20.
             return ProviderError(
                 "scripted refusal that holds for the leaf",
                 holds_for_leaf=True,

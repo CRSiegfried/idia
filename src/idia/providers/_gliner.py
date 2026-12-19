@@ -407,13 +407,13 @@ class Gliner:
             raise
         except TimeoutError:
             cut.set()
+            if self._closed:
+                # Closed while the call ran: every later call meets the same refusal.
+                raise _closed() from None
             error = work.exception() if work.done() and not work.cancelled() else None
             if error is not None:
                 # The runtime raised it: a model failure, not the deadline's cut.
                 raise ProviderError(f"the model failed: {type(error).__name__}: {error}") from error
-            if self._closed:
-                # Closed while the call ran: every later call meets the same refusal.
-                raise _closed() from None
             if not started.is_set():
                 # Still queued behind another call's pass: withdrawn, so it never runs.
                 raise ProviderError(
