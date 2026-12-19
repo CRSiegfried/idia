@@ -9,6 +9,7 @@ override:
 - 408, 409, 429 and every 5xx are retryable, as are connection errors and timeouts;
 - every other status is not, and a 413 is marked too large, the wire's refusal of a request
   for its size;
+- a non-retryable 401 or 403 is marked ``holds_for_leaf``, and no other status;
 - ``retry_after`` is read from ``retry-after-ms`` first, then ``retry-after`` as seconds or
   an HTTP-date;
 - the request id comes from the header the leaf names.
