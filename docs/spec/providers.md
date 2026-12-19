@@ -25,25 +25,30 @@ Inheriting it is a convenience: satisfying `Leaf` is structural.
   An injected client is used on the loop it was first used on; a call on another loop raises a non-retryable `ProviderError`, `this client was first used on another event loop; pass a client per loop or let the leaf create one`, before anything is sent.
   After `aclose()` a leaf raises a non-retryable `ProviderError`, `the leaf is closed`, on every call; a leaf whose client it created creates no further client.
   A client that reports itself closed (`is_closed`), injected or created, is refused the same way before anything is sent: a non-retryable `ProviderError`, `the client is closed`.
+  Each of these three refusals is marked `holds_for_leaf`, since the leaf's next call would meet it too, and carries no `diagnosis`.
   `client` is read-only.
 - **One POST per call.** Each request carries `User-Agent: idia/<version>`, set per request so an injected client's own headers stay as they are.
   The call runs under `within(deadline, awaitable)`: a deadline already passed, as `Deadline.passed()` reads it, raises a retryable `ProviderError` before anything is sent, and one reached while waiting raises the same.
   Nothing is retried below the leaf.
-- **The status table** is `status_error(status, headers, content, request_id, credentials=()) -> ProviderError`, behind `map_status(response)`, which a leaf may override; it, `malformed_request(error, credentials=())` and `client_failed(error, credentials=())` filter the credentials they are given.
+- **The status table** is `status_error(status, headers, content, request_id, credentials=()) -> ProviderError`, behind `map_status(response)`, which a leaf may override; it, `malformed_request(error, credentials=(), *, holds_for_leaf, diagnosis=None)` and `client_failed(error, credentials=())` filter the credentials they are given.
+  `malformed_request` returns `None` for an error that is not a malformed request; its caller decides `holds_for_leaf`, which has no default, and may give a `diagnosis`, filtered of the credentials as the message is. `HttpLeaf` passes `holds_for_leaf=True` and no diagnosis: it sends its body already encoded, so only its own headers or URL can be malformed.
   `within`, `status_error`, `retry_after`, `created_client`, `follow_the_loop`, `on_this_loop`, `malformed_request` and `client_failed`, and `read_object` and `unreadable` for a success's body, serve a leaf that does not inherit the base.
 - **Provenance helpers.** `client_versions(*packages) -> dict[str, str]` gives the installed version of each package, read from its metadata so an injected client gives the same, a package with no metadata, and `idia`, left out; `wire_unreported(*, snapshot, usage, request_id)` gives a wire leaf's reasons for the details its wire left unfilled: `versions` `not-applicable`, the snapshot `not-pinned` when `None`, and each usage figure and the request id `not-reported` when `None`.
   Every wire leaf fills its `client_versions` and `unreported` with them.
 
-| What came back | `is_retryable` |
-|---|---|
-| 408, 409, 429, any 5xx (529 included) | yes |
-| 413, the wire's refusal of a request for its size, marked `too_large`, so Dispatch sends a wire request of more than one question again as [two halves](dispatch.md#a-wire-request-refused-as-too-large) | no |
-| any other status that is not a success (400, 401, 403, 404, 415, 422, ...) | no |
-| a connection error, a transport timeout, the deadline reached | yes |
-| a request the client refuses as malformed before anything is sent: an illegal header value, a value it cannot encode, a URL with no or another scheme, or one it cannot parse; the message names the error's class, an illegal header or a value it cannot encode by its class alone | no |
-| any other request error | no |
-| a bare `RuntimeError` the client lets out mid-call, the backstop for a connection that died under the client, as from a pooled connection whose event loop has closed (a closed client is refused before sending; a subclass propagates) | yes |
-| a success whose body is not JSON or not a JSON object | no |
+| What came back | `is_retryable` | `holds_for_leaf` |
+|---|---|---|
+| 408, 409, 429, any 5xx (529 included) | yes | no |
+| 413, the wire's refusal of a request for its size, marked `too_large`, so Dispatch sends a wire request of more than one question again as [two halves](dispatch.md#a-wire-request-refused-as-too-large) | no | no |
+| 401 or 403, the leaf's key or its access refused | no | yes |
+| any other status that is not a success (400, 404, 415, 422, ...) | no | no |
+| a connection error, a transport timeout, the deadline reached | yes | no |
+| a request the client refuses as malformed before anything is sent: an illegal header value, a value it cannot encode, a URL with no or another scheme, or one it cannot parse; the message names the error's class, an illegal header or a value it cannot encode by its class alone | no | yes |
+| any other request error | no | no |
+| a bare `RuntimeError` the client lets out mid-call, the backstop for a connection that died under the client, as from a pooled connection whose event loop has closed (a closed client is refused before sending; a subclass propagates) | yes | no |
+| a success whose body is not JSON or not a JSON object | no | no |
+
+No error in the table carries a `diagnosis`; a leaf's `map_status` override may narrow or widen the mark from the body, and give one.
 
 - **`retry_after(headers)`** is `retry-after-ms` divided by 1000 when present and readable, else `retry-after` as seconds or as an HTTP-date (a date in the past waits nothing), else `None`.
 - **The error** carries the status, the request id from the leaf's `request_id_header`, and a message quoting the wire's `error`, `message` or `detail` whole, the whole JSON body when it holds none of them, or the body's text when it is not JSON; an empty object or array gives no message.
@@ -139,7 +144,8 @@ On `jev-1.13.0`, with the header, a request of 40 questions at 98,364 input toke
 Sending the same 31 bodies with the header off and on by turns, at 600 to 50,000 tokens, of every kind and over pictures, changed no count, no model reported and no response header, and on `jev-1.14.0` moved answers no more, on average, than sending the same body again did. On `jev-1.16.0` the chosen label agreed between the two settings 94.67% of the time and between repeats of one setting 94.77%: the header moved answers slightly more than repeating did, by 0.1 point over the same 31 bodies.
 A body past 33,554,432 bytes is refused with 413 and `{"detail": {"error_type": "api_usage_error", "message": "Request body of at least 33554433 bytes exceeds the hard maximum of 33554432 bytes."}}`, measured on `jev-1.14.0` and `jev-1.16.0` with the smallest body padded with whitespace to 33,554,432 bytes, answered, and to one byte more, refused.
 None of these is retried.
-System One's `map_status` marks a 400 whose body's `detail.error_type` is exactly `max_tokens_exceeded` too large, so Dispatch sends a refused wire request of more than one question again as [two halves](dispatch.md#a-wire-request-refused-as-too-large); a wire request of one question refused so is not split, and a half holding a question over its own limit is refused again; every other status takes the table as it stands, a 413 marked too large among it.
+System One's `map_status` marks a 400 whose body's `detail.error_type` is exactly `max_tokens_exceeded` too large, so Dispatch sends a refused wire request of more than one question again as [two halves](dispatch.md#a-wire-request-refused-as-too-large); a wire request of one question refused so is not split, and a half holding a question over its own limit is refused again; every other status takes the table as it stands, a 413 marked too large among it, and every 401 and 403 marked `holds_for_leaf`.
+The too-large error it builds keeps every other field of the table's error, `holds_for_leaf` and `diagnosis` among them.
 Every 429 takes the table's default and is retryable, a quota exhausted included, since no recorded response shows how the wire marks one; the retries end at the deadline.
 
 ## OpenAI

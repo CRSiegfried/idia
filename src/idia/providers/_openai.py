@@ -160,10 +160,16 @@ async def send(
     except openai.APIStatusError as error:
         raise map_status_error(error, credentials()) from None
     except UnicodeEncodeError as error:  # a header value the SDK cannot encode, before sending
-        raise cast(ProviderError, http.malformed_request(error, credentials())) from None
+        raise cast(
+            ProviderError, http.malformed_request(error, credentials(), holds_for_leaf=False)
+        ) from None
     except openai.APIConnectionError as error:  # APITimeoutError is a subclass
         keys = credentials()
-        malformed = http.malformed_request(error.__cause__, keys) if error.__cause__ else None
+        malformed = (
+            http.malformed_request(error.__cause__, keys, holds_for_leaf=False)
+            if error.__cause__
+            else None
+        )
         if malformed is not None:
             raise malformed from None
         text = _without_keys(str(error), *keys)

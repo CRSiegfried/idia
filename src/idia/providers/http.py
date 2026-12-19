@@ -9,6 +9,7 @@ override:
 - 408, 409, 429 and every 5xx are retryable, as are connection errors and timeouts;
 - every other status is not, and a 413 is marked too large, the wire's refusal of a request
   for its size;
+- a non-retryable 401 or 403 is marked ``holds_for_leaf``, and no other status;
 - ``retry_after`` is read from ``retry-after-ms`` first, then ``retry-after`` as seconds or
   an HTTP-date;
 - the request id comes from the header the leaf names.
@@ -18,6 +19,13 @@ closed by :meth:`HttpLeaf.aclose`; an injected client is used as it is and never
 here. A client is bound to the event loop it is first used on: a created one follows the
 running loop and an injected one is refused on another, by :func:`follow_the_loop`; a
 client that reports itself closed is refused before sending.
+
+An error marked ``holds_for_leaf`` is one the leaf's next call would meet too: the status
+table marks a 401 or a 403 and no other status, and :class:`HttpLeaf` marks its refusals
+before sending (a closed leaf, a closed client, an injected client on another loop, and a
+request malformed by its own headers or URL). Every other error with no status, a timeout,
+a connection error and an unreadable body among them, is unmarked. None of them carries a
+``diagnosis``.
 :func:`within`, :func:`status_error`, :func:`retry_after`, :func:`created_client`,
 :func:`follow_the_loop`, :func:`on_this_loop`, :func:`malformed_request` and
 :func:`client_failed`, and :func:`read_object` and :func:`unreadable` for a success's body,
@@ -109,6 +117,10 @@ _RETRYABLE: Final = frozenset({408, 409, 429})
 _TOO_LARGE: Final = 413
 """The status of the wire's refusal of a request for its size: marked too large."""
 
+_HOLDS_FOR_LEAF: Final = frozenset({401, 403})
+"""The statuses the next call would meet too, the leaf's credentials or access refused:
+marked ``holds_for_leaf``."""
+
 _T = TypeVar("_T")
 OTHER_LOOP: Final = (
     "this client was first used on another event loop; "
@@ -131,15 +143,16 @@ def follow_the_loop(
     client the leaf ``created`` follows the running loop: on another loop the answer is
     ``True``, and the leaf drops the old client unclosed, since its loop may be gone, and
     makes a fresh one. An injected client on another loop raises a non-retryable
-    ``ProviderError`` before anything is sent, as does a ``closed`` leaf.
+    ``ProviderError`` marked ``holds_for_leaf`` before anything is sent, as does a
+    ``closed`` leaf.
     """
     if closed:
-        raise ProviderError("the leaf is closed")
+        raise ProviderError("the leaf is closed", holds_for_leaf=True)
     loop = asyncio.get_running_loop()
     if bound is None or bound is loop:
         return loop, False
     if not created:
-        raise ProviderError(OTHER_LOOP)
+        raise ProviderError(OTHER_LOOP, holds_for_leaf=True)
     return loop, True
 
 
@@ -158,21 +171,33 @@ _MALFORMED: Final = (*_UNQUOTED, httpx2.UnsupportedProtocol, httpx2.InvalidURL)
 
 
 def malformed_request(
-    error: BaseException, credentials: tuple[str, ...] = ()
+    error: BaseException,
+    credentials: tuple[str, ...] = (),
+    *,
+    holds_for_leaf: bool,
+    diagnosis: str | None = None,
 ) -> ProviderError | None:
     """The non-retryable error for a request the client refuses before anything is sent
-    because it is malformed, or ``None`` for any other error: a retry repeats the refusal,
-    and it has no status for the credential stop to read. Each is named by its class. An
-    illegal header value, or a value that cannot be encoded, keeps no text, since its text
-    quotes the header or the string; a URL with no or another scheme, or one that cannot be
-    parsed, keeps its text, which names the scheme or the reason, with ``credentials``
-    filtered out."""
+    because it is malformed, or ``None`` for any other error: a retry repeats the refusal.
+    Each is named by its class. An illegal header value, or a value that cannot be encoded,
+    keeps no text, since its text quotes the header or the string; a URL with no or another
+    scheme, or one that cannot be parsed, keeps its text, which names the scheme or the
+    reason, with ``credentials`` filtered out.
+
+    The caller decides ``holds_for_leaf``, required so that no caller leaves it unmarked
+    unnoticed: whether the refused part is the leaf's own, so its next call would meet the
+    same refusal, or something the caller sent for this call alone. ``diagnosis``, the
+    caller's own account of the cause, has ``credentials`` filtered out too."""
     if not isinstance(error, _MALFORMED):
         return None
+    if diagnosis is not None:
+        diagnosis = _without_keys(diagnosis, *credentials)
     if isinstance(error, _UNQUOTED):
-        return ProviderError(f"the request is malformed: {type(error).__name__}")
-    text = _without_keys(str(error), *credentials)
-    return ProviderError(f"the request is malformed: {type(error).__name__}: {text}")
+        message = f"the request is malformed: {type(error).__name__}"
+    else:
+        text = _without_keys(str(error), *credentials)
+        message = f"the request is malformed: {type(error).__name__}: {text}"
+    return ProviderError(message, holds_for_leaf=holds_for_leaf, diagnosis=diagnosis)
 
 
 def client_failed(error: RuntimeError, credentials: tuple[str, ...] = ()) -> ProviderError:
@@ -214,18 +239,22 @@ def status_error(
     """The status table: the error for a response whose status is not a success.
 
     408, 409, 429 and every 5xx are retryable and every other status is not; a 413 is
-    marked ``too_large``, never retryable; ``retry_after`` is read by :func:`retry_after`;
+    marked ``too_large``, never retryable; a 401 or a 403 is marked ``holds_for_leaf``, the
+    leaf's credentials or its access refused, and no other status is, and none carries a
+    ``diagnosis``; ``retry_after`` is read by :func:`retry_after`;
     the message names the body's ``error``, ``message`` or ``detail``, whole, with
     ``credentials``, the leaf's own, filtered out, and the body itself is not kept.
     """
     detail = _detail(content, credentials)
+    retryable = status in _RETRYABLE or status >= 500
     return ProviderError(
         f"HTTP {status}" + (f": {detail}" if detail else ""),
-        is_retryable=status in _RETRYABLE or status >= 500,
+        is_retryable=retryable,
         retry_after=retry_after(headers),
         status_code=status,
         request_id=request_id,
         too_large=status == _TOO_LARGE,
+        holds_for_leaf=status in _HOLDS_FOR_LEAF and not retryable,
     )
 
 
@@ -271,12 +300,13 @@ class HttpLeaf:
         """The client to send with on the running event loop, by :func:`follow_the_loop`:
         a created client made afresh on another loop, the old one dropped unclosed; an
         injected client on another loop, a closed leaf, or a client that reports itself
-        closed, a non-retryable ``ProviderError`` before anything is sent."""
+        closed, a non-retryable ``ProviderError`` marked ``holds_for_leaf`` before anything
+        is sent."""
         loop, fresh = follow_the_loop(self._loop, created=self._created, closed=self._closed)
         if fresh:
             self._client = created_client()
         if self._client.is_closed:
-            raise ProviderError("the client is closed")
+            raise ProviderError("the client is closed", holds_for_leaf=True)
         self._loop = loop
         return self._client
 
@@ -337,10 +367,11 @@ class HttpLeaf:
 
         A status other than a success raises :meth:`map_status`'s error; a connection
         error or a timeout, the deadline's included, a retryable ``ProviderError``; a body
-        that is not a JSON object a non-retryable one. The client is the one for the running
-        event loop (:meth:`_client_for_this_loop`), refused before sending when closed; a
-        bare ``RuntimeError`` it lets out mid-call is :func:`client_failed`'s retryable
-        error, and a subclass propagates.
+        that is not a JSON object a non-retryable one; a request the client refuses as
+        malformed, a non-retryable one marked ``holds_for_leaf``. The client is the one for
+        the running event loop (:meth:`_client_for_this_loop`), refused before sending when
+        closed; a bare ``RuntimeError`` it lets out mid-call is :func:`client_failed`'s
+        retryable error, and a subclass propagates.
         """
         client = self._client_for_this_loop()
         sent = {
@@ -356,7 +387,10 @@ class HttpLeaf:
             text = _without_keys(str(error), *self._credentials)
             raise ProviderError(f"the transport timed out: {text}", is_retryable=True) from None
         except _MALFORMED as error:
-            raise cast(ProviderError, malformed_request(error, self._credentials)) from None
+            # The body is sent already encoded: only the leaf's own headers or URL can be
+            # malformed here, so the next call would meet the same refusal.
+            refused = malformed_request(error, self._credentials, holds_for_leaf=True)
+            raise cast(ProviderError, refused) from None
         except httpx2.TransportError as error:
             text = _without_keys(str(error), *self._credentials)
             raise ProviderError(
