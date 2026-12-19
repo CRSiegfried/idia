@@ -20,6 +20,7 @@ from idia import (
     WARNING_NO_SNAPSHOT,
     WARNING_UNKNOWN_OPTION,
     Answer,
+    ConcurrencyLimit,
     Deadline,
     DeadlineExceeded,
     Dispatcher,
@@ -261,6 +262,7 @@ def test_a_cut_between_passes_runs_no_later_pass_and_is_retryable() -> None:
     with pytest.raises(ProviderError, match="no later batch or pass") as raised:
         _call(leaf, _wire(*_labelled("a", "b", "c")), seconds=0.05)
     assert raised.value.is_retryable
+    assert not raised.value.holds_for_leaf
     assert model.held_ended.wait(5)  # the held pass ends on the worker
     leaf._worker.submit(lambda: None).result(5)  # queued behind the call, so after it ends
     assert model.log == [("pass", ("a",))]
@@ -279,9 +281,44 @@ def test_aclose_between_passes_runs_no_later_pass() -> None:
         with pytest.raises(ProviderError, match="the leaf is closed") as raised:
             await call
         assert not raised.value.is_retryable
+        assert raised.value.holds_for_leaf
+        assert raised.value.diagnosis is None
 
     asyncio.run(run())
     assert model.log == [("pass", ("a",))]
+
+
+@pytest.mark.xfail(
+    reason="the Dispatcher still stops a plan on a 401 or 403 status; it stops on "
+    "holds_for_leaf once Dispatch's change merges",
+)
+def test_a_leaf_closed_mid_plan_leaves_the_later_wire_requests_unsent() -> None:
+    model = _Rows(1500, hold=5.0)
+    leaf = Gliner(revision=REVISION, runtime=model)
+    questions = _labelled(*(f"label {i}" for i in range(9)))
+
+    async def ask() -> Response:
+        # One slot: the second wire request waits for the first to end.
+        dispatcher = Dispatcher(
+            leaf, retry=RetryPolicy.without_delay(), concurrency=ConcurrencyLimit(1)
+        )
+        request = Request(state=STATE, questions=questions, deadline=Deadline.after(5))
+        answer = asyncio.ensure_future(dispatcher.answer(request))
+        await asyncio.to_thread(model.running.wait, 5)
+        await leaf.aclose()
+        model.release.set()
+        with pytest.raises(RequestFailed) as raised:
+            await answer
+        return raised.value.response
+
+    response = asyncio.run(ask())
+    assert model.log == [("pass", ("label 0",))]
+    first, second = response.outcomes
+    assert first.error is not None
+    assert first.error.holds_for_leaf
+    assert "the leaf is closed" in str(first.error)
+    assert (first.attempts, second.attempts) == (1, 0)
+    assert second.error is first.error
 
 
 def test_a_deadline_cut_after_the_first_wire_request_fails_only_the_later_key() -> None:
@@ -327,6 +364,8 @@ def test_a_call_before_load_is_refused_and_not_retryable() -> None:
     with pytest.raises(ProviderError, match=r"await leaf\.load") as raised:
         _call(leaf, _wire(SENDER))
     assert not raised.value.is_retryable
+    assert raised.value.holds_for_leaf
+    assert raised.value.diagnosis is None
     asyncio.run(leaf.aclose())
 
 
@@ -466,8 +505,11 @@ def test_after_aclose_a_call_and_a_load_are_refused_and_closing_twice_is_harmles
         with pytest.raises(ProviderError, match="closed") as called:
             await leaf.call(_wire(SENDER), Deadline.after(5))
         assert not called.value.is_retryable
-        with pytest.raises(ProviderError, match="closed"):
+        assert called.value.holds_for_leaf
+        assert called.value.diagnosis is None
+        with pytest.raises(ProviderError, match="closed") as loaded:
             await leaf.load()
+        assert loaded.value.holds_for_leaf
 
     asyncio.run(run())
     assert model.calls == 0
@@ -541,6 +583,7 @@ def test_aclose_while_loading_drops_the_model_and_refuses_the_load(
         with pytest.raises(ProviderError, match="the leaf is closed") as raised:
             await loaded
         assert not raised.value.is_retryable
+        assert raised.value.holds_for_leaf
         return leaf
 
     leaf = asyncio.run(run())
@@ -616,6 +659,7 @@ def test_a_loader_failing_after_aclose_raises_the_closed_leafs_error(
         with pytest.raises(ProviderError, match="the leaf is closed") as raised:
             await loaded
         assert isinstance(raised.value.__cause__, OSError)
+        assert raised.value.holds_for_leaf
 
     asyncio.run(run())
 
@@ -749,6 +793,7 @@ def test_a_pass_queued_behind_another_never_runs_after_aclose() -> None:
         with pytest.raises(ProviderError, match="the leaf is closed") as raised:
             await queued
         assert not raised.value.is_retryable
+        assert raised.value.holds_for_leaf
         release.set()
         await first  # the pass already running ends and is answered
 
@@ -787,6 +832,7 @@ def test_another_value_type_is_refused_before_the_pass(
     with pytest.raises(ProviderError, match="not an extraction of text") as raised:
         _call(Gliner(revision=REVISION, runtime=model), _wire(SENDER, question))
     assert not raised.value.is_retryable
+    assert not raised.value.holds_for_leaf
     assert model.calls == 0
 
 
@@ -803,6 +849,7 @@ def test_a_state_that_is_not_one_text_part_is_refused_before_the_pass(state: Sta
     with pytest.raises(ProviderError, match="one text part") as raised:
         _call(Gliner(revision=REVISION, runtime=model), _wire(SENDER, state=state))
     assert not raised.value.is_retryable
+    assert not raised.value.holds_for_leaf
     assert model.calls == 0
 
 
@@ -811,8 +858,9 @@ def test_a_structured_instruction_is_refused_before_the_pass() -> None:
     question = Question(
         key="sender", kind="extraction", instruction={"field": "sender"}, value_type="text"
     )
-    with pytest.raises(ProviderError, match="structured instruction"):
+    with pytest.raises(ProviderError, match="structured instruction") as raised:
         _call(Gliner(revision=REVISION, runtime=model), _wire(question))
+    assert not raised.value.holds_for_leaf
     assert model.calls == 0
 
 
@@ -836,6 +884,7 @@ def test_a_deadline_already_passed_is_retryable_and_runs_nothing() -> None:
     with pytest.raises(ProviderError, match="deadline") as raised:
         _call(Gliner(revision=REVISION, runtime=model), _wire(SENDER), seconds=0.0)
     assert raised.value.is_retryable
+    assert not raised.value.holds_for_leaf
     assert model.calls == 0
 
 
@@ -845,6 +894,7 @@ def test_a_deadline_cut_is_retryable() -> None:
         _call(Gliner(revision=REVISION, runtime=model), _wire(SENDER), seconds=0.05)
     assert raised.value.is_retryable
     assert raised.value.status_code is None
+    assert not raised.value.holds_for_leaf
 
 
 def test_a_pass_queued_behind_a_stalled_one_is_withdrawn_at_its_cut() -> None:
@@ -865,6 +915,8 @@ def test_a_pass_queued_behind_a_stalled_one_is_withdrawn_at_its_cut() -> None:
     assert "during the pass" in str(first)
     assert isinstance(second, ProviderError)
     assert second.is_retryable
+    assert not first.holds_for_leaf
+    assert not second.holds_for_leaf
     assert "waited for the worker" in str(second)
     time.sleep(1.1)  # The stalled pass ends; the queued one never ran.
     assert model.calls == 1
@@ -895,6 +947,7 @@ def test_a_timeout_the_runtime_raises_is_a_model_failure_not_the_deadline() -> N
     with pytest.raises(ProviderError, match="the model failed: TimeoutError") as raised:
         _call(leaf, _wire(SENDER))
     assert not raised.value.is_retryable
+    assert not raised.value.holds_for_leaf
 
 
 def test_a_model_failure_is_not_retryable() -> None:
@@ -903,6 +956,8 @@ def test_a_model_failure_is_not_retryable() -> None:
     with pytest.raises(ProviderError, match="the model failed: RuntimeError") as raised:
         _call(Gliner(revision=REVISION, runtime=Playback([Failure()])), _wire(SENDER))
     assert not raised.value.is_retryable
+    assert not raised.value.holds_for_leaf
+    assert raised.value.diagnosis is None
 
 
 # ----------------------------------------------------------------------------------------
@@ -1056,6 +1111,7 @@ def test_rows_not_one_per_label_cannot_be_read() -> None:
     with pytest.raises(ProviderError, match="cannot be read") as raised:
         _call(leaf, _wire(SENDER, TOPICS))
     assert not raised.value.is_retryable
+    assert not raised.value.holds_for_leaf
 
 
 def test_usage_sums_each_rows_count_and_prompt_sent_names_each_batch() -> None:
@@ -1136,6 +1192,7 @@ def test_an_output_with_no_entities_map_is_not_retryable(output: Mapping[str, An
     with pytest.raises(ProviderError, match="no entities map") as raised:
         _call(Gliner(revision=REVISION, runtime=Answering(output)), _wire(SENDER))
     assert not raised.value.is_retryable
+    assert not raised.value.holds_for_leaf
 
 
 def test_a_runtime_returning_no_count_is_a_model_failure() -> None:
@@ -1143,8 +1200,9 @@ def test_a_runtime_returning_no_count_is_a_model_failure() -> None:
         def input_tokens(self, text: str, labels: Sequence[str]) -> int:
             return "33"  # type: ignore[return-value]
 
-    with pytest.raises(ProviderError, match="no token count"):
+    with pytest.raises(ProviderError, match="no token count") as raised:
         _call(Gliner(revision=REVISION, runtime=NoCount({"entities": {}})), _wire(SENDER))
+    assert not raised.value.holds_for_leaf
 
 
 def test_an_unknown_option_is_warned_and_changes_nothing() -> None:

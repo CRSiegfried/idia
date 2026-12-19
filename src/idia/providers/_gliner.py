@@ -245,8 +245,10 @@ class Gliner:
 
     Await :meth:`load` before the first call: it resolves the revision to its commit and
     loads the weights from that snapshot, the only step that may reach the network. A call
-    before it raises a non-retryable ``ProviderError``; :attr:`loaded` says whether the
-    model is there. ``runtime`` is a model already loaded, which needs no load. Its weights
+    before it raises a non-retryable ``ProviderError`` marked ``holds_for_leaf``, as is every
+    call on a closed leaf, since every later call would meet it too; no other error the leaf
+    raises is marked, nor carries a diagnosis. :attr:`loaded` says whether the model is
+    there. ``runtime`` is a model already loaded, which needs no load. Its weights
     are the caller's to name: the leaf reports a ``revision`` the caller passed as the
     snapshot, as the caller's claim, and with none passed reports no snapshot and warns
     ``no-snapshot``. Loading and every batch or pass run on one worker the leaf owns, one at
@@ -341,11 +343,11 @@ class Gliner:
             raise
         except Exception as error:
             if self._closed:
-                raise ProviderError("the leaf is closed") from error
+                raise _closed() from error
             raise
         with self._guard:
             if self._closed or loaded is None:
-                raise ProviderError("the leaf is closed")
+                raise _closed()
             if self._runtime is None:
                 self._runtime, commit = loaded
                 self._snapshot = commit if revision is not None else None
@@ -362,7 +364,7 @@ class Gliner:
 
     def _refuse_if_closed(self) -> None:
         if self._closed:
-            raise ProviderError("the leaf is closed")
+            raise _closed()
 
     def _closed_cancellation(self) -> None:
         """Turn the cancellation of a pass that :meth:`aclose` cancelled in the queue into
@@ -370,16 +372,18 @@ class Gliner:
         is left to propagate."""
         task = asyncio.current_task()
         if self._closed and (task is None or task.cancelling() == 0):
-            raise ProviderError("the leaf is closed") from None
+            raise _closed() from None
 
     async def call(self, wire_request: WireRequest, deadline: Deadline) -> WireResponse:
         """Run the wire request's labels over its text, each in a row of its own: batched
         when the text is short enough, else a pass each, in order."""
         if self._closed:
-            raise ProviderError("the leaf is closed")
+            raise _closed()
         runtime = self._runtime
         if runtime is None:
-            raise ProviderError("the model is not loaded: await leaf.load() first")
+            raise ProviderError(
+                "the model is not loaded: await leaf.load() first", holds_for_leaf=True
+            )
         text = _one_text(wire_request)
         labels = {question.key: _label(question) for question in wire_request.questions}
         sent = tuple(dict.fromkeys(labels.values()))
@@ -420,7 +424,7 @@ class Gliner:
             ) from None
         except _Stopped:
             # Only a close stops a call still awaited: a cut has already left it.
-            raise ProviderError("the leaf is closed") from None
+            raise _closed() from None
         except _Unreadable as error:
             raise ProviderError(f"the model's output cannot be read: {error}") from None
         except Exception as error:
@@ -498,6 +502,12 @@ class Gliner:
             if not self._given:
                 self._runtime = None
             self._worker.shutdown(wait=False, cancel_futures=True)
+
+
+def _closed() -> ProviderError:
+    """The closed leaf's error, marked as holding for the leaf: every later call meets it,
+    whatever it carries."""
+    return ProviderError("the leaf is closed", holds_for_leaf=True)
 
 
 class _Unreadable(Exception):
