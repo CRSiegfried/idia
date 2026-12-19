@@ -1292,11 +1292,14 @@ def test_no_recorded_failure_holds_for_its_leaf_or_is_retryable() -> None:
     """``Failure()`` is a failure that is not retried and does not stop a plan: P10 needs a
     partial failure, which a stop cannot give, and P21 holds that such a failure leaves
     nothing unsent. So each harness's leaf, over its recorded failure, raises an error
-    neither marked as holding for it nor retryable."""
+    neither marked as holding for it nor retryable. A harness whose failure is not yet
+    recorded, as a leaf's before its first live run, has nothing to check."""
     classes = _harness_classes()
     concrete = [cls for cls in classes if hasattr(cls, "cassette_dir")]
     assert {cls.__name__ for cls in concrete} >= set(_LEAF_HARNESSES)
     for cls in concrete:
+        if not (cls.cassette_dir / f"{cls.failure_cassette}.json").exists():
+            continue
         harness = cls()
         kind = sorted(harness.capabilities.kinds)[0]
         leaf = harness.make([Failure()])

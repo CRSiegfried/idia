@@ -111,6 +111,7 @@ def test_provider_names_are_what_provider_not_found_lists() -> None:
         "gliner",
         "openai-chat",
         "openai-decisions",
+        "openrouter",
         "system-one",
     )
     with pytest.raises(ProviderNotFound) as raised:

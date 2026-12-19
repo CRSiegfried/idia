@@ -21,8 +21,9 @@ def test_registry_ships_these_leaves() -> None:
         "cloudflare-clef",
         "cloudflare-clairic",
         "gliner",
+        "openrouter",
     }
-    assert set(providers._EXTRAS) == {"system-one", "openai", "cloudflare", "gliner"}
+    assert set(providers._EXTRAS) == {"system-one", "openai", "cloudflare", "gliner", "openrouter"}
 
 
 def test_unknown_name_raises_a_typed_error() -> None:

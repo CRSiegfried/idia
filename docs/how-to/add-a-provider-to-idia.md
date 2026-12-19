@@ -99,6 +99,7 @@ _EXTRAS: Final[dict[str, tuple[str, ...]]] = {
     "system-one": ("httpx2",),
     "openai": ("openai", "httpx2"),
     "cloudflare": ("httpx2",),
+    "openrouter": ("httpx2",),
     "gliner": ("gliner2", "torch", "transformers", "huggingface_hub", "google", "sentencepiece"),
 }
 ```
@@ -167,6 +168,7 @@ with none:
 system-one = ["httpx2>=2.16"]
 openai = ["openai>=3.35.1", "httpx2>=2.16"]
 cloudflare = ["httpx2>=2.16"]
+openrouter = ["httpx2>=2.16"]
 # One extra per model run in process. torch is named so that it comes from the CPU-only index.
 gliner = ["gliner2[local]>=2.0.0", "torch>=2.1", "protobuf>=4", "sentencepiece>=0.2"]
 ```

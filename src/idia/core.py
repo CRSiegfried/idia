@@ -105,6 +105,11 @@ WARNING_OVERFLOW_POLICY: Final = "overflow-policy"
 """Warning code: the state overflowed and a named overflow policy, named in the message,
 changed it before any call."""
 
+WARNING_EXTRAS_VALUE_DROPPED: Final = "extras-value-dropped"
+"""Warning code: a leaf left out of ``extras`` a figure the wire reported that ``extras``
+cannot hold, such as a number read as an infinity or a value nested too deep; the field is
+the figure's key."""
+
 WARNING_SPLIT_TOO_LARGE: Final = "split-too-large"
 """Warning code: the wire refused this wire request as too large, so its questions were sent
 once more as two halves, whose outcomes follow the plan's; the message gives each half's

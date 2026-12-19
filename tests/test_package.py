@@ -16,6 +16,7 @@ LISTED: tuple[tuple[str, str | None], ...] = (
     ("idia.providers.openai_decisions", "openai"),
     ("idia.providers.chat", "openai"),
     ("idia.providers.cloudflare", "httpx2"),
+    ("idia.providers.openrouter", "httpx2"),
     ("idia.providers.scripted", None),
     ("idia.providers.recorded", None),
 )
