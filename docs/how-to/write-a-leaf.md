@@ -383,10 +383,13 @@ and nothing else. `is_retryable` tells the dispatcher whether another attempt co
 
 Set `status_code` only to a status the wire returned, `retry_after` to the seconds the wire
 asks you to wait (its `retry-after-ms` or `retry-after`), `None` otherwise, and `request_id`
-when you have one. A refused credential is not retryable, carries its 401 or 403, and is
-built with `holds_for_leaf=True`, since the leaf's next call would meet it whatever it
-carried: the dispatcher reads that mark alone, never the status, to leave the rest of the
-request unsent.
+when you have one. Set `holds_for_leaf=True` on an error the leaf's next call would meet
+whatever it carried: a refused key, an unknown model, a spent quota, a leaf closed or not
+loaded. Leave it off an error about one request's content, such as a 403 for text a
+moderation filter blocked, and off any retryable or too-large error. A marked error may
+carry a `diagnosis`, your own account of the cause where the wire's text is vague; it is
+filtered for keys as the message is. The dispatcher reads the mark alone, never the status,
+to leave the rest of the request unsent.
 Never raise `DeadlineExceeded`: the dispatcher puts that on an outcome. Let
 `asyncio.CancelledError` propagate; it is not a failure of the model. A model that declines
 a question gives a `Refusal` answer, not an error.

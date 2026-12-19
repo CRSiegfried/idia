@@ -661,7 +661,11 @@ def test_failed_reask_leaves_the_fault_standing() -> None:
 def test_a_marked_error_leaves_the_wire_requests_not_yet_called_unsent() -> None:
     # A Decisions-shaped leaf: 200 questions a wire request, so 201 make two.
     error = ProviderError(
-        "HTTP 401: invalid key", status_code=401, request_id="req-401", holds_for_leaf=True
+        "HTTP 401: invalid key",
+        status_code=401,
+        request_id="req-401",
+        holds_for_leaf=True,
+        diagnosis="the key was refused",
     )
     leaf = _leaf([error, _yes("again")], max_questions=200)
     # One slot, so the second wire request is still waiting when the first fails.
@@ -678,6 +682,7 @@ def test_a_marked_error_leaves_the_wire_requests_not_yet_called_unsent() -> None
     assert unsent.keys == keys[200:]
     assert unsent.attempts == 0
     assert unsent.error is error
+    assert unsent.error.diagnosis == "the key was refused"
     assert unsent.failed_attempts == ()
     assert unsent.request_id is None
     assert (unsent.provider, unsent.model_requested) == (leaf.name, leaf.model)
