@@ -9,7 +9,8 @@ the test passes:
   one, is handed to :func:`~idia.answers.validate_answers` with the declared rounding,
   as a wire leaf hands over what it mapped; a scripted ``Fault`` or ``Refusal`` passes
   through as it stands and its siblings are validated;
-- a :class:`~idia.core.ProviderError` is raised as it is.
+- a :class:`~idia.core.ProviderError` is raised as it is, its marks and diagnosis as
+  built.
 
 An async script function is awaited under the call's deadline, as a wire leaf's transport
 is: one that stalls past it ends in a retryable ``ProviderError``, which is how a test

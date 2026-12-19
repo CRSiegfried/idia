@@ -124,8 +124,9 @@ class Success:
 @dataclass(frozen=True, slots=True)
 class Failure:
     """A failure the wire or the runtime reports. With no status, the recorded failure the
-    harness serves, which is not retryable and is not a credential error (401 or 403); a
-    wire API's carries a status, and a runtime with no statuses gives none. With a status,
+    harness serves, which is not retryable and does not hold for the leaf, so the leaf
+    marks it neither; a wire API's carries a status, and a runtime with no statuses gives
+    none. With a status,
     a response of that status carrying the request id given; a harness whose transport has
     no statuses raises :class:`CheckNotApplicable` for it.
 
@@ -193,6 +194,15 @@ class TooLarge:
 
 
 @dataclass(frozen=True, slots=True)
+class HoldsForLeaf:
+    """The wire's recorded error that the leaf's next call would meet whatever it carried,
+    such as a refused key, an unknown model or a spent budget, served whatever body the leaf
+    sends. Optional: a harness whose wire has none recorded raises
+    :class:`CheckNotApplicable` for it, and L36, P18 and P20 then drive a non-retryable 401
+    in its place."""
+
+
+@dataclass(frozen=True, slots=True)
 class CandidateShape:
     """The recorded candidate shape returned for a question of the admitted ``kind``."""
 
@@ -210,6 +220,7 @@ Exchange: TypeAlias = (
     | CandidateShape
     | AnyBody
     | TooLarge
+    | HoldsForLeaf
 )
 """What the wire does on one call; a harness turns each into its own transport's terms."""
 

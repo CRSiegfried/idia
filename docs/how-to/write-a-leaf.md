@@ -383,8 +383,13 @@ and nothing else. `is_retryable` tells the dispatcher whether another attempt co
 
 Set `status_code` only to a status the wire returned, `retry_after` to the seconds the wire
 asks you to wait (its `retry-after-ms` or `retry-after`), `None` otherwise, and `request_id`
-when you have one. A refused credential is not retryable and carries its 401 or 403: the
-dispatcher reads exactly that to leave the rest of the request unsent.
+when you have one. Set `holds_for_leaf` on an error your leaf's next call would meet whatever
+it carried, such as a refused key, an unknown model, a spent quota, a model not loaded or the
+leaf closed, and on no other: the dispatcher leaves the rest of the plan unsent on that mark
+alone, never on a status, and L36 checks you set it. Such an error is never retryable and
+never too large. Where your wire says no more than a status, mark a non-retryable 401 or 403;
+where it says more, judge by what it says. Give `diagnosis` your own account of the cause
+where you can say more than the wire did; `message` stays the wire's text.
 Never raise `DeadlineExceeded`: the dispatcher puts that on an outcome. Let
 `asyncio.CancelledError` propagate; it is not a failure of the model. A model that declines
 a question gives a `Refusal` answer, not an error.
@@ -484,8 +489,9 @@ practices, those idia sets for a leaf that runs its model in process.
   plan, waits behind it inside its own deadline. A call still queued behind it when its own deadline passes never runs.
 - **`aclose`.** Set a closed flag that `call` checks before anything is submitted, so a call
   or `load()` after `aclose` raises a non-retryable `ProviderError`, `the leaf is closed`,
-  and runs nothing; a job still queued for the worker never runs, and its caller raises
-  the same, while a caller whose own task was cancelled stays cancelled. A close while
+  marked `holds_for_leaf`, and runs nothing; a job still queued for the worker never runs,
+  and its caller raises the same, while a caller whose own task was cancelled stays
+  cancelled. A close while
   `load()` runs wins over what the loader then returns or raises. Drop a model the leaf
   loaded, never one it was given, and shut the worker down without waiting for a pass still
   running. Closing twice is harmless.
@@ -580,7 +586,7 @@ class SpanLeaf:
         Loads made while one runs share its job; a close while it runs wins."""
         with self._guard:
             if self._closed:
-                raise ProviderError("the leaf is closed")
+                raise ProviderError("the leaf is closed", holds_for_leaf=True)
             if self._runtime is not None:
                 return
             pending = self._pending
@@ -597,11 +603,11 @@ class SpanLeaf:
             raise
         except Exception as error:
             if self._closed:
-                raise ProviderError("the leaf is closed") from error
+                raise ProviderError("the leaf is closed", holds_for_leaf=True) from error
             raise
         with self._guard:
             if self._closed:
-                raise ProviderError("the leaf is closed")
+                raise ProviderError("the leaf is closed", holds_for_leaf=True)
             if self._runtime is None:
                 self._runtime, self._snapshot = loaded
 
@@ -610,14 +616,16 @@ class SpanLeaf:
         caller's own cancellation propagates."""
         task = asyncio.current_task()
         if self._closed and (task is None or task.cancelling() == 0):
-            raise ProviderError("the leaf is closed") from None
+            raise ProviderError("the leaf is closed", holds_for_leaf=True) from None
 
     async def call(self, wire_request: WireRequest, deadline: Deadline) -> WireResponse:
         if self._closed:
-            raise ProviderError("the leaf is closed")
+            raise ProviderError("the leaf is closed", holds_for_leaf=True)
         runtime = self._runtime
         if runtime is None:
-            raise ProviderError("the model is not loaded: await leaf.load() first")
+            raise ProviderError(
+                "the model is not loaded: await leaf.load() first", holds_for_leaf=True
+            )
         text = _one_text(wire_request)
         labels = {question.key: _label(question) for question in wire_request.questions}
         sent = tuple(dict.fromkeys(labels.values()))
@@ -830,6 +838,12 @@ model, so the fake supplies it too, stored beside each output:
   refused wire request again as two halves. Supply it only where your wire names such a
   refusal; without one, raise `CheckNotApplicable` for it and both checks are not
   applicable, where serving anything else fails L34, P24 and P19.
+- **`HoldsForLeaf()`** plays the wire's recorded error that every later call would meet,
+  such as a refused key or an unknown model, whatever the request holds; L36 checks the
+  leaf marks it `holds_for_leaf`, and P20 that the loop then leaves the rest of the plan
+  unsent. Without one, raise `CheckNotApplicable` for it and the suite drives a 401 in its
+  place; a model with no statuses has neither, and L36 then checks the refusal after
+  `aclose` alone.
 - An exchange your transport cannot make honestly, such as a status from a model that has
   none, makes your harness raise `CheckNotApplicable` from `make`. Never fake a status, a
   body or an SDK the leaf does not have.
@@ -1145,7 +1159,7 @@ def test_provider_half(check: Check) -> None:
 Then assert which checks did not apply, and why that is right for your leaf, and every note
 a passing check gives, so a check that stops running part of itself is noticed too. These
 tests pin idia's own wording: when an upgrade changes a note, reread that check before you
-update the test. For `SpanLeaf`: no SDK (L9), no status (L12, P9, P20, P21), no body to read
+update the test. For `SpanLeaf`: no SDK (L9), no status (L12, P9, P20), no body to read
 (L13, P12), no HTTP client (L15), no answer key a model can drop or add, since the leaf maps
 every label it asked (L19), and no candidate shape (L24), no kind whose probabilities sum
 (L18), no `noul` (L20), no JSON part or structured instruction its record carries (L32),
@@ -1165,7 +1179,7 @@ def test_the_leaf_half_skips_exactly_what_a_model_in_process_cannot_make() -> No
 
 
 def test_the_provider_half_skips_exactly_what_a_wrapped_leaf_cannot_reach() -> None:
-    expected = {"P6", "P9", "P12", "P14", "P15", "P16", "P17", "P18", "P20", "P21", "P23", "P24"}
+    expected = {"P6", "P9", "P12", "P14", "P15", "P16", "P17", "P18", "P20", "P23", "P24"}
     assert not_applicable(provider_checks(SpanProviderHarness)) == expected
 
 
@@ -1195,6 +1209,13 @@ def test_the_leaf_half_notes_what_it_did_not_run() -> None:
         "L21": READ,
         "L25": "no expected extraction has a null value and a guess, so only that the leaf "
         "fills no guess was checked, not that a guess is kept and never moved into value",
+        "L36": f"not driven: HoldsForLeaf(): {CANNOT} HoldsForLeaf(); "
+        "Failure(status=401, retry_after=None, request_id=None): the model has no statuses; "
+        "Failure(status=429, retry_after=None, request_id=None): the model has no statuses; "
+        f"Unreadable(which='not_json'): {CANNOT} Unreadable(which='not_json'); "
+        f"Unreadable(which='schema'): {CANNOT} Unreadable(which='schema'); "
+        f"Unreadable(which='no_answers'): {CANNOT} Unreadable(which='no_answers'); "
+        f"TooLarge(): {CANNOT} TooLarge()",
     }
 
 

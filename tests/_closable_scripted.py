@@ -17,5 +17,15 @@ class ClosableScripted(Scripted):
 
     async def call(self, wire_request: WireRequest, deadline: Deadline) -> WireResponse:
         if self.closed:
+            raise ProviderError("the leaf is closed", holds_for_leaf=True)
+        return await super().call(wire_request, deadline)
+
+
+class UnmarkedClosableScripted(ClosableScripted):
+    """The closable scripted leaf whose refusal after :meth:`aclose` is not marked as holding
+    for it, though every later call meets it."""
+
+    async def call(self, wire_request: WireRequest, deadline: Deadline) -> WireResponse:
+        if self.closed:
             raise ProviderError("the leaf is closed")
         return await super().call(wire_request, deadline)

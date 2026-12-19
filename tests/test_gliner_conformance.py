@@ -28,12 +28,12 @@ _WRAPPED_NOT_APPLICABLE = {
     "P17",
     "P18",
     "P20",
-    "P21",
     "P23",
     "P24",
 }
-"""No opt-in feature (P6), no statuses (P9, P20, P21), no composite, router or fallback (P14
-to P18), no image (P23) and no size refusal (P24)."""
+"""No opt-in feature (P6), no statuses and no error that holds for the leaf to serve (P9,
+P20), no composite, router or fallback (P14 to P18), no image (P23) and no size refusal
+(P24)."""
 
 
 def _verdicts(checks: Iterable[Check]) -> tuple[set[str], dict[str, str]]:
@@ -74,6 +74,10 @@ def test_the_leaf_half_leaves_out_exactly_what_a_model_in_process_cannot_make() 
         "L21": read,
         "L25": "no expected extraction has a null value and a guess, so only that the leaf "
         "fills no guess was checked, not that a guess is kept and never moved into value",
+        "L36": "not driven: HoldsForLeaf(): a model in process cannot make HoldsForLeaf(); "
+        "Failure(status=401, retry_after=None, request_id=None): the model has no statuses; "
+        "Failure(status=429, retry_after=None, request_id=None): the model has no statuses; "
+        "TooLarge(): a model in process cannot make TooLarge()",
     }
 
 

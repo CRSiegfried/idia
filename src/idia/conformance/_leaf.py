@@ -1,4 +1,4 @@
-"""The leaf half: L1 to L32, L34 and L35, run against a leaf a harness builds."""
+"""The leaf half: L1 to L32 and L34 to L36, run against a leaf a harness builds."""
 
 from __future__ import annotations
 
@@ -21,6 +21,7 @@ from idia.conformance._base import (
     Error,
     Exchange,
     Failure,
+    HoldsForLeaf,
     LeafHarness,
     Perturbed,
     RefusalOnWire,
@@ -833,6 +834,26 @@ def _in_order(text: str, given: Mapping[str, list[str]], where: str) -> None:
         expect(order == keys, f"{where} holds the {what}'s keys in the order {order}, not {keys}")
 
 
+def _with_ordered_part(state: State) -> State:
+    """``state`` with L32's ordered value put inside its first JSON part that holds an object
+    or an array, as keys after the object's own or as the array's last element, so a leaf
+    that takes one JSON part is driven as it is used; a part holding it is added only where
+    the state holds no such part."""
+    parts = list(state.parts)
+    for index, part in enumerate(parts):
+        if not isinstance(part, JsonPart):
+            continue
+        held = part.value
+        if isinstance(held, Mapping):
+            ordered = cast(Mapping[str, JsonValue], _ORDERED_PART)
+            parts[index] = JsonPart(value={**cast(Mapping[str, JsonValue], held), **ordered})
+            return State(parts=tuple(parts))
+        if isinstance(held, tuple):
+            parts[index] = JsonPart(value=(*held, _ORDERED_PART))
+            return State(parts=tuple(parts))
+    return State(parts=(*parts, JsonPart(value=_ORDERED_PART)))
+
+
 async def _l32(harness: LeafHarness) -> str | None:
     record = harness.capabilities
     carries_json = "json" in record.modalities
@@ -847,7 +868,7 @@ async def _l32(harness: LeafHarness) -> str | None:
     state = asked.state
     questions = asked.questions
     if carries_json:
-        state = State(parts=(*state.parts, JsonPart(value=_ORDERED_PART)))
+        state = _with_ordered_part(state)
         given["JSON part"] = _key_order(_ORDERED_PART)
     if structured:
         first = questions[0]
@@ -919,6 +940,67 @@ async def _l34(harness: LeafHarness) -> str | None:
         expect(
             not (isinstance(raised, ProviderError) and raised.too_large),
             f"over {exchange} the leaf marked its error too large",
+        )
+    return f"not driven: {'; '.join(skipped)}" if skipped else None
+
+
+async def _l36(harness: LeafHarness) -> str | None:
+    kind = _claimed(harness)[0]
+    wire_request = harness.wire_request(kind)
+    skipped: list[str] = []
+    marked = 0
+    leaf: Leaf | None = None
+    named = ""
+    for exchange in (HoldsForLeaf(), Failure(status=401)):
+        try:
+            leaf = harness.make([exchange])
+        except CheckNotApplicable as not_applicable:
+            skipped.append(f"{exchange}: {not_applicable.reason}")
+            continue
+        named = f"{exchange}"
+        break
+    if leaf is not None:
+        skipped.clear()
+        raised = await _outcome(leaf.call(wire_request, Deadline.after(_SECONDS)))
+        expect(
+            isinstance(raised, ProviderError) and raised.holds_for_leaf,
+            f"over {named} the call ended in {raised!r}, not a ProviderError marked as "
+            "holding for the leaf",
+        )
+        marked += 1
+    leaf = harness.make([Success(kind)])
+    aclose: Callable[[], Awaitable[None]] | None = getattr(leaf, "aclose", None)
+    if aclose is None:
+        skipped.append("the refusal after aclose: the leaf has no aclose")
+    else:
+        await aclose()
+        raised = await _outcome(leaf.call(wire_request, Deadline.after(_SECONDS)))
+        expect(
+            isinstance(raised, ProviderError) and raised.holds_for_leaf,
+            f"a call after aclose ended in {raised!r}, not a ProviderError marked as "
+            "holding for the leaf",
+        )
+        marked += 1
+    if not marked:
+        raise CheckNotApplicable(f"no marked error to drive: {'; '.join(skipped)}")
+    others: list[Exchange] = [
+        Failure(),
+        Failure(status=429),
+        Unreadable("not_json"),
+        Unreadable("schema"),
+        Unreadable("no_answers"),
+        TooLarge(),
+    ]
+    for exchange in others:
+        try:
+            leaf = harness.make([exchange])
+        except CheckNotApplicable as not_applicable:
+            skipped.append(f"{exchange}: {not_applicable.reason}")
+            continue
+        raised = await _outcome(leaf.call(wire_request, Deadline.after(_SECONDS)))
+        expect(
+            not (isinstance(raised, ProviderError) and raised.holds_for_leaf),
+            f"over {exchange} the leaf marked its error as holding for it",
         )
     return f"not driven: {'; '.join(skipped)}" if skipped else None
 
@@ -1060,11 +1142,17 @@ _CHECKS: Final[tuple[tuple[str, str, _LeafCheck], ...]] = (
         "to the start.",
         _l35,
     ),
+    (
+        "L36",
+        "The recorded error that holds for the leaf, or else a 401, and the refusal after "
+        "aclose are marked holds_for_leaf; no other failure is.",
+        _l36,
+    ),
 )
 
 
 def leaf_checks(make_harness: Callable[[], LeafHarness]) -> tuple[Check, ...]:
-    """The leaf half, L1 to L32, L34 and L35, each run against a fresh harness from
+    """The leaf half, L1 to L32 and L34 to L36, each run against a fresh harness from
     ``make_harness``."""
 
     def bind(check: _LeafCheck) -> Callable[[], Coroutine[Any, Any, str | None]]:

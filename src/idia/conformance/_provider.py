@@ -18,6 +18,7 @@ from idia.conformance._base import (
     CheckNotApplicable,
     Exchange,
     Failure,
+    HoldsForLeaf,
     Perturbed,
     ProviderHarness,
     Success,
@@ -448,7 +449,7 @@ async def _p11(harness: ProviderHarness) -> str | None:
         expect(
             isinstance(outcome.error, DeadlineExceeded)
             or bool(outcome.failed_attempts)
-            or _unsent_after_credential_error(
+            or _unsent_after_a_marked_error(
                 outcome, response.outcomes[:index] + response.outcomes[index + 1 :]
             ),
             f"the outcome for {outcome.keys} lists no failed attempts",
@@ -456,17 +457,16 @@ async def _p11(harness: ProviderHarness) -> str | None:
     return None
 
 
-def _unsent_after_credential_error(outcome: Outcome, others: Sequence[Outcome]) -> bool:
-    """An outcome left unsent by another wire request's credential error: no attempts, no
-    request id, and the very error object of another outcome, not retryable, status 401 or
-    403. Wire requests are sent concurrently, so the one that failed may sit anywhere."""
+def _unsent_after_a_marked_error(outcome: Outcome, others: Sequence[Outcome]) -> bool:
+    """An outcome left unsent by another wire request's error marked as holding for its
+    leaf: no attempts, no request id, and the very error object of another outcome, marked.
+    Wire requests are sent concurrently, so the one that failed may sit anywhere."""
     error = outcome.error
     return (
         outcome.attempts == 0
         and outcome.request_id is None
         and error is not None
-        and not error.is_retryable
-        and error.status_code in (401, 403)
+        and error.holds_for_leaf
         and any(other.error is error for other in others)
     )
 
@@ -604,19 +604,29 @@ async def _p17(harness: ProviderHarness) -> str | None:
 async def _p18(harness: ProviderHarness) -> str | None:
     if harness.shape != "fallback":
         raise CheckNotApplicable("only a fallback provider falls through")
-    for first in (Failure(), Failure(status=401)):
-        await _falls_through(harness, first)
-    return None
+    await _falls_through(harness, Failure())
+    skipped: list[str] = []
+    for marked in (HoldsForLeaf(), Failure(status=401)):
+        try:
+            await _falls_through(harness, marked)
+        except CheckNotApplicable as not_applicable:
+            skipped.append(f"{marked}: {not_applicable.reason}")
+            continue
+        return None
+    return f"the marked half was not run: {'; '.join(skipped)}"
 
 
-async def _falls_through(harness: ProviderHarness, first: Failure) -> None:
+async def _falls_through(harness: ProviderHarness, first: Failure | HoldsForLeaf) -> None:
     """Member 0 fails every call with ``first``; the next member answers, given the same
     request and the same deadline, and its first outcome carries member 0's attempts."""
     request = harness.request()
     exchanges = _answering(harness, request)
     exchanges[0] = [first] * len(exchanges[0])
     response = await _answer(harness, exchanges, request)
-    named = "a failure" if first.status is None else f"a {first.status}"
+    if isinstance(first, HoldsForLeaf):
+        named = "an error that holds for the leaf"
+    else:
+        named = "a failure" if first.status is None else f"a {first.status}"
     logs = [list(log) for log in harness.member_calls()]
     expect(len(logs) >= 2 and all(logs[:2]), f"the fallback did not fall through after {named}")
     failed, answering = logs[0], logs[1]
@@ -699,6 +709,8 @@ def _error_fields(error: ProviderError | None) -> object:
         error.status_code,
         error.request_id,
         error.too_large,
+        error.holds_for_leaf,
+        error.diagnosis,
     )
 
 
@@ -708,7 +720,7 @@ async def _p19(harness: ProviderHarness) -> str | None:
     runs: dict[str, list[Exchange]] = {
         "an answer": [Success()] * plenty,
         "a 503 then an answer": [Failure(status=503), *[Success()] * plenty],
-        "a failure": [Failure()] * plenty,
+        "a failure that does not hold for its leaf": [Failure()] * plenty,
         "a size refusal and its halves": [TooLarge(), *[Success()] * plenty],
     }
     retry = RetryPolicy.without_delay()
@@ -762,24 +774,47 @@ async def _p19(harness: ProviderHarness) -> str | None:
     return "; ".join(f"{label} was not recorded: {why}" for label, why in skipped.items()) or None
 
 
-async def _credential_stop(harness: ProviderHarness, status: int) -> str | None:
-    """Every member fails with a non-retryable ``status``. The stop ends at the member: each
-    member calls at least once, every outcome it sent carries one failed attempt with that
-    status, each other outcome is left unsent with one of those very errors, and it makes no
-    call its outcomes do not list. Wire requests are sent concurrently, so how many are sent
-    before the stop is seen is not fixed; Dispatch's own tests pin it."""
-    request = harness.request()
-    plenty = len(request.questions) + 2
-    refused: list[list[Exchange]] = [
-        [Failure(status=status)] * plenty for _ in range(harness.members)
-    ]
-    provider = harness.make(refused, overrides={"max_questions": 1})
-    raised = await _outcome(provider.answer(request))
-    expect(isinstance(raised, RequestFailed), f"a {status} on every call ended in {raised!r}")
-    assert isinstance(raised, RequestFailed)
+def _distinct_members(harness: ProviderHarness) -> tuple[tuple[str, str], ...]:
     names = harness.member_names()
     if len(set(names)) != len(names):
         raise CheckNotApplicable("two members share a name and model, so their outcomes mix")
+    return names
+
+
+def _own_attempts(outcome: Outcome, name: tuple[str, str]) -> int:
+    """The failed attempts ``outcome`` lists of the member named ``name``: a fallback's
+    answering or later member lists the attempts of the members before it too."""
+    return sum((a.provider, a.model_requested) == name for a in outcome.failed_attempts)
+
+
+async def _p20(harness: ProviderHarness) -> str | None:
+    """Every member fails every call with an error marked as holding for its leaf. The stop
+    ends at the member: each member calls at least once, every outcome it sent carries one
+    failed attempt ending in a marked error, each other outcome is left unsent with one of
+    those very errors, and it makes no call its outcomes do not list. Wire requests are sent
+    concurrently, so how many are sent before the stop is seen is not fixed; Dispatch's own
+    tests pin it."""
+    request = harness.request()
+    plenty = len(request.questions) + 2
+    skipped: list[str] = []
+    raised: Response | Exception | None = None
+    for marked in (HoldsForLeaf(), Failure(status=401)):
+        refused: list[list[Exchange]] = [[marked] * plenty for _ in range(harness.members)]
+        try:
+            provider = harness.make(refused, overrides={"max_questions": 1})
+        except CheckNotApplicable as not_applicable:
+            skipped.append(f"{marked}: {not_applicable.reason}")
+            continue
+        raised = await _outcome(provider.answer(request))
+        break
+    if raised is None:
+        raise CheckNotApplicable(f"no marked error to drive: {'; '.join(skipped)}")
+    expect(
+        isinstance(raised, RequestFailed),
+        f"an error that holds for the leaf on every call ended in {raised!r}",
+    )
+    assert isinstance(raised, RequestFailed)
+    names = _distinct_members(harness)
     called = [len(log) for log in harness.member_calls()]
     outcomes = raised.response.outcomes
     unsent = 0
@@ -787,32 +822,28 @@ async def _credential_stop(harness: ProviderHarness, status: int) -> str | None:
         own = [o for o in outcomes if (o.provider, o.model_requested) == name]
         expect(bool(own), f"member {member} has no outcome")
         sent = [o for o in own if o.attempts > 0]
-        expect(bool(sent), f"after a {status}, member {member} sent nothing")
+        expect(bool(sent), f"member {member} sent nothing")
         listed = 0
         for outcome in sent:
-            tried = [a for a in outcome.failed_attempts if (a.provider, a.model_requested) == name]
-            listed += len(tried)
+            tried = _own_attempts(outcome, name)
+            listed += tried
             error = outcome.error
             expect(
-                error is None or not error.is_retryable,
-                f"member {member}'s leaf mapped a {status} as retryable: {error!r}",
-            )
-            expect(
-                len(tried) == 1 and error is not None and error.status_code == status,
+                tried == 1 and error is not None and error.holds_for_leaf,
                 f"member {member}'s outcome for {outcome.keys} carries {error!r} after "
-                f"{len(tried)} attempts, not one non-retryable {status}",
+                f"{tried} attempts, not one error marked as holding for its leaf",
             )
         expect(
             called[member] == listed,
-            f"after a {status}, member {member} made {called[member]} calls but its outcomes "
-            f"list {listed}; it sent past the stop",
+            f"after an error that holds for its leaf, member {member} made {called[member]} "
+            f"calls but its outcomes list {listed}; it sent past the stop",
         )
         for outcome in own:
             if outcome.attempts == 0:
                 expect(
-                    _unsent_after_credential_error(outcome, sent),
+                    _unsent_after_a_marked_error(outcome, sent),
                     f"member {member}'s outcome for {outcome.keys} was not sent, "
-                    f"yet holds no {status} of its own sent outcomes",
+                    "yet holds no marked error of its own sent outcomes",
                 )
                 unsent += 1
     if not unsent:
@@ -820,12 +851,42 @@ async def _credential_stop(harness: ProviderHarness, status: int) -> str | None:
     return None
 
 
-async def _p20(harness: ProviderHarness) -> str | None:
-    return await _credential_stop(harness, 401)
-
-
 async def _p21(harness: ProviderHarness) -> str | None:
-    return await _credential_stop(harness, 403)
+    request = harness.request()
+    plenty = len(request.questions) + 2
+    failing: list[list[Exchange]] = [[Failure()] * plenty for _ in range(harness.members)]
+    provider = harness.make(failing, overrides={"max_questions": 1})
+    raised = await _outcome(provider.answer(request))
+    expect(isinstance(raised, RequestFailed), f"a failure on every call ended in {raised!r}")
+    assert isinstance(raised, RequestFailed)
+    names = _distinct_members(harness)
+    called = [len(log) for log in harness.member_calls()]
+    outcomes = raised.response.outcomes
+    for member, name in enumerate(names):
+        own = [o for o in outcomes if (o.provider, o.model_requested) == name]
+        expect(bool(own), f"member {member} has no outcome")
+        for outcome in own:
+            error = outcome.error
+            expect(
+                error is None or not error.holds_for_leaf,
+                f"member {member}'s leaf marked the failure as holding for it: {error!r}",
+            )
+            expect(
+                outcome.attempts > 0,
+                f"member {member}'s outcome for {outcome.keys} was left unsent after a "
+                f"failure that does not hold for its leaf: {error!r}",
+            )
+            tried = _own_attempts(outcome, name)
+            expect(
+                tried == 1 and error is not None and not error.is_retryable,
+                f"member {member}'s outcome for {outcome.keys} carries {error!r} after "
+                f"{tried} attempts, not one failure that is not retried",
+            )
+        expect(
+            called[member] == len(own),
+            f"member {member} made {called[member]} calls for {len(own)} outcomes",
+        )
+    return None
 
 
 async def _p22(harness: ProviderHarness) -> str | None:
@@ -1268,12 +1329,16 @@ _CHECKS: Final[tuple[tuple[str, str, _ProviderCheck], ...]] = (
     (
         "P18",
         "A fallback passes the same request and what remains of its deadline, after a failure "
-        "or a credential error, and carries the attempts.",
+        "or an error that holds for the leaf, and carries the attempts.",
         _p18,
     ),
     ("P19", "A recorded leaf replays its calls through the loop with no wire call.", _p19),
-    ("P20", "A non-retryable 401 stops each member's plan after its first call.", _p20),
-    ("P21", "A non-retryable 403 stops each member's plan after its first call.", _p21),
+    (
+        "P20",
+        "An error marked as holding for the leaf stops each member's plan: the rest unsent.",
+        _p20,
+    ),
+    ("P21", "A failure that does not hold for the leaf leaves nothing unsent.", _p21),
     (
         "P22",
         "A request whose deadline has passed sends nothing: DeadlineExceeded, no attempts.",

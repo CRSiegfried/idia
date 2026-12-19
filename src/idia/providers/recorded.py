@@ -22,10 +22,12 @@ The log is one JSON file, rewritten whole after each recorded call. It holds the
 state and instructions as written, image bytes included: secrets are filtered from a wire's
 headers and bodies by the leaves that record them, never from a caller's own content. A log
 of another format is refused when the leaf is built; an older log is brought to this
-format offline by :func:`upgrade_log`: a format-4 log, whose list extraction answers held a
-tuple of values beside a tuple of spans, a format-3 log, whose usage may also hold
-Clairic's passes, and a format-2 log, keyed before the key kept key order. A replayed error is a
-plain :class:`~idia.core.ProviderError` carrying the recorded fields. A replay runs
+format offline by :func:`upgrade_log`: a format-5 log, whose errors carried no mark of
+holding for their leaf, a format-4 log, whose list extraction answers held a tuple of values
+beside a tuple of spans, a format-3 log, whose usage may also hold Clairic's passes, and a
+format-2 log, keyed before the key kept key order. A replayed error is a plain
+:class:`~idia.core.ProviderError` carrying the recorded fields, its mark and its diagnosis
+among them. A replay runs
 through the call loop like any call, so the attempts, outcomes and ``RequestFailed`` are
 the loop's, made again; pass the dispatcher a zero-delay retry policy so a recorded retry
 does not sleep again. The recorded leaf is not in the provider registry.
@@ -85,10 +87,11 @@ __all__ = [
 _Mode: TypeAlias = Literal["none", "once", "new"]
 """How the recorded leaf treats a call: replay only, record a fresh log, or add to one."""
 
-_FORMAT: Final = 5
+_FORMAT: Final = 6
 """The log format this module reads and writes. A change to ``_canon``'s rendering, which
-the log is written in, bumps it: format 5 writes a list extraction answer as item
-records."""
+the log is written in, bumps it, and so does a change to what an entry means: format 6
+records whether an error holds for its leaf, where format 5 left the stop to the error's
+status."""
 
 _OLD_FORMAT: Final = 2
 """The oldest format :func:`upgrade_log` reads: calls keyed on the canonical request
@@ -102,6 +105,14 @@ _LISTS_FORMAT: Final = 4
 """The format before a list extraction answer held item records: keyed and stored as
 format 5, a list answer's ``value`` a tuple of values and its ``span`` a tuple of spans or
 ``None``."""
+
+_MARKS_FORMAT: Final = 5
+"""The format before an error carried whether it holds for its leaf: keyed and stored as
+format 6, its errors unmarked, the plan's stop then read from a non-retryable 401 or 403."""
+
+_HELD_FOR_LEAF: Final = frozenset({401, 403})
+"""The statuses of a format-5 error that the recording's dispatcher stopped a plan on, which
+an upgrade marks as holding for its leaf."""
 
 _MODES: Final = frozenset(get_args(_Mode))
 
@@ -246,7 +257,7 @@ def _document(
     requests: typing.Mapping[str, object],
     calls: typing.Mapping[str, list[_Entry]],
 ) -> dict[str, object]:
-    """A format-5 log: its header in a fixed order, then each key's canonical request and
+    """A format-6 log: its header in a fixed order, then each key's canonical request and
     calls, the keys sorted."""
     return {
         "format": _FORMAT,
@@ -317,8 +328,10 @@ def _load(log: Path, *, version: int = _FORMAT) -> _Log:
     document that is not a recorded leaf's log, each entry read as a replay would read it
     and, from format 3, each stored request checked against its key. An older format's
     entries are brought to this one first, in place: a format-2 or format-3 entry has its
-    pass count moved into ``extras`` (:func:`_moved_passes`), and every older entry has its
-    list extraction answers written as item records (:func:`_listed_as_items`)."""
+    pass count moved into ``extras`` (:func:`_moved_passes`), an entry of format 4 or older
+    has its list extraction answers written as item records (:func:`_listed_as_items`), and
+    every older entry has its errors marked as its recording's dispatcher read them
+    (:func:`_marked`)."""
     text = log.read_text(encoding="utf-8")
     try:
         document: object = json.loads(text, parse_constant=_no_constant)
@@ -333,11 +346,11 @@ def _load(log: Path, *, version: int = _FORMAT) -> _Log:
     if type(found) is not int or found != version:
         if version != _FORMAT:
             raise ValueError(
-                f"{log} is in format {found!r}; upgrade_log reads only formats 2, 3 and 4"
+                f"{log} is in format {found!r}; upgrade_log reads only formats 2, 3, 4 and 5"
             )
         raise ValueError(
             f"{log} is in format {found!r}; this reads {_FORMAT}: bring a format-2, "
-            "format-3 or format-4 log up with upgrade_log, or record it again"
+            "format-3, format-4 or format-5 log up with upgrade_log, or record it again"
         )
     try:
         calls, requests = (
@@ -420,6 +433,8 @@ def _entries(key: str, entries: object, version: int) -> list[_Entry]:
             _moved_passes(checked)
         if version <= _LISTS_FORMAT:
             _listed_as_items(checked)
+        if version <= _MARKS_FORMAT:
+            _marked(key, checked)
         if ("error" in checked) == ("response" in checked):
             raise TypeError(f"an entry under {key!r} holds not exactly one of error, response")
         if "error" in checked:
@@ -450,6 +465,29 @@ def _moved_passes(entry: _Entry) -> None:
     claimed = held.get("claimed")
     if isinstance(claimed, list):
         held["claimed"] = [d for d in cast(list[object], claimed) if d != "usage.passes"]
+
+
+def _marked(key: str, entry: _Entry) -> None:
+    """Bring an older format's error, in place, to one that says whether it holds for its
+    leaf: one not retryable whose status is 401 or 403 is marked, as the dispatcher that
+    recorded it stopped the plan on it, with no diagnosis; every other error is left
+    unmarked. One also marked too large is refused with ``ValueError``, since an error is
+    never both. Nothing else is touched."""
+    error = entry.get("error")
+    if not isinstance(error, dict):
+        return
+    held = cast(dict[str, object], error)
+    status = held.get("status_code")
+    if held.get("is_retryable") is not False or type(status) is not int:
+        return
+    if status not in _HELD_FOR_LEAF:
+        return
+    if held.get("too_large") is True:
+        raise ValueError(
+            f"an error under {key!r} is a {status} marked too large, which an error that "
+            "holds for its leaf never is"
+        )
+    held["holds_for_leaf"] = True
 
 
 def _listed_as_items(entry: _Entry) -> None:
@@ -505,8 +543,9 @@ def _missing(log: Path) -> FileNotFoundError:
 
 
 def _error(error: ProviderError) -> _Entry:
-    """The error as JSON; ``too_large`` is written only when true, so a log of an error
-    without the mark is the same as before the mark existed."""
+    """The error as JSON; ``too_large`` and ``holds_for_leaf`` are written only when true
+    and ``diagnosis`` only when given, so an error with none of them is written as before
+    they existed."""
     fields: dict[str, object] = {
         "message": error.message,
         "is_retryable": error.is_retryable,
@@ -516,6 +555,10 @@ def _error(error: ProviderError) -> _Entry:
     }
     if error.too_large:
         fields["too_large"] = True
+    if error.holds_for_leaf:
+        fields["holds_for_leaf"] = True
+    if error.diagnosis is not None:
+        fields["diagnosis"] = error.diagnosis
     return {"error": fields}
 
 
@@ -540,8 +583,8 @@ def _response(response: WireResponse) -> _Entry:
 
 
 def _recorded_error(entry: _Entry) -> ProviderError:
-    """The recorded error as a plain ``ProviderError``; ``too_large`` is false when absent,
-    as in a log recorded before the mark."""
+    """The recorded error as a plain ``ProviderError``; ``too_large`` and ``holds_for_leaf``
+    are false when absent and ``diagnosis`` none, as written for an error without them."""
     fields = cast(dict[str, typing.Any], entry["error"])
     retry_after = fields["retry_after"]
     checks = {
@@ -558,6 +601,8 @@ def _recorded_error(entry: _Entry) -> ProviderError:
         or (isinstance(fields["status_code"], int) and not isinstance(fields["status_code"], bool)),
         "request_id": fields["request_id"] is None or isinstance(fields["request_id"], str),
         "too_large": isinstance(fields.get("too_large", False), bool),
+        "holds_for_leaf": isinstance(fields.get("holds_for_leaf", False), bool),
+        "diagnosis": isinstance(fields.get("diagnosis", ""), str),
     }
     wrong = [name for name, held in checks.items() if not held]
     if wrong:
@@ -569,6 +614,8 @@ def _recorded_error(entry: _Entry) -> ProviderError:
         status_code=fields["status_code"],
         request_id=fields["request_id"],
         too_large=fields.get("too_large", False),
+        holds_for_leaf=fields.get("holds_for_leaf", False),
+        diagnosis=fields.get("diagnosis"),
     )
 
 
@@ -612,38 +659,45 @@ def upgrade_log(
     requests: Iterable[WireRequest] = (),
     reasons: typing.Mapping[ProvenanceDetail, UnreportedReason] | None = None,
 ) -> int:
-    """Bring a format-2, format-3 or format-4 log to format 5, offline, and return how
-    many entries it left out.
+    """Bring a format-2, format-3, format-4 or format-5 log to format 6, offline, and return
+    how many entries it left out.
 
-    A format-4 log is keyed and stored as format 5 is, so every entry is kept under its key
-    and ``requests`` and ``reasons`` are not read: each list extraction answer, among a
-    response's answers and as a fault's mapped answer, is written as item records, pairing
-    each value with its span by position, none where the list or the item had none, each
-    item's ``confidence`` and ``p_null`` none and its ``extras`` empty, since the list held
-    no figure of an item, and the list keeps its own ``confidence`` and ``p_null``. A list
-    whose spans do not pair with its values, or that holds a ``guess``, is refused. Nothing
-    else recorded changes, so it returns 0.
+    A format-5 log is keyed and stored as format 6 is, so every entry is kept under its key
+    and ``requests`` and ``reasons`` are not read: each error that is not retryable and whose
+    status is 401 or 403 is marked as holding for its leaf, with no diagnosis, which is the
+    stop the dispatcher that recorded it made on it; every other error is left unmarked, and
+    such an error also marked too large is refused. A replay of an upgraded log reproduces
+    the judgement made when it was recorded, not the one its leaf makes today; record it
+    again to see that. Nothing else recorded changes, so it returns 0.
+
+    A format-4 log is keyed and stored as format 5 is, so every entry is kept under its key: each
+    list extraction answer, among a response's answers and as a fault's mapped answer, is
+    written as item records, pairing each value with its span by position, none where the list
+    or the item had none, each item's ``confidence`` and ``p_null`` none and its ``extras``
+    empty, since the list held no figure of an item, and the list keeps its own ``confidence``
+    and ``p_null``. A list whose spans do not pair with its values, or that holds a ``guess``,
+    is refused. Its errors are marked as a format-5 log's are, and nothing else recorded
+    changes, so it returns 0.
 
     A format-3 log is brought up as a format-4 log is, and before that a pass count a
     response's usage holds moves to its ``extras`` as ``{"passes": n}``, and the detail
     ``usage.passes`` leaves its ``unreported`` and ``claimed``, since neither is in the
     vocabulary any longer; it too returns 0.
 
-    A format-2 log is re-keyed for the wire requests its leaf received, its pass counts
-    moved and its list answers written as a format-3 log's are. A format-2 log filed each
-    call under its canonical request written with sorted keys, and stored no request, so
+    A format-2 log is re-keyed for the wire requests its leaf received, its pass counts moved, its
+    list answers written and its errors marked as a format-3 log's are. A format-2 log filed
+    each call under its canonical request written with sorted keys, and stored no request, so
     the order a call was recorded in is gone. Pass ``requests``, each as the recorded leaf's
-    ``call`` would see it, a plan's, a re-ask's and a router member's alike; each is keyed
-    as the log's header names the leaf and model. A request
-    whose old key the log holds is re-keyed only when no mapping its caller built, a JSON
-    part's value, a structured instruction or the options, has two or more keys at any
-    depth, since only then is its order the one it was recorded in: every entry under that
-    key, response or error, moves in order to its new key, its request stored beside it. A
-    request with such a mapping whose old key the log holds is refused with
-    ``ValueError`` and nothing is written; to upgrade the rest, leave it out and record its
-    calls again. A request whose old key the log does not hold is ignored, and an entry no
-    request re-keys is left out of the upgraded log and counted, so replaying it later is a
-    :class:`ReplayMiss`.
+    ``call`` would see it, a plan's, a re-ask's and a router member's alike; each is keyed as
+    the log's header names the leaf and model. A request whose old key the log holds is re-keyed
+    only when no mapping its caller built, a JSON part's value, a structured instruction or the
+    options, has two or more keys at any depth, since only then is its order the one it was
+    recorded in: every entry under that key, response or error, moves in order to its new key,
+    its request stored beside it. A request with such a mapping whose old key the log holds is
+    refused with ``ValueError`` and nothing is written; to upgrade the rest, leave it out and
+    record its calls again. A request whose old key the log does not hold is ignored, and an
+    entry no request re-keys is left out of the upgraded log and counted, so replaying it later
+    is a :class:`ReplayMiss`.
 
     Each response kept is also given a reason for every profile detail that holds no value,
     by the rules its leaf, the log's ``name``, states: for a wire leaf (System One, OpenAI's
@@ -662,8 +716,9 @@ def upgrade_log(
     its old log holds, with their keys sorted; only a call recorded again holds them in the
     order sent. The old log is replaced, so keep a copy, or its committed version, until the
     requests given are complete. The log is refused with ``ValueError``, and nothing
-    written, when it is in none of formats 2, 3 and 4 (a format-5 log included), when a
-    response holds both a pass count and ``extras``, when a list answer's spans do not pair
+    written, when it is in none of formats 2, 3, 4 and 5 (a format-6 log included), when a
+    response holds both a pass count and ``extras``, when an error to be marked is marked too
+    large, when a list answer's spans do not pair
     with its values or it holds a ``guess``, or, for format 2, when a request is refused as
     above, when a leaf has no rules and no ``reasons`` are given, ``reasons`` are given for
     a leaf with rules, give ``not-sent`` or give a missing snapshot a reason other than
@@ -673,7 +728,7 @@ def upgrade_log(
     value nor a reason.
     """
     version = _format_of(log)
-    if type(version) is int and version in (_PASSES_FORMAT, _LISTS_FORMAT):
+    if type(version) is int and version in (_PASSES_FORMAT, _LISTS_FORMAT, _MARKS_FORMAT):
         held = _load(log, version=version)
         _write(log, _document(held.name, held.model, held.features, held.requests, held.calls))
         return 0
@@ -738,7 +793,7 @@ def _upgraded_entry(
     reasons: typing.Mapping[ProvenanceDetail, UnreportedReason] | None,
     log: Path,
 ) -> _Entry:
-    """A format-2 entry as format 5 writes it: an error as recorded, a response with the
+    """A format-2 entry as format 6 writes it: an error as recorded, a response with the
     reasons, versions and claims its leaf's rules give it."""
     if "response" not in entry:
         return _error(_recorded_error(entry))
