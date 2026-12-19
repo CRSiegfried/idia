@@ -92,7 +92,7 @@ def test_once_records_then_none_replays_without_calling_the_leaf(tmp_path: Path)
     document = _read(log)
     assert list(document) == ["format", "name", "model", "enabled_features", "calls"]
     assert (document["format"], document["name"], document["model"]) == (
-        5,
+        6,
         "scripted",
         "scripted-1",
     )
@@ -201,6 +201,125 @@ def test_a_too_large_mark_is_written_only_when_true_and_replayed(tmp_path: Path)
     with pytest.raises(ProviderError) as replayed:
         _call(Recorded(_scripted(), log, "none"), _wire("a"))
     assert (replayed.value.too_large, replayed.value.is_retryable) == (True, False)
+
+
+def test_an_errors_mark_and_diagnosis_are_written_only_when_given_and_replayed(
+    tmp_path: Path,
+) -> None:
+    log = tmp_path / "log.json"
+    refused = ProviderError(
+        "HTTP 401", status_code=401, holds_for_leaf=True, diagnosis="the key was revoked"
+    )
+    plain = ProviderError("HTTP 400", status_code=400)
+    recorder = Recorded(_scripted(refused, plain), log, "once")
+    for _ in range(2):
+        with pytest.raises(ProviderError):
+            _call(recorder, _wire("a"))
+    first, second = (entry["error"] for entry in _entries(log))
+    assert (first["holds_for_leaf"], first["diagnosis"]) == (True, "the key was revoked")
+    assert "holds_for_leaf" not in second
+    assert "diagnosis" not in second
+    replayer = Recorded(_scripted(), log, "none")
+    replayed: list[ProviderError] = []
+    for _ in range(2):
+        with pytest.raises(ProviderError) as raised:
+            _call(replayer, _wire("a"))
+        replayed.append(raised.value)
+    assert [(e.holds_for_leaf, e.diagnosis) for e in replayed] == [
+        (True, "the key was revoked"),
+        (False, None),
+    ]
+    assert str(replayed[0]) == "HTTP 401 (diagnosis: the key was revoked)"
+
+
+@pytest.mark.parametrize(
+    ("field", "held"),
+    [
+        pytest.param("holds_for_leaf", 1, id="mark-an-int"),
+        pytest.param("holds_for_leaf", None, id="mark-null"),
+        pytest.param("diagnosis", 3, id="diagnosis-an-int"),
+        pytest.param("diagnosis", None, id="diagnosis-null"),
+    ],
+)
+def test_a_logged_mark_or_diagnosis_of_the_wrong_type_is_refused(
+    tmp_path: Path, field: str, held: object
+) -> None:
+    log = tmp_path / "log.json"
+    refused = ProviderError("HTTP 401", status_code=401, holds_for_leaf=True, diagnosis="why")
+    with pytest.raises(ProviderError):
+        _call(Recorded(_scripted(refused), log, "once"), _wire("a"))
+    document = _read(log)
+    [call] = cast(dict[str, dict[str, Any]], document["calls"]).values()
+    call["entries"][0]["error"][field] = held
+    log.write_text(json.dumps(document))
+    with pytest.raises(ValueError, match=field):
+        Recorded(_scripted(), log, "none")
+
+
+def _as_format_5(log: Path, format: int = 5) -> None:
+    """Rewrite a format-6 log of no list answer as format 5 wrote it, or ``format``, which
+    wrote its errors alike: no error carries a mark or a diagnosis."""
+    document = _read(log)
+    for call in cast(dict[str, dict[str, Any]], document["calls"]).values():
+        for entry in call["entries"]:
+            if "error" in entry:
+                entry["error"].pop("holds_for_leaf", None)
+                entry["error"].pop("diagnosis", None)
+    document["format"] = format
+    log.write_text(json.dumps(document), encoding="utf-8")
+
+
+@pytest.mark.parametrize("format", [5, 4, 3])
+def test_upgrading_a_format_5_log_marks_each_non_retryable_401_and_403_alone(
+    tmp_path: Path, format: int
+) -> None:
+    from idia.providers.recorded import upgrade_log
+
+    log = tmp_path / "log.json"
+    errors = [
+        ProviderError("HTTP 401", status_code=401),
+        ProviderError("HTTP 403", status_code=403),
+        ProviderError("HTTP 404", status_code=404),
+        ProviderError("HTTP 413", status_code=413, too_large=True),
+        ProviderError("HTTP 503", status_code=503, is_retryable=True),
+        ProviderError("connection", is_retryable=True),
+        ProviderError("closed"),
+    ]
+    recorder = Recorded(_scripted(*errors), log, "once")
+    for _ in errors:
+        with pytest.raises(ProviderError):
+            _call(recorder, _wire("a"))
+    _as_format_5(log, format)
+    with pytest.raises(ValueError, match=f"format {format}; this reads 6: .*upgrade_log"):
+        Recorded(_scripted(), log, "none")
+    assert upgrade_log(log) == 0
+    assert _read(log)["format"] == 6
+    marked = [entry["error"].get("holds_for_leaf", False) for entry in _entries(log)]
+    assert marked == [True, True, False, False, False, False, False]
+    assert all("diagnosis" not in entry["error"] for entry in _entries(log))
+    replayer = Recorded(_scripted(), log, "none")
+    for error in errors:
+        with pytest.raises(ProviderError) as raised:
+            _call(replayer, _wire("a"))
+        assert raised.value.holds_for_leaf == (error.status_code in (401, 403))
+
+
+def test_an_upgrade_refuses_a_401_marked_too_large_and_writes_nothing(tmp_path: Path) -> None:
+    from idia.providers.recorded import upgrade_log
+
+    log = tmp_path / "log.json"
+    refused = ProviderError("HTTP 401", status_code=401)
+    with pytest.raises(ProviderError):
+        _call(Recorded(_scripted(refused), log, "once"), _wire("a"))
+    _as_format_5(log)
+    document = _read(log)
+    [call] = cast(dict[str, dict[str, Any]], document["calls"]).values()
+    call["entries"][0]["error"]["too_large"] = True
+    log.write_text(json.dumps(document), encoding="utf-8")
+    before = log.read_text(encoding="utf-8")
+    with pytest.raises(ValueError, match="a 401 marked too large"):
+        upgrade_log(log)
+    assert log.read_text(encoding="utf-8") == before
 
 
 def _split_request() -> idia.Request:
@@ -692,12 +811,12 @@ def test_the_log_bytes_are_the_same_whatever_order_its_keys_were_recorded_in(
     assert keys == sorted(keys)
 
 
-@pytest.mark.parametrize("format", [1, 2, 3, 4, 6, None, 5.0, "5", True])
+@pytest.mark.parametrize("format", [1, 2, 3, 4, 5, 7, None, 6.0, "6", True])
 def test_a_log_of_another_format_is_refused_at_construction(tmp_path: Path, format: object) -> None:
     log = tmp_path / "log.json"
     _call(Recorded(_scripted(_answer(0.25)), log, "once"), _wire("a"))
     log.write_text(json.dumps({**_read(log), "format": format}))
-    shown = re.escape(f"format {format!r}; this reads 5: ")
+    shown = re.escape(f"format {format!r}; this reads 6: ")
     with pytest.raises(ValueError, match=rf"{shown}.* upgrade_log"):
         Recorded(_scripted(), log, "none")
     with pytest.raises(ValueError, match="upgrade_log"):
@@ -797,8 +916,8 @@ def _as_tuples(answer: dict[str, Any]) -> dict[str, Any]:
 
 
 def _as_format(log: Path, format: int, **changed: Any) -> str:
-    """Rewrite a format-5 log as format ``format`` wrote its list answers, each answer
-    named in ``changed`` replaced; return the format-5 text it was."""
+    """Rewrite a format-6 log as format ``format`` wrote its list answers, each answer
+    named in ``changed`` replaced; return the format-6 text it was."""
     text = log.read_text(encoding="utf-8")
     document = json.loads(text)
     (call,) = document["calls"].values()
@@ -839,7 +958,7 @@ def test_upgrading_a_format_4_or_3_log_writes_each_list_answer_as_items(
     recorded = _as_format(log, format)
     people = _entries(log)[0]["response"]["answers"]["people"]
     assert people["value"] == ["Ana", "Tom"]
-    with pytest.raises(ValueError, match=f"format {format}; this reads 5: .*upgrade_log"):
+    with pytest.raises(ValueError, match=f"format {format}; this reads 6: .*upgrade_log"):
         Recorded(None, log, "none", capabilities=capabilities(kinds=frozenset({"extraction"})))
     assert upgrade_log(log) == 0
     assert log.read_text(encoding="utf-8") == recorded
@@ -907,11 +1026,11 @@ def test_an_upgrade_refuses_a_list_it_cannot_pair_and_writes_nothing(
     assert log.read_text(encoding="utf-8") == before
 
 
-def test_an_upgrade_refuses_a_format_5_log(tmp_path: Path) -> None:
+def test_an_upgrade_refuses_a_format_6_log(tmp_path: Path) -> None:
     from idia.providers.recorded import upgrade_log
 
     log = _recorded_lists(tmp_path)
-    with pytest.raises(ValueError, match="format 5; upgrade_log reads only formats 2, 3 and 4"):
+    with pytest.raises(ValueError, match="format 6; upgrade_log reads only formats 2, 3, 4 and 5"):
         upgrade_log(log)
 
 

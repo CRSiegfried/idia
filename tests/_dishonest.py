@@ -114,7 +114,8 @@ class OwnRulesHarness(ScriptedHarness):
 
 class AsksAgain:
     """A provider that, when no wire request answered, asks its first question once more
-    before raising: past a credential error it sends again, as if the stop did not hold."""
+    before raising: past an error that holds for its leaf it sends again, as if the stop did
+    not hold."""
 
     def __init__(self, inner: Provider) -> None:
         self._inner = inner
@@ -132,8 +133,8 @@ class AsksAgain:
 
 class InventsAnUnsentOutcome:
     """A provider that, when no wire request answered, rewrites its last outcome as left
-    unsent by a credential error: no attempts, no request id, and a 401 of its own that no
-    other outcome holds."""
+    unsent by an error that holds for its leaf: no attempts, no request id, and a marked 401
+    of its own that no other outcome holds."""
 
     def __init__(self, inner: Provider) -> None:
         self._inner = inner
@@ -149,11 +150,35 @@ class InventsAnUnsentOutcome:
             *earlier, last = failed.response.outcomes
             invented = replace(
                 last,
-                error=ProviderError("credentials refused", status_code=401),
+                error=ProviderError("credentials refused", status_code=401, holds_for_leaf=True),
                 failed_attempts=(),
                 request_id=None,
             )
             raise RequestFailed(replace(failed.response, outcomes=(*earlier, invented))) from None
+
+
+class StopsOnEveryError:
+    """A provider that, when no wire request answered, rewrites every outcome after the first
+    as left unsent by the first one's error, as a loop that stops a plan on any error would,
+    whether or not it holds for its leaf."""
+
+    def __init__(self, inner: Provider) -> None:
+        self._inner = inner
+
+    @property
+    def capabilities(self) -> Capabilities:
+        return self._inner.capabilities
+
+    async def answer(self, request: Request) -> Response:
+        try:
+            return await self._inner.answer(request)
+        except RequestFailed as failed:
+            first, *later = failed.response.outcomes
+            unsent = [
+                replace(outcome, error=first.error, failed_attempts=(), request_id=None)
+                for outcome in later
+            ]
+            raise RequestFailed(replace(failed.response, outcomes=(first, *unsent))) from None
 
 
 class SortsKeys(Scripted):

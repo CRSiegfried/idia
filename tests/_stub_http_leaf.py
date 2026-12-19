@@ -77,9 +77,9 @@ class StubHttpLeaf:
 
     async def call(self, wire_request: WireRequest, deadline: Deadline) -> WireResponse:
         if self._closed:
-            raise ProviderError("the leaf is closed")
+            raise ProviderError("the leaf is closed", holds_for_leaf=True)
         if self._client.is_closed:
-            raise ProviderError("the client is closed")
+            raise ProviderError("the client is closed", holds_for_leaf=True)
         # The stub's wire knows no options, so none reach its body.
         sent = dataclasses.replace(wire_request, options={})
         payload = plain({"model": self.model, "request": encode(sent)})
@@ -104,6 +104,8 @@ class StubHttpLeaf:
                 status_code=status,
                 request_id=request_id,
                 too_large=status == 413,
+                # A refused key holds for every call the leaf makes.
+                holds_for_leaf=status in (401, 403),
             )
         body = _read(response, request_id)
         answers_body = cast(Mapping[str, object], body["answers"])

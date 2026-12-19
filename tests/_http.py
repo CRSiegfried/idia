@@ -84,6 +84,7 @@ from idia.conformance import (
     Error,
     Exchange,
     Failure,
+    HoldsForLeaf,
     Perturbed,
     RefusalOnWire,
     Stall,
@@ -261,7 +262,9 @@ class HttpLeafHarness(abc.ABC):
     ``candidate_body``, the wire's own forms of what the suite asks for. A subclass whose
     wire has a recorded size refusal sets ``too_large_cassette`` to its path, served
     whatever body the leaf sends; with none, :class:`~idia.conformance.TooLarge` is not
-    applicable.
+    applicable. Likewise a subclass whose wire has a recorded error that holds for the leaf
+    sets ``holds_for_leaf_cassette``; with none, :class:`~idia.conformance.HoldsForLeaf` is
+    not applicable and the suite drives a 401 in its place.
 
     The leaf exposes its client as a read-only ``client`` attribute and closes a client it
     created, and only that one, in ``async aclose()``; the request id travels in the
@@ -273,6 +276,7 @@ class HttpLeafHarness(abc.ABC):
     cassette_dir: Path
     failure_cassette: str
     too_large_cassette: Path | None = None
+    holds_for_leaf_cassette: Path | None = None
 
     def __init__(self) -> None:
         self._sent = 0
@@ -409,6 +413,8 @@ class HttpLeafHarness(abc.ABC):
             return body
         if isinstance(exchange, TooLarge) and self.too_large_cassette is None:
             raise CheckNotApplicable("the wire has no recorded size refusal")
+        if isinstance(exchange, HoldsForLeaf) and self.holds_for_leaf_cassette is None:
+            raise CheckNotApplicable("the wire has no recorded error that holds for the leaf")
         return None
 
     def _handler(
@@ -434,9 +440,14 @@ class HttpLeafHarness(abc.ABC):
                 content = self.unreadable(exchange.which)
                 headers = {"content-type": "application/json"}
                 return httpx2.Response(200, headers=headers, content=content)
-            if isinstance(exchange, TooLarge):
-                assert self.too_large_cassette is not None
-                response = load_cassette(self.too_large_cassette).response
+            if isinstance(exchange, TooLarge | HoldsForLeaf):
+                path = (
+                    self.too_large_cassette
+                    if isinstance(exchange, TooLarge)
+                    else self.holds_for_leaf_cassette
+                )
+                assert path is not None
+                response = load_cassette(path).response
                 return _response(response["status"], response["headers"], response["body"])
             if isinstance(exchange, AnyBody):
                 cassette = self._cassette(self.cassette_for(exchange.kind))

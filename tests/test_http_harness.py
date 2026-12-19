@@ -158,7 +158,7 @@ def test_the_stub_passes_every_check_of_the_leaf_half() -> None:
     harness: LeafHarness = StubHarness()
     assert harness.prompt_hidden is False
     verdicts = _verdicts(StubHarness)
-    assert list(verdicts) == [*(f"L{n}" for n in range(1, 33)), "L34", "L35"]
+    assert list(verdicts) == [*(f"L{n}" for n in range(1, 33)), "L34", "L35", "L36"]
     assert _with("fail", verdicts) == set()
     assert _with("not_applicable", verdicts) == set()
 
@@ -219,7 +219,7 @@ class Leaking(StubHarness):
         pytest.param(Closing, {"L15"}, set[str](), id="closes-an-injected-client"),
         pytest.param(Unclosable, {"L15"}, {"L30"}, id="never-closes-its-own"),
         pytest.param(Leaking, {"L29"}, set[str](), id="leaks-an-option-into-its-body"),
-        pytest.param(Reopening, {"L30"}, set[str](), id="sends-after-aclose"),
+        pytest.param(Reopening, {"L30", "L36"}, set[str](), id="sends-after-aclose"),
     ],
 )
 def test_the_harness_reaches_what_its_hooks_allow(
@@ -1288,31 +1288,23 @@ def _harness_classes() -> list[type[HttpLeafHarness]]:
     return found
 
 
-def test_no_recorded_failure_is_a_credential_error_or_retryable() -> None:
-    """P10 needs a partial failure, which a 401 or 403 cannot give: it leaves the rest of
-    the plan unsent. And ``Failure()`` is a failure that is not retried. So no harness
-    records its failure as a credential error or a retryable status."""
+def test_no_recorded_failure_holds_for_its_leaf_or_is_retryable() -> None:
+    """``Failure()`` is a failure that is not retried and does not stop a plan: P10 needs a
+    partial failure, which a stop cannot give, and P21 holds that such a failure leaves
+    nothing unsent. So each harness's leaf, over its recorded failure, raises an error
+    neither marked as holding for it nor retryable."""
     classes = _harness_classes()
     concrete = [cls for cls in classes if hasattr(cls, "cassette_dir")]
-    assert {cls.__name__ for cls in concrete} >= {
-        "StubHarness",
-        "SystemOneHarness",
-        "WithImagesHarness",
-        "ImagesByDefaultHarness",
-        "EarlierWithImagesHarness",
-        "EarlierImagesByDefaultHarness",
-        "DecisionsHarness",
-        "ChatHarness",
-        "ClefHarness",
-        "ClefFlashHarness",
-        "ClairicHarness",
-    }
+    assert {cls.__name__ for cls in concrete} >= set(_LEAF_HARNESSES)
     for cls in concrete:
-        cassette = load_cassette(cls.cassette_dir / f"{cls.failure_cassette}.json")
-        status = cassette.response["status"]
-        assert status not in (401, 403), f"{cls.__qualname__}'s recorded failure is a {status}"
-        retryable = status in (408, 429) or status >= 500
-        assert not retryable, f"{cls.__qualname__}'s recorded failure is a retryable {status}"
+        harness = cls()
+        kind = sorted(harness.capabilities.kinds)[0]
+        leaf = harness.make([Failure()])
+        with pytest.raises(ProviderError) as raised:
+            asyncio.run(leaf.call(harness.wire_request(kind), Deadline.after(5.0)))
+        error = raised.value
+        assert not error.holds_for_leaf, f"{cls.__qualname__}'s recorded failure holds: {error!r}"
+        assert not error.is_retryable, f"{cls.__qualname__}'s recorded failure is retryable"
 
 
 _LEAF_HARNESSES: Final = (

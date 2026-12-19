@@ -30,6 +30,7 @@ from idia import (
     Fallback,
     Fault,
     ImagePart,
+    JsonPart,
     Kind,
     Leaf,
     MappedAnswer,
@@ -58,6 +59,7 @@ from idia.conformance import (
     CheckNotApplicable,
     Exchange,
     Failure,
+    HoldsForLeaf,
     LeafHarness,
     Perturbed,
     ProviderHarness,
@@ -79,7 +81,7 @@ from idia.core import _image_size, _tiles
 from idia.providers.recorded import Recorded
 from idia.providers.scripted import Item, Reply, Scripted, ScriptFunction
 from tests import _dishonest, _dishonest_retry
-from tests._closable_scripted import ClosableScripted
+from tests._closable_scripted import ClosableScripted, UnmarkedClosableScripted
 from tests._complementing_leaf import ComplementingScripted
 from tests._conformance import params, run
 from tests._support import SEPARATE_EXTRAS
@@ -126,12 +128,14 @@ class WireLikeHarness(ScriptedHarness):
     def _item(self, exchange: Exchange, wire_request: WireRequest) -> Item:
         if isinstance(exchange, Failure):
             status = exchange.status or 400
+            retryable = status == 429 or status >= 500
             return ProviderError(
                 f"status {status}",
-                is_retryable=status == 429 or status >= 500,
+                is_retryable=retryable,
                 retry_after=exchange.retry_after,
                 status_code=status,
                 request_id=exchange.request_id,
+                holds_for_leaf=not retryable and status in (401, 403),
             )
         if isinstance(exchange, Unreadable):
             return ProviderError(f"unreadable body: {exchange.which}", status_code=200)
@@ -330,7 +334,7 @@ def test_scripted_leaf_passes_the_leaf_half(check: Check) -> None:
 
 def test_scripted_leaf_not_applicable_set_is_exactly_what_a_script_cannot_reach() -> None:
     verdicts = _verdicts(leaf_checks(ScriptedHarness))
-    assert list(verdicts) == [*(f"L{n}" for n in range(1, 33)), "L34", "L35"]
+    assert list(verdicts) == [*(f"L{n}" for n in range(1, 33)), "L34", "L35", "L36"]
     assert _ids(verdicts, "not_applicable") == SCRIPTED_NOT_APPLICABLE
     assert _ids(verdicts, "fail") == set()
 
@@ -491,6 +495,27 @@ class MarksEveryFailureHarness(ScriptedHarness):
         item = super()._item(exchange, wire_request)
         if isinstance(item, ProviderError) and not item.is_retryable:
             return ProviderError(item.message, status_code=item.status_code, too_large=True)
+        return item
+
+
+class MarksNothingHarness(ScriptedHarness):
+    """A leaf that marks no error as holding for it, its refused key and its 401 among them."""
+
+    def _item(self, exchange: Exchange, wire_request: WireRequest) -> Item:
+        item = super()._item(exchange, wire_request)
+        if isinstance(item, ProviderError) and item.holds_for_leaf:
+            return ProviderError(item.message, status_code=item.status_code)
+        return item
+
+
+class MarksEveryFailureAsHeldHarness(ScriptedHarness):
+    """A leaf that marks every failure it may as holding for it: each one not retryable and
+    not too large."""
+
+    def _item(self, exchange: Exchange, wire_request: WireRequest) -> Item:
+        item = super()._item(exchange, wire_request)
+        if isinstance(item, ProviderError) and not (item.is_retryable or item.too_large):
+            return ProviderError(item.message, status_code=item.status_code, holds_for_leaf=True)
         return item
 
 
@@ -742,9 +767,9 @@ def test_p19_compares_errors_by_their_fields() -> None:
     assert _replayable(ValueError("x")) != _replayable(ValueError("y"))
 
 
-class CredentialFailureHarness(ScriptedHarness):
-    """The scripted wire whose recorded failure is a credential error: a 401, not
-    retryable, that the leaf marks as holding for it."""
+class MarkedFailureHarness(ScriptedHarness):
+    """The scripted wire whose recorded failure the leaf marks as holding for it: a refused
+    key, not retryable."""
 
     def _item(self, exchange: Exchange, wire_request: WireRequest) -> Item:
         if isinstance(exchange, Failure):
@@ -752,9 +777,9 @@ class CredentialFailureHarness(ScriptedHarness):
         return super()._item(exchange, wire_request)
 
 
-def _split_by_credential_error() -> ScriptedProviders:
+def _split_by_a_marked_error() -> ScriptedProviders:
     record = replace(CAPABILITIES, max_questions=1)
-    return ScriptedProviders("leaf", [record], record, CredentialFailureHarness)
+    return ScriptedProviders("leaf", [record], record, MarkedFailureHarness)
 
 
 def _p11(make: Callable[[], ProviderHarness]) -> Check:
@@ -762,12 +787,12 @@ def _p11(make: Callable[[], ProviderHarness]) -> Check:
     return p11
 
 
-def test_p11_passes_outcomes_left_unsent_by_a_credential_error() -> None:
-    [verdict] = asyncio.run(run_checks([_p11(_split_by_credential_error)]))
+def test_p11_passes_outcomes_left_unsent_by_a_marked_error() -> None:
+    [verdict] = asyncio.run(run_checks([_p11(_split_by_a_marked_error)]))
     assert verdict.result == "pass"
 
     # The same scenario P11 runs reaches the unsent path.
-    harness = _split_by_credential_error()
+    harness = _split_by_a_marked_error()
     request = harness.request()
     # One slot, so the later wire requests are still waiting when the first is refused.
     leaf = harness.leaf([Failure()] * (len(request.questions) + 2))
@@ -811,19 +836,42 @@ class AsksAgainProviders(ScriptedProviders):
         return _dishonest.AsksAgain(super().make(exchanges, overrides=overrides))
 
 
-def test_p20_and_p21_fail_a_provider_that_sends_past_a_credential_error() -> None:
+def test_p20_fails_a_provider_that_sends_past_a_marked_error() -> None:
     verdicts = _verdicts(
         provider_checks(lambda: AsksAgainProviders("leaf", [CAPABILITIES], CAPABILITIES))
     )
+    # Asking again after RequestFailed also makes a call P21's outcomes do not list.
     assert _ids(verdicts, "fail") == {"P20", "P21"}
-    for id in ("P20", "P21"):
-        reason = verdicts[id].reason
-        assert reason is not None
-        assert "it sent past the stop" in reason
+    assert "it sent past the stop" in (verdicts["P20"].reason or "")
+    assert "calls for" in (verdicts["P21"].reason or "")
+
+
+class StopsOnEveryErrorProviders(ScriptedProviders):
+    """The scripted leaf wrapped in a provider that leaves unsent what follows any error."""
+
+    def make(
+        self,
+        exchanges: Sequence[Sequence[Exchange]],
+        *,
+        overrides: Mapping[str, object] | None = None,
+    ) -> Provider:
+        return _dishonest.StopsOnEveryError(super().make(exchanges, overrides=overrides))
+
+
+def test_p21_fails_a_provider_that_stops_on_an_unmarked_error() -> None:
+    verdicts = _verdicts(
+        provider_checks(lambda: StopsOnEveryErrorProviders("leaf", [CAPABILITIES], CAPABILITIES))
+    )
+    # Its rewriting also hides calls the leaf made, which P20 counts.
+    assert _ids(verdicts, "fail") == {"P20", "P21"}
+    assert "was left unsent after a failure that does not hold for its leaf" in (
+        verdicts["P21"].reason or ""
+    )
 
 
 class InventedUnsentProviders(ScriptedProviders):
-    """The scripted leaf wrapped in a provider that invents an unsent credential outcome."""
+    """The scripted leaf wrapped in a provider that invents an outcome left unsent by a marked
+    error."""
 
     def make(
         self,
@@ -834,7 +882,7 @@ class InventedUnsentProviders(ScriptedProviders):
         return _dishonest.InventsAnUnsentOutcome(super().make(exchanges, overrides=overrides))
 
 
-def test_p11_fails_an_unsent_outcome_whose_credential_error_no_other_outcome_holds() -> None:
+def test_p11_fails_an_unsent_outcome_whose_marked_error_no_other_outcome_holds() -> None:
     verdicts = _verdicts(
         provider_checks(lambda: InventedUnsentProviders("leaf", [CAPABILITIES], CAPABILITIES))
     )
@@ -943,6 +991,8 @@ def _refusing() -> ScriptedHarness:
         pytest.param(_dishonest.SortsKeysHarness, {"L32"}, id="sorts-keys"),
         pytest.param(_wrong_box, {"L5", "L17"}, id="claims-a-kind-it-cannot-answer"),
         pytest.param(_refusing, {"L23"}, id="refuses-without-returns-refusal"),
+        pytest.param(lambda: MarksNothingHarness(), {"L36"}, id="marks-nothing"),
+        pytest.param(lambda: MarksEveryFailureAsHeldHarness(), {"L36"}, id="marks-every-failure"),
     ],
 )
 def test_dishonest_leaf_fails_exactly_its_target(
@@ -2565,6 +2615,251 @@ def test_p19_compares_a_replay_in_an_order_aware_rendering() -> None:
     assert _replayable(responses[0]) == _replayable(responses[1])
     assert _rendered(responses[0]) != _rendered(responses[1])
     assert _rendered(response) == _rendered(replace(response))
+
+
+class _JsonStateHarness(ScriptedHarness):
+    """The scripted leaf taking JSON parts, asked about a state that already holds ``parts``;
+    it keeps each leaf it builds, so a test reads the wire request the leaf received."""
+
+    parts: tuple[object, ...] = ()
+
+    def __init__(self) -> None:
+        record = replace(CAPABILITIES, modalities=frozenset({"text", "json"}))
+        super().__init__(record)
+        self.built: list[Scripted] = []
+
+    def wire_request(self, kind: Kind) -> WireRequest:
+        asked = super().wire_request(kind)
+        parts = (*asked.state.parts, *(JsonPart(value=cast(Any, p)) for p in self.parts))
+        return replace(asked, state=State(parts=parts))
+
+    def _build(self, capabilities: Capabilities, script: ScriptFunction) -> Leaf:
+        leaf = Scripted(capabilities=capabilities, script=script, name=self.name, model=self.model)
+        self.built.append(leaf)
+        return leaf
+
+
+def _l32_state(parts: tuple[object, ...]) -> tuple[JsonPart, ...]:
+    """The JSON parts of the state L32 sent, the state first holding ``parts``."""
+    harness = _JsonStateHarness()
+    harness.parts = parts
+    [check] = [check for check in leaf_checks(lambda: harness) if check.id == "L32"]
+    asyncio.run(check.run())
+    [call] = harness.built[-1].calls
+    return tuple(p for p in call.wire_request.state.parts if isinstance(p, JsonPart))
+
+
+def test_l32_puts_its_ordered_value_after_the_keys_of_the_states_first_json_object() -> None:
+    [part, second] = _l32_state(({"own": 1}, {"later": 2}))
+    assert isinstance(part.value, Mapping)
+    assert list(part.value) == ["own", "l32-zulu", "l32-alpha"]
+    assert second.value == {"later": 2}
+
+
+def test_l32_puts_its_ordered_value_last_in_the_states_first_json_array() -> None:
+    [part] = _l32_state(((1, 2),))
+    assert isinstance(part.value, tuple)
+    assert part.value[:2] == (1, 2)
+    assert isinstance(part.value[2], Mapping)
+    assert list(part.value[2]) == ["l32-zulu", "l32-alpha"]
+
+
+def test_l32_adds_a_part_only_where_the_state_holds_no_json_object_or_array() -> None:
+    [scalar, added] = _l32_state(("a string",))
+    assert scalar.value == "a string"
+    assert isinstance(added.value, Mapping)
+    assert list(added.value) == ["l32-zulu", "l32-alpha"]
+    [alone] = _l32_state(())
+    assert isinstance(alone.value, Mapping)
+    assert list(alone.value) == ["l32-zulu", "l32-alpha"]
+
+
+# ----------------------------------------------------------------------------------------
+# L36: the mark on an error that holds for the leaf
+# ----------------------------------------------------------------------------------------
+
+
+def _l36(make: Callable[[], LeafHarness]) -> Verdict:
+    [check] = [check for check in leaf_checks(make) if check.id == "L36"]
+    [verdict] = asyncio.run(run_checks([check]))
+    return verdict
+
+
+def test_l36_runs_the_scripted_leaf_without_its_aclose_and_its_unreadable_bodies() -> None:
+    verdict = _l36(ScriptedHarness)
+    assert verdict.result == "pass"
+    reason = verdict.reason or ""
+    assert "the refusal after aclose: the leaf has no aclose" in reason
+    assert "Unreadable(which='not_json')" in reason
+
+
+def test_l36_drives_every_half_where_the_harness_can_make_each() -> None:
+    assert _l36(WireLikeHarness) == Verdict("L36", "pass")
+
+
+class _NoHeldErrorHarness(WireLikeHarness):
+    """A wire with no recorded error that holds for the leaf, so L36 drives a 401."""
+
+    def _refuse(self, exchange: Exchange) -> None:
+        if isinstance(exchange, HoldsForLeaf):
+            raise CheckNotApplicable("no such error recorded")
+
+
+class _Unmarked401Harness(_NoHeldErrorHarness):
+    def _item(self, exchange: Exchange, wire_request: WireRequest) -> Item:
+        if exchange == Failure(status=401):
+            return ProviderError("status 401", status_code=401)
+        return super()._item(exchange, wire_request)
+
+
+def test_l36_drives_a_401_where_the_harness_has_no_error_that_holds_for_the_leaf() -> None:
+    assert _l36(_NoHeldErrorHarness) == Verdict("L36", "pass")
+    failed = _l36(_Unmarked401Harness)
+    assert failed.result == "fail"
+    assert "over Failure(status=401" in (failed.reason or "")
+
+
+class _UnmarkedCloseHarness(WireLikeHarness):
+    def _build(self, capabilities: Capabilities, script: ScriptFunction) -> Leaf:
+        return UnmarkedClosableScripted(
+            capabilities=capabilities, script=script, name=self.name, model=self.model
+        )
+
+
+def test_l36_fails_a_leaf_whose_refusal_after_aclose_is_unmarked() -> None:
+    verdict = _l36(_UnmarkedCloseHarness)
+    assert verdict.result == "fail"
+    assert "a call after aclose ended in" in (verdict.reason or "")
+
+
+class _StatuslessHarness(ScriptedHarness):
+    """A runtime with no statuses and no aclose: nothing marked to drive."""
+
+    def _refuse(self, exchange: Exchange) -> None:
+        if isinstance(exchange, HoldsForLeaf) or (
+            isinstance(exchange, Failure) and exchange.status is not None
+        ):
+            raise CheckNotApplicable("the runtime has no statuses")
+        super()._refuse(exchange)
+
+
+def test_l36_is_not_applicable_with_no_marked_error_to_drive() -> None:
+    verdict = _l36(_StatuslessHarness)
+    assert verdict.result == "not_applicable"
+    reason = verdict.reason or ""
+    assert reason.startswith("no marked error to drive: ")
+    assert "the leaf has no aclose" in reason
+
+
+def test_l36_names_the_failure_a_leaf_marked() -> None:
+    verdict = _l36(MarksEveryFailureAsHeldHarness)
+    assert verdict.result == "fail"
+    assert "over Failure(status=None" in (verdict.reason or "")
+    verdict = _l36(MarksNothingHarness)
+    assert verdict.result == "fail"
+    assert "over HoldsForLeaf()" in (verdict.reason or "")
+
+
+# ----------------------------------------------------------------------------------------
+# P18 to P21: falling through, the stop, and errors replayed with their mark
+# ----------------------------------------------------------------------------------------
+
+
+def test_p19_compares_an_errors_mark_and_diagnosis() -> None:
+    from idia.conformance._provider import (  # pyright: ignore[reportPrivateUsage]
+        _error_fields,
+    )
+
+    plain = ProviderError("refused", status_code=401)
+    marked = ProviderError("refused", status_code=401, holds_for_leaf=True)
+    diagnosed = ProviderError(
+        "refused", status_code=401, holds_for_leaf=True, diagnosis="the key is revoked"
+    )
+    assert len({_error_fields(e) for e in (plain, marked, diagnosed)}) == 3
+
+
+def test_p19_fails_a_replay_that_drops_a_diagnosis(monkeypatch: pytest.MonkeyPatch) -> None:
+    from idia.providers import recorded
+
+    honest = recorded._recorded_error  # pyright: ignore[reportPrivateUsage]
+
+    def undiagnosed(entry: dict[str, object]) -> ProviderError:
+        error = honest(entry)
+        return ProviderError(
+            error.message,
+            is_retryable=error.is_retryable,
+            status_code=error.status_code,
+            too_large=error.too_large,
+            holds_for_leaf=error.holds_for_leaf,
+        )
+
+    monkeypatch.setattr(recorded, "_recorded_error", undiagnosed)
+
+    class _DiagnosedFailure(ScriptedHarness):
+        def _item(self, exchange: Exchange, wire_request: WireRequest) -> Item:
+            if exchange == Failure():
+                return ProviderError("scripted failure", status_code=400, diagnosis="bad body")
+            return super()._item(exchange, wire_request)
+
+    p19 = _verdicts(provider_checks(lambda: _wrapped(_DiagnosedFailure)))["P19"]
+    assert p19.result == "fail"
+    assert "the replay of a failure that does not hold for its leaf gave" in (p19.reason or "")
+
+
+class _FallbackWithoutHeldError(ScriptedProviders):
+    """A fallback whose harness has no recorded error that holds for the leaf."""
+
+    def make(
+        self,
+        exchanges: Sequence[Sequence[Exchange]],
+        *,
+        overrides: Mapping[str, object] | None = None,
+    ) -> Provider:
+        if any(isinstance(e, HoldsForLeaf) for plays in exchanges for e in plays):
+            raise CheckNotApplicable("no such error recorded")
+        return super().make(exchanges, overrides=overrides)
+
+
+def _fallback_without_held_error() -> ScriptedProviders:
+    made = _fallback()
+    return _FallbackWithoutHeldError("fallback", made._records, made._expected)
+
+
+def test_p18_and_p20_drive_a_401_where_the_harness_has_no_error_that_holds_for_the_leaf() -> None:
+    verdicts = _verdicts(
+        [c for c in provider_checks(_fallback_without_held_error) if c.id in ("P18", "P20")]
+    )
+    assert verdicts["P18"] == Verdict("P18", "pass")
+    assert verdicts["P20"].result == "pass"
+
+
+class _FallbackWithoutStatuses(_FallbackWithoutHeldError):
+    def make(
+        self,
+        exchanges: Sequence[Sequence[Exchange]],
+        *,
+        overrides: Mapping[str, object] | None = None,
+    ) -> Provider:
+        if any(isinstance(e, Failure) and e.status for plays in exchanges for e in plays):
+            raise CheckNotApplicable("no statuses")
+        return super().make(exchanges, overrides=overrides)
+
+
+def test_p18_notes_and_p20_is_not_applicable_with_no_marked_error_to_drive() -> None:
+    made = _fallback()
+    verdicts = _verdicts(
+        [
+            c
+            for c in provider_checks(
+                lambda: _FallbackWithoutStatuses("fallback", made._records, made._expected)
+            )
+            if c.id in ("P18", "P20", "P21")
+        ]
+    )
+    assert verdicts["P18"].result == "pass"
+    assert (verdicts["P18"].reason or "").startswith("the marked half was not run: ")
+    assert verdicts["P20"].result == "not_applicable"
+    assert verdicts["P21"] == Verdict("P21", "pass")
 
 
 # ----------------------------------------------------------------------------------------

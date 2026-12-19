@@ -19,6 +19,7 @@ from idia.conformance._base import (
     Error,
     Exchange,
     Failure,
+    HoldsForLeaf,
     Perturbed,
     RefusalOnWire,
     Stall,
@@ -184,6 +185,10 @@ CAPABILITIES: Final = Capabilities(
 
 _EXTRA_KEY: Final = "conformance_extra"
 
+_HOLDS_FOR_LEAF: Final = frozenset({401, 403})
+"""The statuses a scripted failure marks as holding for the leaf, as a wire leaf marks a
+refused credential when its wire says no more than the status."""
+
 
 class ScriptedHarness:
     """A :class:`~idia.conformance.LeafHarness` over the scripted leaf.
@@ -250,10 +255,19 @@ class ScriptedHarness:
     def _item(self, exchange: Exchange, wire_request: WireRequest) -> Item:
         if isinstance(exchange, Failure):
             status = 400 if exchange.status is None else exchange.status
+            retryable = status in (408, 429) or status >= 500
             return ProviderError(
                 f"scripted failure, status {status}",
-                is_retryable=status in (408, 429) or status >= 500,
+                is_retryable=retryable,
                 status_code=status,
+                holds_for_leaf=not retryable and status in _HOLDS_FOR_LEAF,
+            )
+        if isinstance(exchange, HoldsForLeaf):
+            return ProviderError(
+                "scripted refusal of the key, status 401",
+                status_code=401,
+                holds_for_leaf=True,
+                diagnosis="the scripted wire refuses every call with this key",
             )
         if isinstance(exchange, Error):
             return ProviderError(f"scripted {exchange.which} error", is_retryable=True)
