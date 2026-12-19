@@ -18,7 +18,7 @@ idia is a Python library for putting closed questions (yes or no, one label of a
 ## Install
 
 ```sh
-pip install "idia @ git+https://github.com/CRSiegfried/idia@v0.4.0"
+pip install "idia @ git+https://github.com/CRSiegfried/idia@v0.5.0"
 ```
 
 That is the core, which is enough for the example below. idia installs from its git tag until it is on a package index. To call a provider, name its extra, as in `idia[cloudflare]`. The [providers](#providers) table lists them.
@@ -201,7 +201,7 @@ It does the checking, packing and retrying in one place and leaves the answers a
 Install the extra for the provider you call:
 
 ```sh
-pip install "idia[cloudflare] @ git+https://github.com/CRSiegfried/idia@v0.4.0"
+pip install "idia[cloudflare] @ git+https://github.com/CRSiegfried/idia@v0.5.0"
 ```
 
 System One sends its long-context header by default, so a request may run to 262,144 input tokens, and one question with the state to the same; pass `long_context=False` for the smaller limits, 65,536 and 32,768. Answers are least steady near the long-context limit: to keep requests smaller, give the dispatcher a lower limit, `idia.provider("system-one", max_input_tokens=64_000)`.
@@ -249,7 +249,7 @@ A leaf is a class with four attributes and one `call` method, and it can sit ove
 
 ### A skill for coding agents
 
-[skills/idia](skills/idia/SKILL.md) tells a coding agent when to use idia, the core pattern and the pitfalls. From a clone at v0.4.0, for Claude Code:
+[skills/idia](skills/idia/SKILL.md) tells a coding agent when to use idia, the core pattern and the pitfalls. From a clone at v0.5.0, for Claude Code:
 
 ```sh
 cp -r skills/idia ~/.claude/skills/
@@ -269,7 +269,7 @@ cp -r skills/idia ~/.claude/skills/
 
 ## Status
 
-idia is pre-release, an alpha at 0.4.0, with one maintainer. Before 1.0 a minor release may break the API, and the changelog lists each break. A public name, one in `idia.__all__` or in the `__all__` of a module [CONTRIBUTING.md](CONTRIBUTING.md#ground-rules-for-changes) lists, is removed or changed only after one minor release in which it raises a `DeprecationWarning`. A new `Capabilities` field is required, so a release that adds one breaks a record written by hand.
+idia is pre-release, an alpha at 0.5.0, with one maintainer. Before 1.0 a minor release may break the API, and the changelog lists each break. A public name, one in `idia.__all__` or in the `__all__` of a module [CONTRIBUTING.md](CONTRIBUTING.md#ground-rules-for-changes) lists, is removed or changed only after one minor release in which it raises a `DeprecationWarning`. A new `Capabilities` field is required, so a release that adds one breaks a record written by hand.
 
 It is pure Python. Its tests run on macOS and Linux, and Windows is untested. The tests replay recorded exchanges with each provider and make no live call, so a provider that has changed its API since a recording was made can fail in ways the tests don't show.
 

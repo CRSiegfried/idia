@@ -115,7 +115,7 @@ WARNING_SPLIT_TOO_LARGE: Final = "split-too-large"
 once more as two halves, whose outcomes follow the plan's; the message gives each half's
 question count. The field is ``None``."""
 
-VERSION: Final = "0.4.0"
+VERSION: Final = "0.5.0"
 """idia's own version, which ``idia.__version__`` re-exports and every outcome's
 ``client_versions`` records."""
 

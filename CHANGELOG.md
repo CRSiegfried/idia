@@ -4,6 +4,8 @@ All notable changes to idia are recorded here. The format follows [Keep a Change
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-19
+
 ### Added
 
 - `WARNING_EXTRAS_VALUE_DROPPED` (`extras-value-dropped`) in `idia.__all__`: the warning a leaf puts on its wire response when it leaves out of `extras` a figure the wire reported that `extras` cannot hold, such as a number read as an infinity or a value nested too deep; its field is the figure's key. The `openrouter` leaf raises it.
@@ -189,7 +191,8 @@ The first release.
 
 - The binding to ommat ships with ommat, as `ommat[idia]`; idia has no dependency on ommat.
 
-[Unreleased]: https://github.com/CRSiegfried/idia/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/CRSiegfried/idia/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/CRSiegfried/idia/releases/tag/v0.5.0
 [0.4.0]: https://github.com/CRSiegfried/idia/releases/tag/v0.4.0
 [0.3.0]: https://github.com/CRSiegfried/idia/releases/tag/v0.3.0
 [0.2.0]: https://github.com/CRSiegfried/idia/releases/tag/v0.2.0
