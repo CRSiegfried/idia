@@ -17,7 +17,16 @@ from typing import Any, Final, cast
 import httpx2
 import pytest
 
-from idia import Deadline, Fault, ProviderError, WireRequest, WireResponse
+from idia import (
+    Deadline,
+    Dispatcher,
+    Fault,
+    LabelAnswer,
+    ProviderError,
+    Request,
+    WireRequest,
+    WireResponse,
+)
 from idia.conformance import Check, leaf_checks, provider_checks, run_checks
 from idia.providers.openrouter import OpenRouter
 from tests._conformance import params, run
@@ -239,6 +248,34 @@ def test_eleven_levels_are_answered_and_seventeen_refused_naming_sixteen() -> No
     assert result.status_code == 422
     assert "at most 16 items" in result.message
     assert (result.is_retryable, result.holds_for_leaf, result.too_large) == (False, False, False)
+
+
+def test_sixteen_levels_are_admitted_at_preflight_and_answered_in_full() -> None:
+    """The record's ``max_levels`` exactly: Fit plans it as one wire request, and the wire's
+    answer, replayed through the dispatcher, is a ``LabelAnswer`` with a probability for each
+    of the sixteen levels, in the order asked, that validates."""
+    cassette = load_cassette(DIRECTORY / "levels-16.json")
+    [question] = cassette.wire_request.questions
+    assert len(question.labels) == 16
+    body = cassette.response["body"]
+    client = httpx2.AsyncClient(
+        transport=httpx2.MockTransport(lambda _: httpx2.Response(200, json=body))
+    )
+    leaf = OpenRouter(model=MODEL, api_key="k", client=client)
+    assert leaf.capabilities.max_levels == 16
+    provider = Dispatcher(leaf)
+    request = Request(
+        state=cassette.wire_request.state,
+        questions=cassette.wire_request.questions,
+        deadline=Deadline.after(5),
+    )
+    [planned] = provider.plan(request).wire_requests
+    assert planned.questions == (question,)
+    answer = asyncio.run(provider.answer(request)).answers[question.key]
+    assert isinstance(answer, LabelAnswer)
+    assert [name for name, _ in answer.probabilities] == [label.name for label in question.labels]
+    assert answer.expected_level == body["answers"]["score_16"]["score"]
+    assert answer.confidence == body["answers"]["score_16"]["confidence"]
 
 
 def test_eleven_questions_are_refused_by_the_wire() -> None:

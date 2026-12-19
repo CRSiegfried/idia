@@ -2,7 +2,7 @@
 tests replay. Skipped unless ``IDIA_LIVE=1``; the key comes from ``OPENROUTER_API_KEY``.
 
 The run is sized for the free listing, ``langchain/raven-1:free``, which allows 20 calls a
-minute and 50 a day: fifteen calls here, in file order, at least 3.5 seconds apart, none
+minute and 50 a day: sixteen calls here, in file order, at least 3.5 seconds apart, none
 retried, and ten more by ``scripts/calibrate_openrouter.py``. A cassette already recorded is
 not sent again, so a run stopped part way goes on where it stopped. A refused key (401, 402
 or 403, the deliberate 401 aside) or a refusal for rate or quota (429) ends the whole run at
@@ -12,7 +12,8 @@ The calls: a success per kind; the provider half's two single-question requests;
 wording request; the recorded failure, a trajectory's shape in none of raven-1's formats;
 the recorded 401, sent with a key OpenRouter does not know; a request asking for a refusal;
 the same ``noul`` request on the bare id ``langchain/raven-1``, to read which model it
-reports; eleven and seventeen score levels and eleven questions, past the record's limits;
+reports; eleven, sixteen and seventeen score levels, about the record's 16, and eleven
+questions, past its 10;
 and two questions of one-letter words past the 500-token cap: the first, sent through the
 leaf when its estimate was within the cap, which the wire counted at 1,196 tokens, and the
 second sent outside the leaf, which refuses it.
@@ -200,6 +201,11 @@ def _score(levels: int) -> WireRequest:
 @pytest.mark.parametrize("levels", [11, 17])
 def test_record_score_levels_past_the_record(levels: int) -> None:
     _record(DIRECTORY / f"levels-{levels}.json", _score(levels), expected=422)
+
+
+def test_record_sixteen_score_levels_the_record_admits() -> None:
+    """Exactly the record's ``max_levels``: whether the wire answers sixteen levels."""
+    _record(DIRECTORY / "levels-16.json", _score(16))
 
 
 def test_record_eleven_questions() -> None:
