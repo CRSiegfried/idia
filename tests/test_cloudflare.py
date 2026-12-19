@@ -80,7 +80,7 @@ from idia.providers.cloudflare import (
     _share_client,
     _text_tokens,  # pyright: ignore[reportPrivateUsage]
 )
-from idia.providers.http import OTHER_LOOP
+from idia.providers.http import OTHER_LOOP, HttpLeaf
 from tests import _cloudflare_calibration as calibration
 from tests._cloudflare_cases import (
     ACCOUNT,
@@ -622,6 +622,7 @@ def test_an_envelope_that_cannot_be_read_is_not_retryable(body: object, why: str
     error = _raises(_clef(wire), clef_request("noul"))
     assert why in error.message
     assert (error.is_retryable, error.status_code, error.request_id) == (False, 200, _RAY)
+    assert (error.holds_for_leaf, error.diagnosis) == (False, None)
 
 
 def _failing(status: int, body: object, **headers: str) -> httpx2.Response:
@@ -643,20 +644,33 @@ def _errors(code: int, message: str) -> dict[str, object]:
 
 
 @pytest.mark.parametrize(
-    ("status", "body", "retryable", "message"),
+    ("status", "body", "retryable", "holds", "message"),
     [
-        (429, _errors(3036, "daily neurons used"), False, "HTTP 429: 3036: daily neurons used"),
-        (429, _errors(3040, "out of capacity"), True, "HTTP 429: 3040: out of capacity"),
-        (503, _errors(3036, "daily neurons used"), False, "HTTP 503: 3036: daily neurons used"),
-        (429, _errors(4006, _ALLOCATION), False, f"HTTP 429: 4006: {_ALLOCATION}"),
-        (503, _errors(4006, _ALLOCATION), False, f"HTTP 503: 4006: {_ALLOCATION}"),
-        (404, _errors(3042, "no such model"), False, "HTTP 404: 3042: no such model"),
-        (400, _errors(5007, "x" * 400), False, "HTTP 400: 5007: " + "x" * 400),
-        (503, b"<html>bad gateway</html>", True, "HTTP 503: <html>bad gateway</html>"),
-        (500, {"errors": "none"}, True, 'HTTP 500: {"errors":"none"}'),
-        (500, {"errors": []}, True, 'HTTP 500: {"errors":[]}'),
-        (500, {"errors": ["text"]}, True, 'HTTP 500: {"errors":["text"]}'),
-        (500, [1], True, "HTTP 500: [1]"),
+        (
+            429,
+            _errors(3036, "daily neurons used"),
+            False,
+            True,
+            "HTTP 429: 3036: daily neurons used",
+        ),
+        (429, _errors(3040, "out of capacity"), True, False, "HTTP 429: 3040: out of capacity"),
+        (
+            503,
+            _errors(3036, "daily neurons used"),
+            False,
+            True,
+            "HTTP 503: 3036: daily neurons used",
+        ),
+        (429, _errors(4006, _ALLOCATION), False, True, f"HTTP 429: 4006: {_ALLOCATION}"),
+        (503, _errors(4006, _ALLOCATION), False, True, f"HTTP 503: 4006: {_ALLOCATION}"),
+        (404, _errors(3042, "no such model"), False, True, "HTTP 404: 3042: no such model"),
+        (503, _errors(5007, "no such model"), False, True, "HTTP 503: 5007: no such model"),
+        (400, _errors(5007, "x" * 400), False, True, "HTTP 400: 5007: " + "x" * 400),
+        (503, b"<html>bad gateway</html>", True, False, "HTTP 503: <html>bad gateway</html>"),
+        (500, {"errors": "none"}, True, False, 'HTTP 500: {"errors":"none"}'),
+        (500, {"errors": []}, True, False, 'HTTP 500: {"errors":[]}'),
+        (500, {"errors": ["text"]}, True, False, 'HTTP 500: {"errors":["text"]}'),
+        (500, [1], True, False, "HTTP 500: [1]"),
         (
             400,
             {
@@ -666,27 +680,43 @@ def _errors(code: int, message: str) -> dict[str, object]:
                 ]
             },
             False,
+            True,
             "HTTP 400: 5007: bad input; 3030: too long",
         ),
         (
             429,
             {"errors": [{"code": 3040, "message": "busy"}, {"code": 4006, "message": _ALLOCATION}]},
             False,
+            True,
             f"HTTP 429: 3040: busy; 4006: {_ALLOCATION}",
         ),
-        (502, {"errors": [{"code": "x", "message": "upstream"}]}, True, "HTTP 502: upstream"),
-        (422, {"errors": [{"code": 3030}]}, False, "HTTP 422: 3030"),
-        (400, {"errors": [{"x": 1}, {"code": 5007, "message": "m"}]}, False, "HTTP 400: 5007: m"),
+        (
+            502,
+            {"errors": [{"code": "x", "message": "upstream"}]},
+            True,
+            False,
+            "HTTP 502: upstream",
+        ),
+        (422, {"errors": [{"code": 3030}]}, False, False, "HTTP 422: 3030"),
+        (
+            400,
+            {"errors": [{"x": 1}, {"code": 5007, "message": "m"}]},
+            False,
+            True,
+            "HTTP 400: 5007: m",
+        ),
     ],
 )
 def test_the_status_mapper_reads_the_envelopes_error(
-    status: int, body: object, retryable: bool, message: str
+    status: int, body: object, retryable: bool, holds: bool, message: str
 ) -> None:
     wire = _Wire(_failing(status, body, **{"retry-after": "2"}))
     error = _raises(_clef(wire), clef_request("noul"))
     assert error.message == message
     assert (error.is_retryable, error.status_code, error.request_id) == (retryable, status, _RAY)
     assert error.retry_after == 2.0
+    assert error.holds_for_leaf is holds
+    assert (error.diagnosis is not None) is holds
 
 
 @pytest.mark.parametrize("body", [_errors(5007, "too large"), b"<html>too large</html>"])
@@ -694,6 +724,7 @@ def test_a_413_keeps_the_inherited_too_large_mark(body: object) -> None:
     wire = _Wire(_failing(413, body))
     error = _raises(_clef(wire), clef_request("noul"))
     assert (error.too_large, error.is_retryable, error.status_code) == (True, False, 413)
+    assert (error.holds_for_leaf, error.diagnosis) == (False, None)
 
 
 _OVERSIZE: Final = (
@@ -759,13 +790,13 @@ def test_clefs_schema_refusal_is_not_marked_too_large() -> None:
 
 
 def test_clefs_size_words_under_another_code_are_not_marked_too_large() -> None:
-    wire = _Wire(_failing(422, _errors(5007, _CLEF_OVERSIZE)))
+    wire = _Wire(_failing(422, _errors(5006, _CLEF_OVERSIZE)))
     error = _raises(_clef(wire), clef_request("noul"))
     assert not error.too_large
 
 
 def test_the_past_context_words_under_another_code_are_not_marked_too_large() -> None:
-    wire = _Wire(_failing(422, _errors(5007, _OVERSIZE)))
+    wire = _Wire(_failing(422, _errors(5006, _OVERSIZE)))
     error = _raises(_clairic(wire), CLAIRIC_FAILURE)
     assert not error.too_large
 
@@ -789,10 +820,126 @@ def test_a_legend_key_too_long_to_be_an_index_sorts_last() -> None:
 
 def test_an_envelope_error_quoting_a_bearer_is_filtered() -> None:
     token = "Bearer " + "a" * 40
-    wire = _Wire(_failing(400, _errors(5007, "x" * 1000 + " " + token)))
+    wire = _Wire(_failing(400, _errors(5006, "x" * 1000 + " " + token)))
     error = _raises(_clef(wire), clef_request("noul"))
     assert "aaaa" not in error.message
     assert "<filtered>" in error.message
+
+
+_HOLDING_CODES: Final = (3036, 4006, 3042, 5007)
+"""The codes that mark an error as holding for the leaf: the quota spent, the model unknown."""
+
+
+@pytest.mark.parametrize("status", [400, 404, 422, 429, 500, 503])
+@pytest.mark.parametrize("code", _HOLDING_CODES)
+def test_a_quota_or_model_code_holds_for_the_leaf_on_any_status(status: int, code: int) -> None:
+    wire = _Wire(_failing(status, _errors(code, "wire text")))
+    error = _raises(_clef(wire), clef_request("noul"))
+    assert (error.holds_for_leaf, error.is_retryable, error.too_large) == (True, False, False)
+    assert error.message == f"HTTP {status}: {code}: wire text"
+
+
+@pytest.mark.parametrize(
+    ("code", "words"),
+    [(3036, "allocation"), (4006, "allocation"), (3042, "model"), (5007, "model")],
+)
+def test_a_code_marked_error_is_diagnosed_quoting_nothing_from_the_wire(
+    code: int, words: str
+) -> None:
+    wire = _Wire(_failing(400, _errors(code, "wire text")))
+    error = _raises(_clairic(wire), CLAIRIC_FAILURE)
+    assert error.diagnosis is not None
+    assert words in error.diagnosis
+    assert "wire text" not in error.diagnosis
+    assert str(error) == f"{error.message} (diagnosis: {error.diagnosis})"
+
+
+def test_a_quota_and_a_model_code_together_name_both_causes() -> None:
+    body = {"errors": [{"code": 4006, "message": _ALLOCATION}, {"code": 3042, "message": "m"}]}
+    error = _raises(_clef(_Wire(_failing(400, body))), clef_request("noul"))
+    assert error.diagnosis is not None
+    assert "allocation" in error.diagnosis
+    assert "model" in error.diagnosis
+
+
+@pytest.mark.parametrize("code", _HOLDING_CODES)
+@pytest.mark.parametrize("oversize", [_OVERSIZE, _CLEF_OVERSIZE])
+def test_a_size_refusal_with_a_quota_or_model_code_is_too_large_and_not_marked(
+    code: int, oversize: str
+) -> None:
+    body = {"errors": [{"code": 3030, "message": oversize}, {"code": code, "message": "m"}]}
+    error = _raises(_clef(_Wire(_failing(422, body))), clef_request("noul"))
+    assert (error.too_large, error.holds_for_leaf, error.is_retryable) == (True, False, False)
+    assert error.diagnosis is None
+
+
+def _table_marks(monkeypatch: pytest.MonkeyPatch, diagnosis: str | None) -> None:
+    """Have the shared status table mark every error as holding for the leaf, as it marks a
+    non-retryable 401 or 403, so the leaf's carrying of the mark is tested on its own."""
+
+    def marked(self: HttpLeaf, response: httpx2.Response) -> ProviderError:
+        return ProviderError(
+            "HTTP refused",
+            is_retryable=False,
+            status_code=response.status_code,
+            request_id=self.request_id(response),
+            holds_for_leaf=True,
+            diagnosis=diagnosis,
+        )
+
+    monkeypatch.setattr(HttpLeaf, "map_status", marked)
+
+
+@pytest.mark.parametrize("diagnosis", [None, "the table's account"])
+@pytest.mark.parametrize("status", [401, 403])
+def test_the_tables_mark_and_diagnosis_are_carried_across(
+    monkeypatch: pytest.MonkeyPatch, status: int, diagnosis: str | None
+) -> None:
+    _table_marks(monkeypatch, diagnosis)
+    wire = _Wire(_failing(status, _errors(10000, "Authentication error")))
+    error = _raises(_clef(wire), clef_request("noul"))
+    assert error.message == f"HTTP {status}: 10000: Authentication error"
+    assert (error.holds_for_leaf, error.is_retryable, error.diagnosis) == (True, False, diagnosis)
+
+
+def test_a_table_marked_error_without_an_envelope_error_is_the_tables(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _table_marks(monkeypatch, "the table's account")
+    error = _raises(_clairic(_Wire(_failing(401, b"denied"))), CLAIRIC_FAILURE)
+    assert (error.message, error.holds_for_leaf) == ("HTTP refused", True)
+    assert error.diagnosis == "the table's account"
+
+
+def test_the_tables_mark_yields_to_a_size_refusal(monkeypatch: pytest.MonkeyPatch) -> None:
+    _table_marks(monkeypatch, None)
+    error = _raises(_clairic(_Wire(_failing(403, _errors(3030, _OVERSIZE)))), CLAIRIC_FAILURE)
+    assert (error.too_large, error.holds_for_leaf, error.is_retryable) == (True, False, False)
+
+
+@pytest.mark.parametrize(
+    ("status", "body"),
+    [
+        (500, _errors(3040, "out of capacity")),
+        (422, _errors(3030, "AiError: AiError: invalid field name '1bad'")),
+        (400, _errors(5006, "bad input")),
+        (502, b"<html>bad gateway</html>"),
+    ],
+)
+def test_an_error_with_no_holding_code_is_not_marked(status: int, body: object) -> None:
+    error = _raises(_clef(_Wire(_failing(status, body))), clef_request("noul"))
+    assert (error.holds_for_leaf, error.diagnosis) == (False, None)
+
+
+def test_a_refusal_before_sending_is_not_marked() -> None:
+    wire = _Wire()
+    for leaf, request in (
+        (_clef(wire), WireRequest(state=TEXT, questions=EXTRACTION.questions)),
+        (_clairic(wire), clef_request("noul")),
+    ):
+        error = _raises(leaf, request)
+        assert (error.holds_for_leaf, error.diagnosis, error.is_retryable) == (False, None, False)
+    assert wire.requests == []
 
 
 _CF_TOKEN: Final = "cfut_0123456789abcdefABCDEF0123456789abcd"
@@ -821,6 +968,7 @@ def test_a_long_reference_date_is_quoted_whole_in_its_refusal() -> None:
     held = "2026-" + "x" * 10_000
     error = _raises(_clairic(_Wire()), replace(EXTRACTION, options={"reference_date": held}))
     assert repr(held) in error.message
+    assert (error.holds_for_leaf, error.diagnosis) == (False, None)
 
 
 def test_a_clairic_sharing_clefs_client_filters_its_own_token() -> None:
