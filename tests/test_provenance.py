@@ -713,6 +713,25 @@ def test_upgrading_keeps_every_recorded_value_and_leaves_errors_alone(tmp_path: 
     }
 
 
+def test_upgrading_a_format_2_log_marks_each_non_retryable_401_alone(tmp_path: Path) -> None:
+    from idia.providers.recorded import upgrade_log
+
+    def upgraded(name: str, error: ProviderError) -> tuple[dict[str, Any], dict[str, Any]]:
+        log = _old_log(tmp_path, name, error)
+        ((_, (was,)),) = json.loads(log.read_text(encoding="utf-8"))["calls"].items()
+        assert upgrade_log(log, requests=[_wire()]) == 0
+        ((now,),) = _calls(log).values()
+        return was, now
+
+    was, now = upgraded("system-one", ProviderError("refused", status_code=401))
+    assert now["error"] == {**was["error"], "holds_for_leaf": True}
+    assert "diagnosis" not in now["error"]
+    tmp_path = tmp_path / "unknown"
+    tmp_path.mkdir()
+    was, now = upgraded("system-one", ProviderError("unknown", status_code=404))
+    assert now == was
+
+
 def test_a_gliner_log_takes_its_versions_from_the_raw_body_and_claims(tmp_path: Path) -> None:
     from idia.providers.recorded import upgrade_log
 

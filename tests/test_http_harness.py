@@ -219,7 +219,7 @@ class Leaking(StubHarness):
         pytest.param(Closing, {"L15"}, set[str](), id="closes-an-injected-client"),
         pytest.param(Unclosable, {"L15"}, {"L30"}, id="never-closes-its-own"),
         pytest.param(Leaking, {"L29"}, set[str](), id="leaks-an-option-into-its-body"),
-        pytest.param(Reopening, {"L30"}, set[str](), id="sends-after-aclose"),
+        pytest.param(Reopening, {"L30", "L36"}, set[str](), id="sends-after-aclose"),
     ],
 )
 def test_the_harness_reaches_what_its_hooks_allow(
