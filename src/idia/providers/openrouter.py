@@ -27,6 +27,7 @@ import httpx2
 from idia.answers import validate_answers
 from idia.core import (
     UNBOUNDED,
+    WARNING_EXTRAS_VALUE_DROPPED,
     WARNING_NO_SNAPSHOT,
     WARNING_PROVIDER_TRUNCATED,
     Capabilities,
@@ -65,10 +66,10 @@ __all__ = [
 DEFAULT_BASE_URL: Final = "https://openrouter.ai/api/v1"
 _PATH: Final = "/decisions"
 _API_KEY_ENV: Final = "OPENROUTER_API_KEY"
-_NO_REQUEST_ID_HEADER: Final = "x-idia-no-request-id-header"
-"""The header :class:`~idia.providers.http.HttpLeaf` is told to read a failed call's request
-id from. No header OpenRouter is known to send carries one, so :meth:`OpenRouter.request_id`
-reads none at all; this name is never consulted."""
+_REQUEST_ID_HEADER: Final = "x-generation-id"
+"""The header carrying OpenRouter's id for a request, ``gen-dec-...``, the body's ``id`` on a
+success: recorded on every success and on every error raven-1's side returned, and absent
+from an error OpenRouter returns before any generation, such as a refused key."""
 
 OpenRouterModel: TypeAlias = Literal["langchain/raven-1", "langchain/raven-1:free"]
 """The models the OpenRouter leaf knows, as ``provider("openrouter", model=...)`` types
@@ -84,13 +85,21 @@ _MAX_QUESTIONS: Final = 10
 _QUESTION_TOKENS_CAP: Final = 500
 """raven-1's cap on a question's own instructions and criteria, the trajectory aside."""
 
-# The estimator's figures are System One's, taken as they are: raven-1's counts have not
-# been measured, and they stand until a calibration run with the real model fits its own.
-# Text is counted by the characters sent: an ASCII letter or space at 5.5 to a token, any
-# other ASCII character at 1.05 tokens, and text outside ASCII at 2.75 UTF-8 bytes to a
-# token; 8 tokens a question and 7 a criterion.
+# The estimator, measured on langchain/raven-1:free. The wire counts two things: the
+# trajectory alone in usage.input_tokens, the questions not at all, and, in the 422 that
+# refuses a question past 500 tokens, that question's own count, instructions, answer options
+# and criteria together. Six trajectories of 51 to 28,768 tokens (prose, CJK, records) came
+# out at 0.14 to 0.88 of the estimate of the state alone, and eight questions of 539 to 1,139
+# tokens (prose, accented Latin, CJK and JSON-record instructions, a structured one, 16
+# described labels, 10 described levels, a described noul) at 0.79 to 0.99 of the estimate of
+# their own text, the structured instruction the highest. Text is counted by the characters
+# sent: an ASCII letter or space at 5.0 to a token, any other ASCII character at 1.05 tokens,
+# and text outside ASCII at 2.75 UTF-8 bytes to a token; 8 tokens a question and 7 a
+# criterion. A word of one letter costs a token of its own: "a a a ..." counts about one
+# token for each two characters, past this estimate, and no figure of this form covers it
+# without doubling the estimate of ordinary text.
 _OVERHEAD_TOKENS: Final = 260
-_LETTERS_PER_TOKEN: Final = 5.5
+_LETTERS_PER_TOKEN: Final = 5.0
 _SYMBOL_TOKENS: Final = 1.05
 _BYTES_PER_TOKEN: Final = 2.75
 _QUESTION_TOKENS: Final = 8
@@ -138,8 +147,6 @@ _USAGE_EXTRAS: Final = ("cost", "is_byok", "cost_details")
 """The members of the body's ``usage`` carried in the response's ``extras``."""
 _BODY_EXTRAS: Final = ("provider",)
 """The members of the body carried in the response's ``extras``."""
-_EXTRAS_VALUE_DROPPED: Final = "extras-value-dropped"
-"""The code of the warning naming a figure of the body that ``extras`` cannot hold."""
 
 
 def _record() -> Capabilities:
@@ -158,7 +165,7 @@ def _record() -> Capabilities:
         max_image_bytes=0,
         max_total_image_bytes=0,
         max_labels=16,
-        max_levels=10,
+        max_levels=16,
         max_total_options=UNBOUNDED,
         min_levels=2,
         min_image_side=0,
@@ -195,14 +202,17 @@ class OpenRouterEstimator:
     """raven-1's token count on OpenRouter, estimated from what the leaf sends, with a margin.
 
     260 tokens of overhead; the state's JSON as sent, and each question's key, instruction
-    and criteria, counted as text: an ASCII letter or space at 5.5 to a token, any other
+    and criteria, counted as text: an ASCII letter or space at 5.0 to a token, any other
     ASCII character at 1.05 tokens, and text outside ASCII at 2.75 UTF-8 bytes to a token;
     8 tokens a question and 7 for each criterion sent, a ``choice`` label, a ``score`` level
     or a described side of a ``noul``. The state is counted once, whatever the questions.
 
-    The figures are not yet measured on raven-1: they are System One's, held until a
-    calibration run with the real model fits its own. ``margin`` is the fraction preflight
-    adds, and the leaf's check of a question's own 500 tokens adds it too.
+    Measured on ``langchain/raven-1:free``: six trajectories counted at 0.14 to 0.88 of the
+    estimate of the state alone, and eight questions of 539 to 1,139 tokens, as the wire's
+    refusal past 500 named them, at 0.79 to 0.99 of the estimate of their own instructions
+    and criteria. Text made of one-letter words is counted past the estimate, about a token
+    for each two characters. ``margin`` is the fraction preflight adds, and the leaf's check
+    of a question's own 500 tokens adds it too.
     """
 
     def __init__(self, *, margin: float = _MARGIN) -> None:
@@ -331,7 +341,7 @@ class OpenRouter(HttpLeaf):
             raise ValueError(f"OpenRouter needs an api_key or the {_API_KEY_ENV} variable")
         super().__init__(
             base_url=base_url,
-            request_id_header=_NO_REQUEST_ID_HEADER,
+            request_id_header=_REQUEST_ID_HEADER,
             client=client,
             credentials=(key,),
         )
@@ -364,6 +374,7 @@ class OpenRouter(HttpLeaf):
         """Send the wire request once and return its answers, validated, with provenance."""
         body = _body(self._model, wire_request)
         try:
+            self._within_the_question_cap(wire_request.questions)
             content = json.dumps(
                 body, ensure_ascii=False, separators=(",", ":"), allow_nan=False, default=_plain
             ).encode()
@@ -371,7 +382,6 @@ class OpenRouter(HttpLeaf):
             raise ProviderError(
                 f"the state or an instruction cannot be sent as JSON: {error}"
             ) from None
-        self._within_the_question_cap(wire_request.questions)
         response, read = await self._post(_PATH, content, deadline, headers=self._headers)
         answers_json, model_reported, usage = self._top_level(response, read)
         mapped = _map_answers(wire_request.questions, answers_json)
@@ -395,7 +405,7 @@ class OpenRouter(HttpLeaf):
                 field="snapshot",
             ),
         )
-        request_id = _request_id(read)
+        request_id = _request_id(read) or self.request_id(response)
         return WireResponse(
             answers=answers,
             elicitation="passthrough",
@@ -411,11 +421,6 @@ class OpenRouter(HttpLeaf):
             unreported=wire_unreported(snapshot=None, usage=usage, request_id=request_id),
             extras=extras,
         )
-
-    def request_id(self, response: httpx2.Response) -> str | None:
-        """None: no header OpenRouter is known to send carries a request id. A success's id
-        is read from its body's ``id`` instead."""
-        return None
 
     def map_status(self, response: httpx2.Response) -> ProviderError:
         """The inherited status table, save where an error body's ``metadata.limit_source``
@@ -693,7 +698,7 @@ def _response_extras(
         else:
             warnings.append(
                 Notice(
-                    code=_EXTRAS_VALUE_DROPPED,
+                    code=WARNING_EXTRAS_VALUE_DROPPED,
                     message=f"the wire's {key} {why}, so extras leaves it out",
                     field=key,
                 )

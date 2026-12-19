@@ -1,0 +1,178 @@
+{
+  "model": "langchain/raven-1:free",
+  "measurements": [
+    {
+      "family": "state",
+      "parameters": {},
+      "sha256": "8211f9f68b16f794b643938b120d98cf5f95882dd0588b9bdd49797ed7a60743",
+      "status": 200,
+      "input_tokens": 51,
+      "model_reported": "langchain/raven-1-20261208"
+    },
+    {
+      "family": "state",
+      "parameters": {
+        "state": {
+          "chars": 4000,
+          "turns": 6
+        }
+      },
+      "sha256": "612c3819be2296d3ecf4dcb9d5c194bcf340d7500705af80bfc1c05efce4f352",
+      "status": 200,
+      "input_tokens": 947,
+      "model_reported": "langchain/raven-1-20261208"
+    },
+    {
+      "family": "state",
+      "parameters": {
+        "state": {
+          "chars": 40000,
+          "turns": 20
+        }
+      },
+      "sha256": "41e7659bfc15f546a3673cc6af480ccc6920f8e60eda9eceb2b0e1d7183f57d5",
+      "status": 200,
+      "input_tokens": 9548,
+      "model_reported": "langchain/raven-1-20261208"
+    },
+    {
+      "family": "state",
+      "parameters": {
+        "state": {
+          "kind": "cjk",
+          "chars": 4000,
+          "turns": 6
+        }
+      },
+      "sha256": "c4d1b788d54cb92fdffd600af2acf778ba44ddc16e29da83ff345a5c786a04dc",
+      "status": 200,
+      "input_tokens": 3931,
+      "model_reported": "langchain/raven-1-20261208"
+    },
+    {
+      "family": "state",
+      "parameters": {
+        "state": {
+          "kind": "records",
+          "chars": 8000,
+          "turns": 4
+        }
+      },
+      "sha256": "8a20ce2ca9cd41d339e2fc5935f12e9c18a2c87444c9d0a22679cc7b41973b3f",
+      "status": 200,
+      "input_tokens": 4715,
+      "model_reported": "langchain/raven-1-20261208"
+    },
+    {
+      "family": "state",
+      "parameters": {
+        "state": {
+          "chars": 120000,
+          "turns": 40
+        }
+      },
+      "sha256": "96363a15d20fc3ad41bc504180426722bd22d7f08fbc971661fe6ad99763cc94",
+      "status": 200,
+      "input_tokens": 28768,
+      "model_reported": "langchain/raven-1-20261208"
+    },
+    {
+      "family": "question",
+      "parameters": {
+        "questions": {
+          "instruction": 3000
+        }
+      },
+      "sha256": "ba51d011e935491fbfd43fd35cf420db6501cec8cf0b798dd590111b91ddb1cb",
+      "status": 422,
+      "question_tokens": 712
+    },
+    {
+      "family": "question",
+      "parameters": {
+        "questions": {
+          "instruction": 2000,
+          "text": "latin"
+        }
+      },
+      "sha256": "93f10a156fc85ca38b64d7b9a1cf61b183c5f0607500d7db56b8eeb163f879a2",
+      "status": 422,
+      "question_tokens": 539
+    },
+    {
+      "family": "question",
+      "parameters": {
+        "questions": {
+          "instruction": 800,
+          "text": "cjk"
+        }
+      },
+      "sha256": "abd87e59cd4f4c923de5635e2489475768ec32cb148450a8990c6ccaa7b147c4",
+      "status": 422,
+      "question_tokens": 789
+    },
+    {
+      "family": "question",
+      "parameters": {
+        "questions": {
+          "instruction": 2000,
+          "text": "records"
+        }
+      },
+      "sha256": "b0306ec5fb73bf02fa4c93f1e64ad31298af29808b39db46b1bb7021fcf52eaa",
+      "status": 422,
+      "question_tokens": 1139
+    },
+    {
+      "family": "question",
+      "parameters": {
+        "questions": {
+          "instruction": 3000,
+          "structured": true
+        }
+      },
+      "sha256": "c7c56fe0702d4a8b2be20e5fdb11ff93b195a65c40cd49fa9089888be3d67fd3",
+      "status": 422,
+      "question_tokens": 776
+    },
+    {
+      "family": "question",
+      "parameters": {
+        "questions": {
+          "kind": "choice",
+          "labels": 16,
+          "described": 200
+        }
+      },
+      "sha256": "fea4f07603ba7731077b497a877c55a320d857c1e283b7353a7840d3b9847024",
+      "status": 422,
+      "question_tokens": 808
+    },
+    {
+      "family": "question",
+      "parameters": {
+        "questions": {
+          "kind": "score",
+          "labels": 10,
+          "described": 300
+        }
+      },
+      "sha256": "f94ba5c4bf6ed3465d34c219dea2fb56c6c9a0011bd0cb0a0e65fd0de9096488",
+      "status": 422,
+      "question_tokens": 733
+    },
+    {
+      "family": "question",
+      "parameters": {
+        "questions": {
+          "kind": "noul",
+          "labels": 2,
+          "described": 1500
+        }
+      },
+      "sha256": "e3f05ecb149770d409e189b51378ee86af0a0d13c36038cbdfff7fcf5e87e938",
+      "status": 422,
+      "question_tokens": 736
+    }
+  ]
+}

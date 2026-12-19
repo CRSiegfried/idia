@@ -965,6 +965,11 @@ def test_the_split_warning_code_is_public() -> None:
     assert "WARNING_SPLIT_TOO_LARGE" in idia.__all__
 
 
+def test_the_extras_value_dropped_warning_code_is_public() -> None:
+    assert idia.WARNING_EXTRAS_VALUE_DROPPED == "extras-value-dropped"
+    assert "WARNING_EXTRAS_VALUE_DROPPED" in idia.__all__
+
+
 def test_deadline_exceeded_is_a_non_retryable_provider_error() -> None:
     error = DeadlineExceeded()
     assert isinstance(error, ProviderError)

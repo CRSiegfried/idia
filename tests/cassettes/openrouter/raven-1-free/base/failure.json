@@ -1,0 +1,89 @@
+{
+  "expected": null,
+  "features": [],
+  "format": 3,
+  "leaf": "openrouter",
+  "model": "langchain/raven-1:free",
+  "request": {
+    "body": {
+      "model": "langchain/raven-1:free",
+      "state": [
+        {
+          "speaker": "x",
+          "said": "hello"
+        }
+      ],
+      "questions": {
+        "noul_booked": {
+          "type": "noul",
+          "instructions": "Did the agent book a table?"
+        }
+      }
+    },
+    "headers": {
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "authorization": "<filtered>",
+      "connection": "keep-alive",
+      "content-length": "164",
+      "content-type": "application/json",
+      "host": "openrouter.ai"
+    },
+    "method": "POST",
+    "url": "https://openrouter.ai/api/v1/decisions"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "message": "HTTP 422: {\"detail\":\"state must be a trajectory: either an OpenAI Chat Completions conversation, a list of messages as in a Chat Completions request's `messages`, such as [{\\\"role\\\": \\\"user\\\", \\\"content\\\": \\\"...\\\"}], or an object with those `messages`, such as a request body, whose roles are system, developer, user (text, image_url, input_audio or file parts), assistant (content, refusal, tool_calls, function_call and audio), tool (tool_call_id) and function (name); or LangSmith messages, as a list or an object with those `messages`, with roles human, ai, tool and system and text or standard content blocks; or Anthropic Messages (read when there is a top-level `system`, a Claude reply or an Anthropic-only block); or an ATIF trajectory, an object with `steps`; or OpenAI Responses items, as a list or an object with `input` (items or a string) and optional `instructions` (read when there is an `input` or a Responses-only item or part type). A conversation with any human, ai or unknown role is read as LangSmith messages. Invalid: state[0]: Unable to extract tag using discriminator 'role'\"}",
+        "code": 422
+      }
+    },
+    "headers": {
+      "access-control-allow-origin": "*",
+      "access-control-expose-headers": "WWW-Authenticate,PAYMENT-REQUIRED,Payment-Receipt,PAYMENT-RESPONSE,Location,X-Generation-Id,X-Audio-Media-Type,x-openrouter-error-origin,x-openrouter-error-tool,X-Provider-Name,request-id,x-openrouter-subscription-passthrough,anthropic-ratelimit-unified-status,Retry-After,cf-ray,Accept-Ranges,Content-Range",
+      "alt-svc": "h3=\":443\"; ma=86400",
+      "connection": "keep-alive",
+      "content-type": "application/json",
+      "date": "Sat, 19 Dec 2026 18:11:53 GMT",
+      "permissions-policy": "payment=(self \"https://checkout.stripe.com\" \"https://connect-js.stripe.com\" \"https://js.stripe.com\" \"https://*.js.stripe.com\" \"https://hooks.stripe.com\")",
+      "referrer-policy": "no-referrer, strict-origin-when-cross-origin",
+      "server": "cloudflare",
+      "set-cookie": "<filtered>",
+      "strict-transport-security": "max-age=63072000; includeSubDomains",
+      "transfer-encoding": "chunked",
+      "x-content-type-options": "nosniff",
+      "x-generation-id": "gen-dec-1797703912-bbdHs8bZ6XH01ISil19D",
+      "x-openrouter-error-origin": "provider"
+    },
+    "status": 422
+  },
+  "wire_request": {
+    "type": "WireRequest",
+    "state": {
+      "type": "State",
+      "parts": [
+        {
+          "type": "JsonPart",
+          "value": [
+            {
+              "speaker": "x",
+              "said": "hello"
+            }
+          ]
+        }
+      ]
+    },
+    "questions": [
+      {
+        "type": "Question",
+        "key": "noul_booked",
+        "kind": "noul",
+        "instruction": "Did the agent book a table?",
+        "labels": [],
+        "value_type": null,
+        "is_list": false
+      }
+    ]
+  }
+}

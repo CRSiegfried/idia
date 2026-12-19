@@ -347,12 +347,12 @@ Its `name` is `openrouter` and its `model` the one it was built for; `OpenRouter
 - **A question over 500 tokens.** raven-1 takes at most 500 tokens of a question's own instructions and criteria, the trajectory aside.
   The leaf counts them with its estimator, the instruction, a structured one as its compact JSON, and each criterion's text, at 7 tokens a criterion besides, and reads the count with the estimator's margin, `ceil(tokens * (1 + margin))`; the key and the question's own 8 tokens are not counted.
   A wire request holding any question over 500 so is refused before sending with a non-retryable, unmarked `ProviderError` with no status, naming every such question in question order with its count; the other questions of that wire request fail with it.
-  The state is checked first, then the JSON, then the questions.
+  The state is checked first, then the questions, then the JSON.
 
 **Reading the response.** The body must hold an object `answers` and a non-empty string `model`, and its `usage`, where present, must be an object, or the call raises a non-retryable `ProviderError`.
 Each answer is mapped to its kind's shape, then `validate_answers` runs over them all with the record's rounding.
 
-- `noul`: `NoulAnswer(probability=noul)`; any other figure the wire sends on it is not read.
+- `noul`: `NoulAnswer(probability=noul)`; any other figure the wire sends on it but its `evidence` is not read.
 - `choice`: `LabelAnswer` with the probabilities named by label in the order asked, `chosen` the wire's `choice`, and its `confidence`.
 - `score`: the probabilities keyed by level index become the level names in order; `expected_level` is the wire's `score`; `echo` is the `legend`'s values in index order with `echo_of="descriptions"`, checked against the levels asked; and its `confidence`.
 - An answer `{"type": "refusal"}` is a `Refusal`, and its siblings stand.
@@ -363,9 +363,9 @@ Each answer is mapped to its kind's shape, then `validate_answers` runs over the
   A key with no question is dropped with a warning.
 
 **Provenance.** `elicitation="passthrough"`; `calibrated` false, from the record; `model_reported` the body's `model`; no `snapshot`, since OpenRouter pins no version a caller can ask for, so every response has the `no-snapshot` warning and the snapshot `not-pinned`; `usage` the integer `input_tokens` and `output_tokens`, a reported 0 kept as 0, with the body's `usage` as `raw_usage`, and none where the body has no `usage`; `request_id` the body's `id`; `raw_body` the parsed body; `prompt_sent` the body sent, in its order; `versions` empty and `not-applicable`; `client_versions` `httpx2`'s; a token count or request id the wire leaves out `not-reported`; nothing claimed.
-`extras` holds `cost`, `is_byok` and `cost_details` from the body's `usage` and `provider`, the serving provider, from the body, each as the wire sent it and absent where it sent none; a figure `extras` cannot hold is left out, with a warning of code `extras-value-dropped` whose field is its key.
+`extras` holds `cost`, `is_byok` and `cost_details` from the body's `usage` and `provider`, the serving provider, from the body, each as the wire sent it and absent where it sent none; a figure `extras` cannot hold is left out, with an `extras-value-dropped` warning (`WARNING_EXTRAS_VALUE_DROPPED`) whose field is its key.
 A body with `truncated: true` adds a `provider-truncated` warning on `state`.
-A failed call carries no request id: no header OpenRouter is known to send carries one.
+A failed call's `request_id` is its `x-generation-id` header, which every success and every error raven-1's side returned carried, the same `gen-dec-...` as a success's `id`; an error OpenRouter returns before any generation, such as a refused key, carries none, and its `request_id` is none. A success without an `id` takes the header.
 
 **Errors.** OpenRouter's error body is `{"error": {"code", "message", "metadata"}}`; the `ProviderError`'s message quotes that `error` object whole, as compact JSON, with the key filtered out.
 The status table is `HttpLeaf`'s, so 408, 409, 429 and every 5xx are retryable, `retry-after-ms` and then `Retry-After` read on any status, a 413 is marked too large, and a 401 is marked `holds_for_leaf`.
@@ -396,7 +396,7 @@ The leaf makes no further call to diagnose an error.
 | `max_questions` | 10 |
 | `max_text_parts`, `max_images`, `max_images_per_question` | 0 |
 | `max_image_bytes`, `max_total_image_bytes`, `min_image_side`, `max_image_side`, `max_image_pixels`, `max_image_tiles` | 0; `image_tile_side` none; `image_media_types` none |
-| `max_labels`, `max_levels`, `min_levels` | 16, 10, 2: `max_levels` is OpenRouter's 10, the stricter of its model page and LangChain's 16 |
+| `max_labels`, `max_levels`, `min_levels` | 16, 16, 2: eleven levels were answered and seventeen refused with 422 naming at most 16, as LangChain documents, where OpenRouter's model page gives 10 |
 | `max_total_options`, `key_patterns` | `UNBOUNDED`, none |
 | `value_types`, `list_value_types` | empty: no extraction |
 | `confidence` | `choice` and `score`: `undocumented` (the model gives it, by no published formula); none for `noul` |
@@ -408,9 +408,12 @@ The leaf makes no further call to diagnose an error.
 raven-1 clamps a `noul` to 0.01 to 0.99, and selects the passages of a long trajectory relevant to the questions before it decides, rather than cutting by position; neither is a field of the record.
 OpenRouter caps nesting at 64 levels in the state, an instruction and each criterion; a deeper value is refused by the wire with 400.
 
-**The estimator**, `OpenRouterEstimator(*, margin=0.1)`, counts what the leaf sends: 260 tokens of overhead; the state's JSON as sent, and each question's key, its instruction (a structured one as its JSON) and its criteria, as text, an ASCII letter or space at 5.5 to a token, every other ASCII character at 1.05 tokens, and text outside ASCII at 2.75 UTF-8 bytes to a token; 8 tokens a question; and 7 for each criterion sent, a `choice` label, a `score` level or a described side of a `noul`.
+**The estimator**, `OpenRouterEstimator(*, margin=0.1)`, counts what the leaf sends: 260 tokens of overhead; the state's JSON as sent, and each question's key, its instruction (a structured one as its JSON) and its criteria, as text, an ASCII letter or space at 5.0 to a token, every other ASCII character at 1.05 tokens, and text outside ASCII at 2.75 UTF-8 bytes to a token; 8 tokens a question; and 7 for each criterion sent, a `choice` label, a `score` level or a described side of a `noul`.
 The state is counted once, whatever the number of questions, so each half of a request split in two estimates no more than the whole.
-These figures are System One's and are not yet measured on raven-1: `scripts/calibrate_openrouter.py` measures ten bodies on the free listing, and the figures will be fitted from them.
+The wire counts two things, measured on `langchain/raven-1:free`: `usage.input_tokens` counts the trajectory alone, the same 93 for one trajectory whatever its questions, and the 422 refusing a question past 500 tokens names that question's own count, instructions, answer options and criteria together.
+Six trajectories of prose, CJK and nested records, of 51 to 28,768 tokens, counted 0.14 to 0.88 of the estimate of the state alone; eight questions of 539 to 1,139 tokens, a prose, accented Latin, CJK and JSON-record instruction, a structured instruction, 16 described labels, 10 described levels and a described `noul`, counted 0.79 to 0.99 of the estimate of their own text, the structured instruction the highest.
+Text made of one-letter words is counted past the estimate: an instruction of `a a a ...` counted 1,196 and 1,406 tokens, about a token for each two characters, where the estimate gives under half of that; the leaf refuses both before sending, but such text a little shorter is sent and refused by the wire with 422.
+`scripts/calibrate_openrouter.py` repeats the measurement, six trajectories and eight questions, and prints the figures.
 
 ## GLiNER
 

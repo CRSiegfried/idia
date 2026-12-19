@@ -26,6 +26,7 @@ import pytest
 import idia
 from idia import (
     WARNING_EXTRA_ANSWER_KEY,
+    WARNING_EXTRAS_VALUE_DROPPED,
     WARNING_NO_SNAPSHOT,
     WARNING_PROVIDER_TRUNCATED,
     WARNING_UNKNOWN_OPTION,
@@ -66,8 +67,16 @@ from idia.providers.openrouter import (
     _response_extras,
 )
 from tests import _openrouter_calibration as calibration
-from tests._openrouter_cases import LIVE_RUN, MODEL, QUESTIONS, TRAJECTORY, record, wire_request
-from tests._support import json_state, png_header
+from tests._http import load_cassette
+from tests._openrouter_cases import (
+    DIRECTORY,
+    MODEL,
+    QUESTIONS,
+    TRAJECTORY,
+    record,
+    wire_request,
+)
+from tests._support import json_state, past_build, png_header
 
 _URL: Final = "https://openrouter.ai/api/v1/decisions"
 _KEY: Final = "sk-or-v1-" + "0123456789abcdef" * 4
@@ -407,16 +416,16 @@ def test_raven_1_refuses_a_question_over_500_tokens_before_sending() -> None:
 
 
 def test_the_question_cap_counts_instructions_and_criteria_with_the_margin() -> None:
-    """2,500 letters are 455 tokens, 500.5 with the margin of 0.1: over. 2,480 letters are
-    451 tokens, 496.1 with it: within. The key and the question's own cost are not counted."""
-    assert _own_tokens(Question(key="k" * 900, kind="noul", instruction=_long(2_480)), 0.1) == 497
-    assert _own_tokens(Question(key="k", kind="noul", instruction=_long(2_500)), 0.1) == 501
+    """2,280 letters are 456 tokens, 501.6 with the margin of 0.1: over. 2,270 letters are
+    454 tokens, 499.4 with it: within. The key and the question's own cost are not counted."""
+    assert _own_tokens(Question(key="k" * 900, kind="noul", instruction=_long(2_270)), 0.1) == 500
+    assert _own_tokens(Question(key="k", kind="noul", instruction=_long(2_280)), 0.1) == 502
     score = Question(
         key="s", kind="score", instruction="?", labels=(Label(name="lo"), Label(name="hi"))
     )
-    assert _own_tokens(score, 0.0) == math.ceil(1.05 + 4 / 5.5 + 2 * 7)
+    assert _own_tokens(score, 0.0) == math.ceil(1.05 + 4 / 5.0 + 2 * 7)
     wire = _answering({"k": {"type": "noul", "noul": 0.5}})
-    _call(wire.leaf(), _one(Question(key="k", kind="noul", instruction=_long(2_480))))
+    _call(wire.leaf(), _one(Question(key="k", kind="noul", instruction=_long(2_270))))
     assert len(wire.sent) == 1
 
 
@@ -755,7 +764,7 @@ def test_a_figure_extras_cannot_hold_is_left_out_with_a_warning_naming_it() -> N
     )
     response = _call(Wire(body).leaf(), _one(_NOUL))
     assert response.extras == {"is_byok": False, "provider": "LangChain"}
-    [dropped] = [w for w in response.warnings if w.code == "extras-value-dropped"]
+    [dropped] = [w for w in response.warnings if w.code == WARNING_EXTRAS_VALUE_DROPPED]
     assert dropped.field == "cost"
     assert "not finite" in dropped.message
 
@@ -764,7 +773,7 @@ def test_a_figure_nested_too_deep_is_left_out_with_a_warning_naming_it() -> None
     read = {"provider": _deep()}
     extras, warnings = _response_extras(read, None)  # type: ignore[arg-type]
     assert extras == {}
-    assert [(w.code, w.field) for w in warnings] == [("extras-value-dropped", "provider")]
+    assert [(w.code, w.field) for w in warnings] == [(WARNING_EXTRAS_VALUE_DROPPED, "provider")]
     assert "nests too deep" in warnings[0].message
 
 
@@ -951,10 +960,16 @@ def test_retry_after_is_read_on_a_429_and_a_503() -> None:
         assert (error.is_retryable, error.retry_after) == (True, 1.5)
 
 
-def test_a_failed_call_carries_no_request_id_whatever_its_headers() -> None:
-    headers = {"x-request-id": "req-1", "x-generation-id": "gen-1"}
-    error = _failed(500, _error_body(500), headers=headers)
-    assert error.request_id is None
+def test_a_failed_call_carries_the_generation_id_and_no_other() -> None:
+    headers = {"x-request-id": "req-1", "x-generation-id": "gen-dec-1"}
+    assert _failed(500, _error_body(500), headers=headers).request_id == "gen-dec-1"
+    assert _failed(401, _error_body(401), headers={"x-request-id": "req-1"}).request_id is None
+
+
+def test_a_success_without_an_id_takes_the_generation_id_header() -> None:
+    body = {"model": "langchain/raven-1", "answers": {"q": {"type": "noul", "noul": 0.5}}}
+    wire = Wire(body, headers={"x-generation-id": "gen-dec-2"})
+    assert _call(wire.leaf(), _one(_NOUL)).request_id == "gen-dec-2"
 
 
 @pytest.mark.parametrize(
@@ -999,7 +1014,7 @@ def _estimate(state: State, *questions: Question) -> int:
 def test_text_is_counted_by_its_kinds_of_character() -> None:
     base = _estimate(State(parts=(JsonPart(value=()),)))
     assert base == 260 + math.ceil(2 * 1.05)
-    letters = State(parts=(JsonPart(value=("a" * 55,)),))
+    letters = State(parts=(JsonPart(value=("a" * 50,)),))
     assert _estimate(letters) == 260 + math.ceil(10 + 4 * 1.05)
     cjk = State(parts=(JsonPart(value=("東京",)),))
     assert _estimate(cjk) == 260 + math.ceil(4 * 1.05 + 6 / 2.75)
@@ -1014,7 +1029,7 @@ def test_each_question_costs_its_key_text_and_criteria() -> None:
     choice_text += "offered" + "Another time was offered." + "failed"
     letters = sum(c.isascii() and (c.isalpha() or c == " ") for c in choice_text)
     symbols = len(choice_text) - letters
-    expected = math.ceil(2 * 1.05 + letters / 5.5 + symbols * 1.05 + 8 + 3 * 7)
+    expected = math.ceil(2 * 1.05 + letters / 5.0 + symbols * 1.05 + 8 + 3 * 7)
     assert with_choice == 260 + expected
 
 
@@ -1033,7 +1048,7 @@ def test_the_state_is_counted_once_and_the_estimate_never_falls_as_questions_are
 
 
 def test_a_text_part_is_counted_by_its_text() -> None:
-    assert _estimate(State(parts=(TextPart(text="a" * 11),))) == 262
+    assert _estimate(State(parts=(TextPart(text="a" * 10),))) == 262
 
 
 def test_the_record_declares_the_body_limit_net_of_the_allowance() -> None:
@@ -1155,12 +1170,51 @@ def test_each_calibration_body_is_sent_as_its_digest_says_and_costs_no_refused_c
 
 
 def test_the_estimate_covers_every_measured_count() -> None:
-    measured = [m for m in calibration.load() if isinstance(m.get("input_tokens"), int)]
-    if not measured:
-        pytest.skip(LIVE_RUN)
+    """Each trajectory's ``input_tokens`` is at or under the estimate of its state alone, and
+    each probed question's count, as the wire's refusal named it, at or under the estimate of
+    its own instructions and criteria, both before the margin; each body is rebuilt to the
+    bytes it was sent as."""
+    measurements = calibration.load()
+    assert {m["family"] for m in measurements} == {"state", "question"}
+    assert len(measurements) == len(calibration.BODIES) + len(calibration.PROBES)
     estimator = OpenRouterEstimator()
-    for measurement in measured:
+    for measurement in measurements:
         request = calibration.wire_request(measurement["parameters"])
         assert calibration.digest(MODEL, request) == measurement["sha256"]
-        estimate = estimator.estimate(request.state, request.questions).tokens
-        assert measurement["input_tokens"] <= estimate, measurement["parameters"]
+        if measurement["family"] == "state":
+            assert measurement["status"] == 200
+            estimate = estimator.estimate(request.state, ()).tokens
+            assert measurement["input_tokens"] <= estimate, measurement["parameters"]
+        else:
+            assert measurement["status"] == 422
+            [question] = request.questions
+            assert measurement["question_tokens"] <= _own_tokens(question, 0.0), measurement
+
+
+def test_the_wire_counts_the_trajectory_alone_in_input_tokens() -> None:
+    """Every recorded success over the same trajectory, whatever its questions, reported the
+    same ``input_tokens``."""
+    counts = {
+        name: load_cassette(DIRECTORY / f"{name}.json").response["body"]["usage"]["input_tokens"]
+        for name in ("noul", "choice", "score", "wording", "levels-11", "single-choice_tool")
+    }
+    assert set(counts.values()) == {93}, counts
+
+
+def test_an_instruction_json_cannot_carry_is_refused_before_sending() -> None:
+    """The question check runs before the body is written, and reads a structured
+    instruction as its JSON: one that cannot be written is the same refusal."""
+    question = past_build(
+        Question(key="q", kind="noul", instruction={"a": 1}), instruction={"when": object()}
+    )
+    wire = _answering({})
+    error = _raised(wire.leaf(), _one(question))
+    assert "cannot be sent as JSON" in error.message
+    assert (error.is_retryable, error.holds_for_leaf, error.status_code) == (False, False, None)
+    assert wire.sent == []
+
+
+def test_the_question_cap_is_checked_before_the_json() -> None:
+    question = Question(key="q", kind="noul", instruction=_long(3_000))
+    error = _raised(_answering({}).leaf(), _one(question, json_state((float("nan"),))))
+    assert "500 tokens" in error.message

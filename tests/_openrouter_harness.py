@@ -27,10 +27,7 @@ from idia import (
     WireRequest,
 )
 from idia.conformance import CheckNotApplicable, Exchange
-from idia.providers.openrouter import (
-    _NO_REQUEST_ID_HEADER,  # pyright: ignore[reportPrivateUsage]
-    OpenRouter,
-)
+from idia.providers.openrouter import OpenRouter
 from tests._http import HttpLeafHarness
 from tests._openrouter_cases import (
     DIRECTORY,
@@ -55,7 +52,7 @@ class OpenRouterHarness(HttpLeafHarness):
     holds_for_leaf_cassette = (
         DIRECTORY / f"{HOLDS_FOR_LEAF}.json" if recorded(HOLDS_FOR_LEAF) else None
     )
-    request_id_header = _NO_REQUEST_ID_HEADER
+    request_id_header = "x-generation-id"
     overrides: Mapping[str, object] = {}
     """Fields the provider half changes on the record, passed as the caller's copy."""
 

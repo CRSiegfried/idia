@@ -10,8 +10,15 @@ naming that run.
 
 from __future__ import annotations
 
+import asyncio
+import json
+import os
+import re
+import time
 from pathlib import Path
 from typing import Final
+
+import httpx2
 
 from idia import (
     UNBOUNDED,
@@ -24,6 +31,7 @@ from idia import (
     State,
     WireRequest,
 )
+from tests._http import KEY_SHAPES
 
 CASSETTES: Final = Path(__file__).parent / "cassettes" / "openrouter"
 MODEL: Final = "langchain/raven-1:free"
@@ -187,7 +195,7 @@ def record() -> Capabilities:
         max_image_bytes=0,
         max_total_image_bytes=0,
         max_labels=16,
-        max_levels=10,
+        max_levels=16,
         max_total_options=UNBOUNDED,
         min_levels=2,
         min_image_side=0,
@@ -213,3 +221,49 @@ def record() -> Capabilities:
         feature_kinds={},
         feature_modalities={},
     )
+
+
+_ID_LIKE: Final = re.compile(r"id|ray|request|generation|trace|openrouter", re.IGNORECASE)
+
+
+class LedgerTransport(httpx2.AsyncBaseTransport):
+    """The real transport, with no retries, keeping a ledger of each call a live run makes:
+    its purpose, status, latency and every response header's name, with the value of a
+    header whose name looks like an id, unless the value holds ``secret`` or a key's shape.
+    Each entry is appended as a JSON line to ``IDIA_LIVE_LEDGER`` when that is set."""
+
+    def __init__(self, purpose: str, secret: str) -> None:
+        self._inner = httpx2.AsyncHTTPTransport(retries=0)
+        self._purpose = purpose
+        self._secret = secret
+
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        start = time.monotonic()
+        response = await self._inner.handle_async_request(request)
+        latency = time.monotonic() - start
+        ids = {
+            name: value
+            for name, value in response.headers.items()
+            if _ID_LIKE.search(name)
+            and self._secret not in value
+            and not any(shape.search(value) for shape in KEY_SHAPES)
+        }
+        entry = {
+            "purpose": self._purpose,
+            "status": response.status_code,
+            "latency_s": round(latency, 2),
+            "header_names": sorted(response.headers.keys()),
+            "id_like": ids,
+        }
+        path = os.environ.get("IDIA_LIVE_LEDGER")
+        if path:
+            await asyncio.to_thread(_append, Path(path), json.dumps(entry) + "\n")
+        return response
+
+    async def aclose(self) -> None:
+        await self._inner.aclose()
+
+
+def _append(path: Path, line: str) -> None:
+    with path.open("a", encoding="utf-8") as ledger:
+        ledger.write(line)

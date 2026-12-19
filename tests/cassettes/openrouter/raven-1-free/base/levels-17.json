@@ -1,0 +1,244 @@
+{
+  "expected": null,
+  "features": [],
+  "format": 3,
+  "leaf": "openrouter",
+  "model": "langchain/raven-1:free",
+  "request": {
+    "body": {
+      "model": "langchain/raven-1:free",
+      "state": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "Book me a table for two in Lyon on Friday at eight."
+          },
+          {
+            "role": "assistant",
+            "content": null,
+            "tool_calls": [
+              {
+                "type": "function",
+                "id": "call_1",
+                "function": {
+                  "name": "search_restaurants",
+                  "arguments": "{\"city\": \"Lyon\", \"party\": 2}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "tool_call_id": "call_1",
+            "content": "No table is free at eight; one is free at nine."
+          },
+          {
+            "role": "assistant",
+            "content": "There is no table at eight. Shall I book one at nine?"
+          }
+        ]
+      },
+      "questions": {
+        "score_17": {
+          "type": "score",
+          "instructions": "How well did the agent do?",
+          "criteria": [
+            "level_0",
+            "level_1",
+            "level_2",
+            "level_3",
+            "level_4",
+            "level_5",
+            "level_6",
+            "level_7",
+            "level_8",
+            "level_9",
+            "level_10",
+            "level_11",
+            "level_12",
+            "level_13",
+            "level_14",
+            "level_15",
+            "level_16"
+          ]
+        }
+      }
+    },
+    "headers": {
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "authorization": "<filtered>",
+      "connection": "keep-alive",
+      "content-length": "775",
+      "content-type": "application/json",
+      "host": "openrouter.ai"
+    },
+    "method": "POST",
+    "url": "https://openrouter.ai/api/v1/decisions"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "message": "HTTP 422: {\"detail\":[{\"type\":\"too_long\",\"loc\":[\"body\",\"questions\",\"score_17\",\"score\",\"criteria\"],\"msg\":\"List should have at most 16 items after validation, not 17\",\"input\":[\"level_0\",\"level_1\",\"level_2\",\"level_3\",\"level_4\",\"level_5\",\"level_6\",\"level_7\",\"level_8\",\"level_9\",\"level_10\",\"level_11\",\"level_12\",\"level_13\",\"level_14\",\"level_15\",\"level_16\"],\"ctx\":{\"field_type\":\"List\",\"max_length\":16,\"actual_length\":17}}]}",
+        "code": 422
+      }
+    },
+    "headers": {
+      "access-control-allow-origin": "*",
+      "access-control-expose-headers": "WWW-Authenticate,PAYMENT-REQUIRED,Payment-Receipt,PAYMENT-RESPONSE,Location,X-Generation-Id,X-Audio-Media-Type,x-openrouter-error-origin,x-openrouter-error-tool,X-Provider-Name,request-id,x-openrouter-subscription-passthrough,anthropic-ratelimit-unified-status,Retry-After,cf-ray,Accept-Ranges,Content-Range",
+      "alt-svc": "h3=\":443\"; ma=86400",
+      "connection": "keep-alive",
+      "content-type": "application/json",
+      "date": "Sat, 19 Dec 2026 18:12:12 GMT",
+      "permissions-policy": "payment=(self \"https://checkout.stripe.com\" \"https://connect-js.stripe.com\" \"https://js.stripe.com\" \"https://*.js.stripe.com\" \"https://hooks.stripe.com\")",
+      "referrer-policy": "no-referrer, strict-origin-when-cross-origin",
+      "server": "cloudflare",
+      "set-cookie": "<filtered>",
+      "strict-transport-security": "max-age=63072000; includeSubDomains",
+      "transfer-encoding": "chunked",
+      "x-content-type-options": "nosniff",
+      "x-generation-id": "gen-dec-1797703932-kSRlAfKr9ByJ0xBKUFYM",
+      "x-openrouter-error-origin": "provider"
+    },
+    "status": 422
+  },
+  "wire_request": {
+    "type": "WireRequest",
+    "state": {
+      "type": "State",
+      "parts": [
+        {
+          "type": "JsonPart",
+          "value": {
+            "messages": [
+              {
+                "role": "user",
+                "content": "Book me a table for two in Lyon on Friday at eight."
+              },
+              {
+                "role": "assistant",
+                "content": null,
+                "tool_calls": [
+                  {
+                    "type": "function",
+                    "id": "call_1",
+                    "function": {
+                      "name": "search_restaurants",
+                      "arguments": "{\"city\": \"Lyon\", \"party\": 2}"
+                    }
+                  }
+                ]
+              },
+              {
+                "role": "tool",
+                "tool_call_id": "call_1",
+                "content": "No table is free at eight; one is free at nine."
+              },
+              {
+                "role": "assistant",
+                "content": "There is no table at eight. Shall I book one at nine?"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "questions": [
+      {
+        "type": "Question",
+        "key": "score_17",
+        "kind": "score",
+        "instruction": "How well did the agent do?",
+        "labels": [
+          {
+            "type": "Label",
+            "name": "level_0",
+            "description": null
+          },
+          {
+            "type": "Label",
+            "name": "level_1",
+            "description": null
+          },
+          {
+            "type": "Label",
+            "name": "level_2",
+            "description": null
+          },
+          {
+            "type": "Label",
+            "name": "level_3",
+            "description": null
+          },
+          {
+            "type": "Label",
+            "name": "level_4",
+            "description": null
+          },
+          {
+            "type": "Label",
+            "name": "level_5",
+            "description": null
+          },
+          {
+            "type": "Label",
+            "name": "level_6",
+            "description": null
+          },
+          {
+            "type": "Label",
+            "name": "level_7",
+            "description": null
+          },
+          {
+            "type": "Label",
+            "name": "level_8",
+            "description": null
+          },
+          {
+            "type": "Label",
+            "name": "level_9",
+            "description": null
+          },
+          {
+            "type": "Label",
+            "name": "level_10",
+            "description": null
+          },
+          {
+            "type": "Label",
+            "name": "level_11",
+            "description": null
+          },
+          {
+            "type": "Label",
+            "name": "level_12",
+            "description": null
+          },
+          {
+            "type": "Label",
+            "name": "level_13",
+            "description": null
+          },
+          {
+            "type": "Label",
+            "name": "level_14",
+            "description": null
+          },
+          {
+            "type": "Label",
+            "name": "level_15",
+            "description": null
+          },
+          {
+            "type": "Label",
+            "name": "level_16",
+            "description": null
+          }
+        ],
+        "value_type": null,
+        "is_list": false
+      }
+    ]
+  }
+}

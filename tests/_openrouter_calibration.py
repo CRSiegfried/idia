@@ -17,7 +17,10 @@ a ``choice`` of ``labels`` labels and a ``score`` of ``labels`` levels, each des
 ``described`` characters of prose. Absent members take these defaults: a prose trajectory
 of 2 turns and 200 characters, and one ``noul`` asking ``"?"``.
 
-:data:`BODIES` is the run, ten bodies, each a call against the free listing's 50 a day.
+:data:`BODIES` is the state family, six bodies, each a call against the free listing's 50 a day.
+``questions.text`` names the kind of an instruction's text, ``prose`` by default, ``latin``,
+``cjk`` or ``records``; a described ``noul`` has ``yes`` and ``no`` described.
+:data:`PROBES` is the question family, eight bodies.
 ``tests/cassettes/openrouter/raven-1-free/calibration.json``, which
 ``scripts/calibrate_openrouter.py`` writes from a live run, holds each body's parameters,
 the SHA-256 of the body the leaf sent and the input tokens the wire counted, or its refusal.
@@ -27,6 +30,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Final
@@ -34,7 +38,7 @@ from typing import Any, Final
 from idia import JsonPart, JsonValue, Label, Question, State, WireRequest
 from idia.providers.openrouter import _body  # pyright: ignore[reportPrivateUsage]
 from tests._openrouter_cases import CASSETTES
-from tests._system_one_calibration import cjk, compact, prose, records
+from tests._system_one_calibration import cjk, compact, latin, prose, records
 
 Parameters = Mapping[str, Any]
 
@@ -46,15 +50,27 @@ BODIES: Final[tuple[Parameters, ...]] = (
     {"state": {"chars": 40_000, "turns": 20}},
     {"state": {"kind": "cjk", "chars": 4_000, "turns": 6}},
     {"state": {"kind": "records", "chars": 8_000, "turns": 4}},
-    {"questions": {"count": 10, "kind": "noul", "instruction": 200}},
-    {"questions": {"count": 4, "kind": "choice", "labels": 16, "described": 40}},
-    {"questions": {"count": 4, "kind": "score", "labels": 10, "described": 40}},
-    {"questions": {"count": 2, "kind": "noul", "instruction": 400, "structured": True}},
-    {"state": {"chars": 120_000, "turns": 40}, "questions": {"count": 3, "kind": "choice"}},
+    {"state": {"chars": 120_000, "turns": 40}},
 )
-"""The run: the smallest body; prose trajectories growing tenfold; CJK and records; and the
-question shapes over the smallest state; then a long trajectory, to see whether the count
-follows the state or the passages raven-1 selects from it."""
+"""The state family, sent through the leaf, each with one ``noul`` asking ``"?"``: the
+smallest body, prose trajectories growing tenfold, CJK and records, and a long trajectory,
+to see whether the count follows the state or the passages raven-1 selects from it. The wire
+counts the trajectory alone in ``input_tokens``, the questions not at all."""
+
+PROBES: Final[tuple[Parameters, ...]] = (
+    {"questions": {"instruction": 3_000}},
+    {"questions": {"instruction": 2_000, "text": "latin"}},
+    {"questions": {"instruction": 800, "text": "cjk"}},
+    {"questions": {"instruction": 2_000, "text": "records"}},
+    {"questions": {"instruction": 3_000, "structured": True}},
+    {"questions": {"kind": "choice", "labels": 16, "described": 200}},
+    {"questions": {"kind": "score", "labels": 10, "described": 300}},
+    {"questions": {"kind": "noul", "labels": 2, "described": 1_500}},
+)
+"""The question family: one question each, its own text well past raven-1's 500 tokens, sent
+outside the leaf, which refuses it. The wire refuses each with a 422 naming the tokens it
+counted for the question, instructions, answer options and criteria together: the count the
+leaf's 500-token check estimates."""
 
 
 def _text(kind: str, chars: int, seed: int) -> str:
@@ -82,13 +98,21 @@ def _instruction(spec: Parameters) -> str | JsonValue:
         return "?"
     if spec.get("structured"):
         return {"question": prose(length // 2, seed=7), "context": prose(length // 2, seed=8)}
-    return prose(length, seed=5)
+    text = spec.get("text", "prose")
+    if text == "latin":
+        return latin(length, seed=5)
+    return _text(text, length, 5)
 
 
 def _labels(spec: Parameters, kind: str) -> tuple[Label, ...]:
-    if kind == "noul":
-        return ()
     described = int(spec.get("described", 0))
+    if kind == "noul":
+        if not described:
+            return ()
+        return (
+            Label(name="yes", description=prose(described, seed=30)),
+            Label(name="no", description=prose(described, seed=31)),
+        )
     return tuple(
         Label(
             name=f"l{i:02d}",
@@ -128,3 +152,12 @@ def load(path: Path = CALIBRATION) -> list[dict[str, Any]]:
     if not path.exists():
         return []
     return list(json.loads(path.read_text(encoding="utf-8"))["measurements"])
+
+
+def probe_count(message: str) -> int | None:
+    """The tokens the wire counted for a question, from its 422 refusal's text."""
+    found = _COUNTED.search(message)
+    return int(found.group(1)) if found else None
+
+
+_COUNTED: Final = re.compile(r"has (\d+) tokens")

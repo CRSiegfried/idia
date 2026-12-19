@@ -57,6 +57,7 @@ from tests._openrouter_cases import (
     REFUSAL,
     TRAJECTORY,
     WORDING,
+    LedgerTransport,
     singles,
     wire_request,
     wording_request,
@@ -122,6 +123,7 @@ def _record(
             lambda client: OpenRouter(model=model, api_key=given, client=client),
             request,
             Deadline.after(_SECONDS),
+            transport=LedgerTransport(f"{model} {path.name}", given),
             check=check,
         )
     )
@@ -227,7 +229,7 @@ def test_probe_a_question_just_over_the_cap() -> None:
     request = _long_question(1_400)
     assert _own_tokens(request.questions[0], 0.1) > 500
     content = json.dumps(_body(MODEL, request), separators=(",", ":"), default=dict).encode()
-    recorder = RecordingTransport()
+    recorder = RecordingTransport(LedgerTransport(f"{MODEL} {path.name}", _key()))
 
     async def send() -> None:
         async with httpx2.AsyncClient(transport=recorder, timeout=_SECONDS) as client:

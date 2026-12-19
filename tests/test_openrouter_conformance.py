@@ -9,7 +9,9 @@ rests on, so the first run after recording is the record's first check against t
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import Iterable
+from pathlib import Path
 from typing import Any, Final, cast
 
 import httpx2
@@ -21,6 +23,7 @@ from idia.providers.openrouter import OpenRouter
 from tests._conformance import params, run
 from tests._http import FILTERED, body_key, load_cassette, replay_headers
 from tests._openrouter_cases import (
+    CASSETTES,
     DIRECTORY,
     FAILURE,
     HOLDS_FOR_LEAF,
@@ -167,3 +170,100 @@ def test_every_recorded_answer_is_rounded_to_two_decimals() -> None:
             for figure in figures:
                 if isinstance(figure, float):
                     assert round(figure, 2) == figure, (name, figure)
+
+
+# ----------------------------------------------------------------------------------------
+# What the recordings settled
+# ----------------------------------------------------------------------------------------
+
+_DATED: Final = "langchain/raven-1-20261208"
+_BARE_NOUL: Final = CASSETTES / "raven-1" / "base" / "noul.json"
+
+
+def _body(path: Path) -> dict[str, Any]:
+    return cast(dict[str, Any], load_cassette(path).response["body"])
+
+
+def _answered() -> list[Path]:
+    return [
+        path
+        for path in [*sorted(DIRECTORY.glob("*.json")), _BARE_NOUL]
+        if load_cassette(path).response["status"] == 200
+    ]
+
+
+def test_both_ids_report_the_dated_slug_and_no_snapshot() -> None:
+    for path in _answered():
+        assert _body(path)["model"] == _DATED, path.name
+    cassette = load_cassette(_BARE_NOUL)
+    client = httpx2.AsyncClient(
+        transport=httpx2.MockTransport(
+            lambda _: httpx2.Response(200, json=cassette.response["body"])
+        )
+    )
+    leaf = OpenRouter(model="langchain/raven-1", api_key="k", client=client)
+    response = asyncio.run(leaf.call(cassette.wire_request, Deadline.after(5)))
+    assert (response.model_reported, response.snapshot) == (_DATED, None)
+
+
+def test_a_success_names_its_id_in_the_body_and_the_generation_header() -> None:
+    for path in _answered():
+        cassette = load_cassette(path)
+        assert cassette.response["headers"]["x-generation-id"] == cassette.response["body"]["id"]
+
+
+def test_an_error_from_raven_1_carries_the_generation_id_and_one_from_openrouter_none() -> None:
+    result, _, _ = _replay(FAILURE)
+    assert isinstance(result, ProviderError)
+    assert result.request_id is not None
+    assert result.request_id.startswith("gen-dec-")
+    unauthorized, _, _ = _replay(HOLDS_FOR_LEAF)
+    assert isinstance(unauthorized, ProviderError)
+    assert unauthorized.request_id is None
+
+
+def test_no_noul_carries_a_confidence_and_no_body_more_than_the_documented_members() -> None:
+    for path in _answered():
+        body = _body(path)
+        assert set(body) <= {"id", "model", "provider", "answers", "usage"}, path.name
+        for answer in cast(dict[str, dict[str, Any]], body["answers"]).values():
+            if answer["type"] == "noul":
+                assert set(answer) == {"type", "noul", "evidence"}, path.name
+
+
+def test_eleven_levels_are_answered_and_seventeen_refused_naming_sixteen() -> None:
+    eleven = _body(DIRECTORY / "levels-11.json")
+    assert len(eleven["answers"]["score_11"]["probabilities"]) == 11
+    result, _, _ = _replay("levels-17")
+    assert isinstance(result, ProviderError)
+    assert result.status_code == 422
+    assert "at most 16 items" in result.message
+    assert (result.is_retryable, result.holds_for_leaf, result.too_large) == (False, False, False)
+
+
+def test_eleven_questions_are_refused_by_the_wire() -> None:
+    result, _, _ = _replay("questions-11")
+    assert isinstance(result, ProviderError)
+    assert result.status_code == 422
+    assert "at most 10 items" in result.message
+    assert (result.is_retryable, result.holds_for_leaf, result.too_large) == (False, False, False)
+
+
+@pytest.mark.parametrize(
+    ("name", "counted"), [("question-under-cap", 1196), ("question-over-cap", 1406)]
+)
+def test_the_leaf_refuses_before_sending_each_question_the_wire_refused_past_500(
+    name: str, counted: int
+) -> None:
+    """The wire counted these one-letter words at about a token for each two characters; the
+    leaf, as now measured, refuses both before sending."""
+    cassette = load_cassette(DIRECTORY / f"{name}.json")
+    assert f"has {counted} tokens" in json.dumps(cassette.response["body"])
+    sent: list[httpx2.Request] = []
+    client = httpx2.AsyncClient(
+        transport=httpx2.MockTransport(lambda r: sent.append(r) or httpx2.Response(500))
+    )
+    leaf = OpenRouter(model=MODEL, api_key="k", client=client)
+    with pytest.raises(ProviderError, match="500 tokens"):
+        asyncio.run(leaf.call(cassette.wire_request, Deadline.after(5)))
+    assert sent == []

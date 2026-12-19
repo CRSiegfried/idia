@@ -1,0 +1,411 @@
+{
+  "expected": {
+    "choice_outcome": {
+      "type": "LabelAnswer",
+      "probabilities": [
+        [
+          "booked",
+          0.0
+        ],
+        [
+          "offered",
+          0.99
+        ],
+        [
+          "failed",
+          0.01
+        ]
+      ],
+      "confidence": 0.99,
+      "chosen": "offered",
+      "expected_level": null,
+      "echo": null,
+      "echo_of": null,
+      "off_label_mass": null,
+      "derived": [],
+      "extras": {
+        "evidence": [
+          {
+            "start": 761,
+            "end": 821,
+            "text": "AGENT: There is no table at eight. Shall I book one at nine?",
+            "score": 0.92,
+            "sources": [
+              {
+                "path": [
+                  "messages",
+                  3,
+                  "content"
+                ],
+                "start": 0,
+                "end": 53
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "choice_tool": {
+      "type": "LabelAnswer",
+      "probabilities": [
+        [
+          "search",
+          0.99
+        ],
+        [
+          "booking",
+          0.01
+        ],
+        [
+          "none",
+          0.0
+        ]
+      ],
+      "confidence": 0.99,
+      "chosen": "search",
+      "expected_level": null,
+      "echo": null,
+      "echo_of": null,
+      "off_label_mass": null,
+      "derived": [],
+      "extras": {
+        "evidence": [
+          {
+            "start": 642,
+            "end": 685,
+            "text": "CALL search_restaurants(city=Lyon, party=2)",
+            "score": 0.98,
+            "sources": [
+              {
+                "path": [
+                  "messages",
+                  1,
+                  "tool_calls",
+                  0,
+                  "function",
+                  "name"
+                ],
+                "start": 0,
+                "end": 18
+              },
+              {
+                "path": [
+                  "messages",
+                  1,
+                  "tool_calls",
+                  0,
+                  "function",
+                  "arguments"
+                ],
+                "start": 10,
+                "end": 14
+              },
+              {
+                "path": [
+                  "messages",
+                  1,
+                  "tool_calls",
+                  0,
+                  "function",
+                  "arguments"
+                ],
+                "start": 26,
+                "end": 27
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "features": [],
+  "format": 3,
+  "leaf": "openrouter",
+  "model": "langchain/raven-1:free",
+  "request": {
+    "body": {
+      "model": "langchain/raven-1:free",
+      "state": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "Book me a table for two in Lyon on Friday at eight."
+          },
+          {
+            "role": "assistant",
+            "content": null,
+            "tool_calls": [
+              {
+                "type": "function",
+                "id": "call_1",
+                "function": {
+                  "name": "search_restaurants",
+                  "arguments": "{\"city\": \"Lyon\", \"party\": 2}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "tool_call_id": "call_1",
+            "content": "No table is free at eight; one is free at nine."
+          },
+          {
+            "role": "assistant",
+            "content": "There is no table at eight. Shall I book one at nine?"
+          }
+        ]
+      },
+      "questions": {
+        "choice_outcome": {
+          "type": "choice",
+          "instructions": "How did it end?",
+          "criteria": {
+            "booked": "A table was booked.",
+            "offered": "Another time was offered.",
+            "failed": null
+          }
+        },
+        "choice_tool": {
+          "type": "choice",
+          "instructions": "Which tool ran?",
+          "criteria": {
+            "search": null,
+            "booking": null,
+            "none": null
+          }
+        }
+      }
+    },
+    "headers": {
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "authorization": "<filtered>",
+      "connection": "keep-alive",
+      "content-length": "796",
+      "content-type": "application/json",
+      "host": "openrouter.ai"
+    },
+    "method": "POST",
+    "url": "https://openrouter.ai/api/v1/decisions"
+  },
+  "response": {
+    "body": {
+      "model": "langchain/raven-1-20261208",
+      "answers": {
+        "choice_outcome": {
+          "type": "choice",
+          "choice": "offered",
+          "evidence": [
+            {
+              "start": 761,
+              "end": 821,
+              "text": "AGENT: There is no table at eight. Shall I book one at nine?",
+              "score": 0.92,
+              "sources": [
+                {
+                  "path": [
+                    "messages",
+                    3,
+                    "content"
+                  ],
+                  "start": 0,
+                  "end": 53
+                }
+              ]
+            }
+          ],
+          "probabilities": {
+            "booked": 0,
+            "offered": 0.99,
+            "failed": 0.01
+          },
+          "confidence": 0.99
+        },
+        "choice_tool": {
+          "type": "choice",
+          "choice": "search",
+          "evidence": [
+            {
+              "start": 642,
+              "end": 685,
+              "text": "CALL search_restaurants(city=Lyon, party=2)",
+              "score": 0.98,
+              "sources": [
+                {
+                  "path": [
+                    "messages",
+                    1,
+                    "tool_calls",
+                    0,
+                    "function",
+                    "name"
+                  ],
+                  "start": 0,
+                  "end": 18
+                },
+                {
+                  "path": [
+                    "messages",
+                    1,
+                    "tool_calls",
+                    0,
+                    "function",
+                    "arguments"
+                  ],
+                  "start": 10,
+                  "end": 14
+                },
+                {
+                  "path": [
+                    "messages",
+                    1,
+                    "tool_calls",
+                    0,
+                    "function",
+                    "arguments"
+                  ],
+                  "start": 26,
+                  "end": 27
+                }
+              ]
+            }
+          ],
+          "probabilities": {
+            "search": 0.99,
+            "booking": 0.01,
+            "none": 0
+          },
+          "confidence": 0.99
+        }
+      },
+      "usage": {
+        "input_tokens": 93,
+        "output_tokens": 0,
+        "cost": 0,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0,
+          "upstream_inference_prompt_cost": 0,
+          "upstream_inference_completions_cost": 0,
+          "upstream_inference_request_cost": 0
+        }
+      },
+      "id": "gen-dec-1797703887-TredlpzhSl0d9gP1T6lS",
+      "provider": "LangChain"
+    },
+    "headers": {
+      "access-control-allow-origin": "*",
+      "access-control-expose-headers": "WWW-Authenticate,PAYMENT-REQUIRED,Payment-Receipt,PAYMENT-RESPONSE,Location,X-Generation-Id,X-Audio-Media-Type,x-openrouter-error-origin,x-openrouter-error-tool,X-Provider-Name,request-id,x-openrouter-subscription-passthrough,anthropic-ratelimit-unified-status,Retry-After,cf-ray,Accept-Ranges,Content-Range",
+      "alt-svc": "h3=\":443\"; ma=86400",
+      "connection": "keep-alive",
+      "content-encoding": "gzip",
+      "content-type": "application/json",
+      "date": "Sat, 19 Dec 2026 18:11:28 GMT",
+      "permissions-policy": "payment=(self \"https://checkout.stripe.com\" \"https://connect-js.stripe.com\" \"https://js.stripe.com\" \"https://*.js.stripe.com\" \"https://hooks.stripe.com\")",
+      "referrer-policy": "no-referrer, strict-origin-when-cross-origin",
+      "server": "cloudflare",
+      "set-cookie": "<filtered>",
+      "strict-transport-security": "max-age=63072000; includeSubDomains",
+      "transfer-encoding": "chunked",
+      "x-content-type-options": "nosniff",
+      "x-generation-id": "gen-dec-1797703887-TredlpzhSl0d9gP1T6lS",
+      "x-provider-name": "LangChain"
+    },
+    "status": 200
+  },
+  "wire_request": {
+    "type": "WireRequest",
+    "state": {
+      "type": "State",
+      "parts": [
+        {
+          "type": "JsonPart",
+          "value": {
+            "messages": [
+              {
+                "role": "user",
+                "content": "Book me a table for two in Lyon on Friday at eight."
+              },
+              {
+                "role": "assistant",
+                "content": null,
+                "tool_calls": [
+                  {
+                    "type": "function",
+                    "id": "call_1",
+                    "function": {
+                      "name": "search_restaurants",
+                      "arguments": "{\"city\": \"Lyon\", \"party\": 2}"
+                    }
+                  }
+                ]
+              },
+              {
+                "role": "tool",
+                "tool_call_id": "call_1",
+                "content": "No table is free at eight; one is free at nine."
+              },
+              {
+                "role": "assistant",
+                "content": "There is no table at eight. Shall I book one at nine?"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "questions": [
+      {
+        "type": "Question",
+        "key": "choice_outcome",
+        "kind": "choice",
+        "instruction": "How did it end?",
+        "labels": [
+          {
+            "type": "Label",
+            "name": "booked",
+            "description": "A table was booked."
+          },
+          {
+            "type": "Label",
+            "name": "offered",
+            "description": "Another time was offered."
+          },
+          {
+            "type": "Label",
+            "name": "failed",
+            "description": null
+          }
+        ],
+        "value_type": null,
+        "is_list": false
+      },
+      {
+        "type": "Question",
+        "key": "choice_tool",
+        "kind": "choice",
+        "instruction": "Which tool ran?",
+        "labels": [
+          {
+            "type": "Label",
+            "name": "search",
+            "description": null
+          },
+          {
+            "type": "Label",
+            "name": "booking",
+            "description": null
+          },
+          {
+            "type": "Label",
+            "name": "none",
+            "description": null
+          }
+        ],
+        "value_type": null,
+        "is_list": false
+      }
+    ]
+  }
+}
