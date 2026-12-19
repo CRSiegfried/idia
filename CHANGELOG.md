@@ -6,6 +6,7 @@ All notable changes to idia are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `ProviderError(..., holds_for_leaf=False, diagnosis=None)`, keyword-only. `holds_for_leaf` is a leaf's mark on an error its next call would meet the same way whatever wire request it carried, such as a refused key or an unknown model; `ProviderError` reads no status to set it. A marked error is never retryable and never too large: building one with `holds_for_leaf` and `is_retryable`, or `holds_for_leaf` and `too_large`, true raises `ValueError` naming both. `diagnosis` is idia's own account of the cause beside the wire's message, which stays the wire's text alone; an empty or blank diagnosis raises `ValueError` and one that is not a string `TypeError`. The diagnosis is filtered for key-shaped substrings as the message is, and the error's text is the message followed by ` (diagnosis: ...)` where one is given, so a `RequestFailed` shows it. Both survive pickling. `DeadlineExceeded` is never marked and has no diagnosis.
 - `SystemOne(model="jev-1.16.0")`, a pinned Jev snapshot, with `box` when built with `images=True`, and `"jev-1.16.0"` in `SystemOneModel`. Its record is the same as `jev-1.14.0`'s.
 
 ### Changed

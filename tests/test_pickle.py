@@ -124,6 +124,13 @@ _ERRORS: Final[dict[str, Callable[[], BaseException]]] = {
         request_id="req-1",
     ),
     "ProviderError-too-large": lambda: ProviderError("too big", status_code=413, too_large=True),
+    "ProviderError-marked": lambda: ProviderError("HTTP 401", status_code=401, holds_for_leaf=True),
+    "ProviderError-diagnosis": lambda: ProviderError(
+        "HTTP 403: Key limit exceeded",
+        status_code=403,
+        holds_for_leaf=True,
+        diagnosis="the key's budget is spent",
+    ),
     "DeadlineExceeded": DeadlineExceeded,
     "DeadlineExceeded-message": lambda: DeadlineExceeded("no time to retry"),
     "KindNotInRelease": lambda: KindNotInRelease("estimate", candidate=True),
