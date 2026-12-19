@@ -13,8 +13,9 @@ wording request; the recorded failure, a trajectory's shape in none of raven-1's
 the recorded 401, sent with a key OpenRouter does not know; a request asking for a refusal;
 the same ``noul`` request on the bare id ``langchain/raven-1``, to read which model it
 reports; eleven and seventeen score levels and eleven questions, past the record's limits;
-and a question just under and one just over the 500-token cap, the second sent outside the
-leaf, which refuses it.
+and two questions of one-letter words past the 500-token cap: the first, sent through the
+leaf when its estimate was within the cap, which the wire counted at 1,196 tokens, and the
+second sent outside the leaf, which refuses it.
 """
 
 from __future__ import annotations
@@ -215,10 +216,11 @@ def _long_question(letters: int) -> WireRequest:
     return WireRequest(state=TRAJECTORY, questions=(question,))
 
 
-def test_record_a_question_just_under_the_cap() -> None:
-    request = _long_question(1_190)
-    assert _own_tokens(request.questions[0], 0.1) <= 500
-    _record(DIRECTORY / "question-under-cap.json", request)
+def test_record_one_letter_words_the_wire_counts_at_1196() -> None:
+    """Recorded through the leaf while its estimate put this question within the cap; the
+    wire counted it at 1,196 tokens and refused it. The leaf now refuses it before sending,
+    so the recording cannot be made again: it is kept, not re-sent."""
+    _record(DIRECTORY / "one-letter-words-1196.json", _long_question(1_190), expected=422)
 
 
 def test_probe_a_question_just_over_the_cap() -> None:

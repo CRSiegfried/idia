@@ -250,7 +250,7 @@ def test_eleven_questions_are_refused_by_the_wire() -> None:
 
 
 @pytest.mark.parametrize(
-    ("name", "counted"), [("question-under-cap", 1196), ("question-over-cap", 1406)]
+    ("name", "counted"), [("one-letter-words-1196", 1196), ("question-over-cap", 1406)]
 )
 def test_the_leaf_refuses_before_sending_each_question_the_wire_refused_past_500(
     name: str, counted: int
