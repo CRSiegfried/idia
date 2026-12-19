@@ -54,9 +54,9 @@ API_KEY_ENV: Final = "OPENAI_API_KEY"
 REQUEST_ID_HEADER: Final = "x-request-id"
 _QUOTA_CODE: Final = "insufficient_quota"
 _UNKNOWN_MODEL_CODE: Final = "model_not_found"
-_HEADER_VALUE: Final = re.compile(r"(?:[^\x00\s]+(?:[ \t]+[^\x00\s]+)*)?")
+_HEADER_VALUE: Final = re.compile(r"(?:[^\x00\s]+(?:[ \t]+[^\x00\s]+)*)?", re.ASCII)
 """A header value the client can carry, once it is ASCII: no NUL, no line break, and no
-space or tab at either end."""
+space or tab at either end, whitespace read as ASCII whitespace alone."""
 _URL_REFUSALS: Final = (httpx2.UnsupportedProtocol, httpx2.InvalidURL)
 
 Judgement = Callable[[BaseException], tuple[bool, str | None]]
@@ -123,17 +123,17 @@ class OpenAILeafBase:
     def _own_refusal(self, error: BaseException) -> tuple[bool, str | None]:
         """Whether a request refused as malformed before sending was refused for the leaf's
         own values, judged by testing them and never by the error's text: a URL refusal
-        when the base URL names no ``http`` or ``https`` scheme or no host, with no
+        when the base URL names no ``http`` or ``https`` scheme, with no
         diagnosis; any other refusal when the API key, the organization or the project,
         tested in that order, holds a character an HTTP header cannot carry, with a
         diagnosis naming that field and quoting nothing."""
         client = self._client
         if isinstance(error, _URL_REFUSALS):
             url = client.base_url
-            return url.scheme not in ("http", "https") or not url.host, None
+            return url.scheme not in ("http", "https"), None
         key = getattr(client, "api_key", None)
         fields = (
-            ("API key", f"Bearer {key}" if isinstance(key, str) else None),
+            ("API key", f"Bearer {key}" if isinstance(key, str) and key else None),
             ("organization", client.organization),
             ("project", client.project),
         )
@@ -202,6 +202,8 @@ async def send(
     except openai.APIStatusError as error:
         raise map_status_error(error, credentials()) from None
     except UnicodeEncodeError as error:  # a value the SDK cannot encode, before sending
+        raise cast(ProviderError, _malformed(error, credentials(), own_refusal)) from None
+    except _URL_REFUSALS as error:  # a URL the client refuses, should one escape unwrapped
         raise cast(ProviderError, _malformed(error, credentials(), own_refusal)) from None
     except openai.APIConnectionError as error:  # APITimeoutError is a subclass
         keys = credentials()

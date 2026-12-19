@@ -302,16 +302,11 @@ def test_a_key_quoted_in_a_diagnosis_would_be_filtered() -> None:
 
 
 def test_a_value_of_the_body_the_client_cannot_encode_is_not_marked() -> None:
-    """The leaf's own values pass, so the refusal turns on what this call carried."""
-
-    async def make_call() -> object:
-        raise UnicodeEncodeError("utf-8", "\ud800", 0, 1, "surrogates not allowed")
-
-    with pytest.raises(ProviderError) as raised:
-        asyncio.run(send(Deadline.after(5), make_call))
-    error = raised.value
-    assert error.message == "the request is malformed: UnicodeEncodeError"
-    assert (error.is_retryable, error.holds_for_leaf, error.diagnosis) == (False, False, None)
+    """Core refuses a lone surrogate in a part at build, so the leaf's judgement is asked
+    directly: its own values pass, so the refusal turns on what this call carried."""
+    leaf = OpenAIDecisions(client=_over(_never, api_key="k", organization="org-1"))
+    refused = UnicodeEncodeError("utf-8", "\ud800", 0, 1, "surrogates not allowed")
+    assert leaf._own_refusal(refused) == (False, None)
 
 
 @pytest.mark.parametrize("base_url", ["wire.test/", "ftp://wire.test/"])
@@ -330,9 +325,46 @@ def test_a_url_refusal_with_a_usable_base_url_is_not_the_leafs_own() -> None:
     assert leaf._own_refusal(httpx2.InvalidURL("the path cannot be parsed")) == (False, None)
 
 
-def test_a_url_refusal_with_a_base_url_naming_no_host_is_the_leafs_own() -> None:
-    leaf = OpenAIDecisions(client=_over(_never, api_key="k", base_url="https://:80/"))
-    assert leaf._own_refusal(httpx2.UnsupportedProtocol("no host")) == (True, None)
+@pytest.mark.parametrize(
+    ("base_url", "holds"), [("https://wire.test/v1", False), ("ftp://wire.test/v1", True)]
+)
+def test_a_url_refusal_raised_bare_mid_call_is_a_malformed_request(
+    base_url: str, holds: bool
+) -> None:
+    """``InvalidURL`` is no transport error, so the SDK lets it out unwrapped."""
+
+    def handle(request: httpx2.Request) -> httpx2.Response:
+        raise httpx2.InvalidURL("the path cannot be parsed")
+
+    leaf = OpenAIDecisions(client=_over(handle, api_key="k", base_url=base_url))
+    with pytest.raises(ProviderError) as raised:
+        asyncio.run(leaf.call(_REQUEST, Deadline.after(5)))
+    error = raised.value
+    assert error.message == "the request is malformed: InvalidURL: the path cannot be parsed"
+    assert (error.is_retryable, error.holds_for_leaf, error.diagnosis) == (False, holds, None)
+
+
+@pytest.mark.parametrize(
+    ("value", "carried"),
+    [
+        ("a\x1cb", True),
+        ("a b\tc", True),
+        ("", True),
+        ("a\nb", False),
+        (" a", False),
+        ("a\t", False),
+        ("a\x00b", False),
+        ("a\u00e9", False),
+    ],
+)
+def test_a_header_value_is_judged_as_the_client_carries_it(value: str, carried: bool) -> None:
+    assert _openai._carried(value) is carried
+
+
+def test_an_empty_api_key_is_sent_as_no_header_and_not_judged() -> None:
+    leaf = OpenAIDecisions(client=_over(_never, api_key="k"))
+    leaf.client.api_key = ""
+    assert leaf._own_refusal(httpx2.LocalProtocolError("refused")) == (False, None)
 
 
 def test_the_chat_leaf_marks_a_header_value_of_its_own_alike() -> None:
