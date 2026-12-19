@@ -200,6 +200,8 @@ def test_each_overload_takes_its_leafs_keywords_as_the_leaf_types_them(name: str
         expected = parameter.annotation
         if (name, keyword) == ("system-one", "model"):
             expected = "SystemOneModel"
+        if (name, keyword) == ("openrouter", "model"):
+            expected = "OpenRouterModel"
         if keyword == "client":
             assert "httpx2" in expected or "AsyncOpenAI" in expected, expected
             expected = "object | None"  # no SDK type in an overload

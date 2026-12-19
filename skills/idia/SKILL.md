@@ -1,6 +1,6 @@
 ---
 name: idia
-description: Use when code asks an LLM or judgement model closed questions (yes/no, a label, a score, an extracted value, an image region) to classify, route or triage an input and needs the model's probabilities rather than text to parse, or batches many questions about one input into few calls, with the idia Python library over System One, OpenAI (Decisions or chat logprobs), Cloudflare (Clef, Clairic), or GLiNER2 run in process.
+description: Use when code asks an LLM or judgement model closed questions (yes/no, a label, a score, an extracted value, an image region) to classify, route or triage an input and needs the model's probabilities rather than text to parse, or batches many questions about one input into few calls, with the idia Python library over System One, OpenAI (Decisions or chat logprobs), Cloudflare (Clef, Clairic), LangChain's raven-1 on OpenRouter (about an agent trajectory), or GLiNER2 run in process.
 ---
 
 # idia
@@ -17,10 +17,12 @@ pip install "idia[system-one] @ git+https://github.com/CRSiegfried/idia@v0.4.0"
 pip install "idia[openai] @ git+https://github.com/CRSiegfried/idia@v0.4.0"
 pip install "idia[cloudflare] @ git+https://github.com/CRSiegfried/idia@v0.4.0"
 pip install "idia[gliner] @ git+https://github.com/CRSiegfried/idia@v0.4.0"
+pip install "idia[openrouter] @ git+https://github.com/CRSiegfried/idia@v0.4.0"
 ```
 
 Credentials come from the environment unless passed to `idia.provider`: `TYPESAFE_API_KEY`
-(System One), `OPENAI_API_KEY`, or `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`.
+(System One), `OPENAI_API_KEY`, `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`, or
+`OPENROUTER_API_KEY`.
 idia reads no `.env` file.
 
 ## The core pattern

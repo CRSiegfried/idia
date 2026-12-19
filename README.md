@@ -196,6 +196,7 @@ It does the checking, packing and retrying in one place and leaves the answers a
 | `cloudflare-clef` | `cloudflare` | `noul`, `choice`, `score` | no |
 | `cloudflare-clairic` | `cloudflare` | `extraction` | no |
 | `gliner` | `gliner` | `extraction` of text | no |
+| `openrouter` | `openrouter` | `noul`, `choice`, `score` about an agent trajectory, on LangChain's raven-1 | no |
 
 Install the extra for the provider you call:
 
@@ -205,9 +206,9 @@ pip install "idia[cloudflare] @ git+https://github.com/CRSiegfried/idia@v0.4.0"
 
 System One sends its long-context header by default, so a request may run to 262,144 input tokens, and one question with the state to the same; pass `long_context=False` for the smaller limits, 65,536 and 32,768. Answers are least steady near the long-context limit: to keep requests smaller, give the dispatcher a lower limit, `idia.provider("system-one", max_input_tokens=64_000)`.
 
-Each provider reads its credentials from the environment unless you pass them. System One, TypeSafe's judgement-model API, reads `TYPESAFE_API_KEY`. OpenAI reads `OPENAI_API_KEY`. Cloudflare reads `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`. idia reads no `.env` file.
+Each provider reads its credentials from the environment unless you pass them. System One, TypeSafe's judgement-model API, reads `TYPESAFE_API_KEY`. OpenAI reads `OPENAI_API_KEY`. Cloudflare reads `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`. OpenRouter reads `OPENROUTER_API_KEY`. idia reads no `.env` file.
 
-`openai-chat` reads label probabilities from a chat model's logprobs. It needs `model=` and takes one question per call, so it gains nothing from packing. `gliner` runs GLiNER2 in your process on torch and must load its weights before its first call: build it with `idia.leaf("gliner")`, `await leaf.load()`, and wrap it in `Dispatcher(leaf)`, since `idia.provider("gliner")` refuses a leaf not loaded. It asks each label in a row of its own, since a label's answer depends on the other labels sharing its pass, batching up to 8 on texts of up to 1,000 tokens and running a pass per label on longer ones; size its deadline for that. The [providers spec](docs/spec/providers.md) has each provider's options, limits and models.
+`openai-chat` reads label probabilities from a chat model's logprobs. It needs `model=` and takes one question per call, so it gains nothing from packing. `gliner` runs GLiNER2 in your process on torch and must load its weights before its first call: build it with `idia.leaf("gliner")`, `await leaf.load()`, and wrap it in `Dispatcher(leaf)`, since `idia.provider("gliner")` refuses a leaf not loaded. It asks each label in a row of its own, since a label's answer depends on the other labels sharing its pass, batching up to 8 on texts of up to 1,000 tokens and running a pass per label on longer ones; size its deadline for that. `openrouter` asks LangChain's raven-1 about an agent trajectory, passed as one `JsonPart` holding the messages, items or steps; it takes no text or image state, and up to 10 questions a call, each with at most 500 tokens of its own instructions and criteria. On the free listing, `model="langchain/raven-1:free"`, give the dispatcher a `RateLimiter` of 20 a minute. The [providers spec](docs/spec/providers.md) has each provider's options, limits and models.
 
 ## Is it for you?
 

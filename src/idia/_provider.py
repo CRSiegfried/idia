@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from idia.core import Capabilities
     from idia.providers._gliner import GlinerRuntime
     from idia.providers.cloudflare import ClefModel
+    from idia.providers.openrouter import OpenRouterModel
     from idia.providers.system_one import SystemOneModel
 
 _DEFAULT_RETRY = RetryPolicy()
@@ -113,6 +114,21 @@ if TYPE_CHECKING:
 
     @overload
     def provider(
+        name: Literal["openrouter"],
+        *,
+        model: OpenRouterModel = ...,
+        api_key: str | None = ...,
+        base_url: str = ...,
+        client: object | None = ...,
+        capabilities: Capabilities | None = ...,
+        retry: RetryPolicy = ...,
+        concurrency: ConcurrencyLimit | None = ...,
+        rate: RateLimiter | None = ...,
+        max_input_tokens: int | None = ...,
+    ) -> Dispatcher: ...
+
+    @overload
+    def provider(
         name: Literal["gliner"],
         *,
         model: Literal["fastino/gliner2.5-small-v1"] = ...,
@@ -141,6 +157,7 @@ if TYPE_CHECKING:
             "cloudflare-clef",
             "cloudflare-clairic",
             "gliner",
+            "openrouter",
         ],
         *,
         retry: RetryPolicy = ...,
@@ -221,6 +238,17 @@ if TYPE_CHECKING:
 
     @overload
     def leaf(
+        name: Literal["openrouter"],
+        *,
+        model: OpenRouterModel = ...,
+        api_key: str | None = ...,
+        base_url: str = ...,
+        client: object | None = ...,
+        capabilities: Capabilities | None = ...,
+    ) -> Leaf: ...
+
+    @overload
+    def leaf(
         name: Literal["gliner"],
         *,
         model: Literal["fastino/gliner2.5-small-v1"] = ...,
@@ -243,6 +271,7 @@ if TYPE_CHECKING:
             "cloudflare-clef",
             "cloudflare-clairic",
             "gliner",
+            "openrouter",
         ],
         **options: object,
     ) -> Leaf: ...

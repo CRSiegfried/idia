@@ -12,6 +12,7 @@ Each registered leaf is installed by an optional extra: `idia.provider(name, **o
 | `cloudflare-clef` | `Clef` in `idia.providers.cloudflare` | `cloudflare` | `httpx2` |
 | `cloudflare-clairic` | `Clairic` in `idia.providers.cloudflare` | `cloudflare` | `httpx2` |
 | `gliner` | `Gliner` in `idia.providers.gliner` | `gliner` | `gliner2[local]`, `torch`, `protobuf`, `sentencepiece` |
+| `openrouter` | `OpenRouter` in `idia.providers.openrouter` | `openrouter` | `httpx2` |
 
 ## The HTTP base
 
@@ -324,6 +325,92 @@ Each model answered a request whose keys no wire pattern takes (`q:match/<key>`)
 An identical body sent twice answered identically on clef, clef-flash and Clairic, and reversing four questions moved a probability by up to 0.053 on clef and 0.032 on clef-flash, and a confidence by up to 0.143 and 0.085, while reversing Clairic's two fields moved nothing.
 Adding to a request one question whose key sorts first, so that each of its other questions moved one place, moved every other question's probability by up to 0.13 on Clef and none on `openai-decisions`; a neighbour can move a Clef answer by up to 0.13, more than reordering did.
 Asked alone and asked first of three, the same question moved by 0.010 on clef and 0.024 on clef-flash; so the alias and neighbour moves above come from the change to the body, not from run-to-run variation, unless the model behind the short name changed between recordings.
+
+## OpenRouter
+
+`OpenRouter(*, model="langchain/raven-1", api_key=None, base_url="https://openrouter.ai/api/v1", client=None, capabilities=None)`, in `idia.providers.openrouter` and registered as `openrouter`, speaks OpenRouter's decisions route for LangChain's raven-1, over `HttpLeaf` with no OpenRouter SDK.
+Its `name` is `openrouter` and its `model` the one it was built for; `OpenRouterModel` is the `Literal` of the models it knows, and `OpenRouterEstimator` its estimator.
+
+- **Construction refuses** an unknown model and a missing key (`api_key`, else `OPENROUTER_API_KEY`), each with `ValueError`.
+  The models known are `langchain/raven-1`, the default, and `langchain/raven-1:free`, OpenRouter's free listing of the same model; both are sent as given and declare the one record.
+  The free listing allows 20 requests a minute and 50 a day, or 1,000 once credits have been bought; the leaf holds no rate, so a caller on it gives the `Dispatcher` a `RateLimiter` of 20 a minute, and the daily cap meets the wire's 429.
+  `capabilities` replaces the declared record for a caller who knows better.
+- **The request** is `POST /decisions` under `base_url` with `Authorization: Bearer <key>`, uncompressed JSON whose keys are `model`, `state` and `questions`, in that order, built the same way every time; no attribution header is sent.
+  The request options are read by none: one `unknown-option` warning names them all, and nothing is sent for them.
+- **The state** must be one JSON part holding an agent trajectory: an array, or an object holding `messages`, `input` or `steps`.
+  It is sent as the part's bare value, its keys in the value's own order at every depth, never normalised or wrapped; which of raven-1's formats it is, LangChain messages, OpenAI Chat Completions messages, OpenAI Responses items, Anthropic Messages or ATIF steps, is the wire's to judge, and a value of the right shape in none of them is refused by the wire with 422.
+  The record declares the JSON modality alone, so Fit refuses a text or image state before any call.
+  A leaf called directly with any other state, more than one part, a text or image part, or a JSON value that is not an array or such an object, refuses it before sending with a non-retryable `ProviderError` with no status, not marked as holding for the leaf.
+  A state or a structured instruction that cannot be written as JSON (a non-finite number, a value JSON has no form for) is refused the same way.
+- **The questions**, keyed as asked and in request order, are written as System One's are: a `noul` sends `{type, instructions}`, a described `noul` adding `criteria`, `true` for its `yes` description and `false` for its `no`, an undescribed side left out; a `choice` adds `criteria`, each label's name to its description or `null`, in label order; a `score` adds `criteria`, the list of each level's description or, lacking one, its name, lowest first.
+  `instructions` is the question's instruction as it is, a string or a JSON object or array, in its own order.
+- **A question over 500 tokens.** raven-1 takes at most 500 tokens of a question's own instructions and criteria, the trajectory aside.
+  The leaf counts them with its estimator, the instruction, a structured one as its compact JSON, and each criterion's text, at 7 tokens a criterion besides, and reads the count with the estimator's margin, `ceil(tokens * (1 + margin))`; the key and the question's own 8 tokens are not counted.
+  A wire request holding any question over 500 so is refused before sending with a non-retryable, unmarked `ProviderError` with no status, naming every such question in question order with its count; the other questions of that wire request fail with it.
+  The state is checked first, then the JSON, then the questions.
+
+**Reading the response.** The body must hold an object `answers` and a non-empty string `model`, and its `usage`, where present, must be an object, or the call raises a non-retryable `ProviderError`.
+Each answer is mapped to its kind's shape, then `validate_answers` runs over them all with the record's rounding.
+
+- `noul`: `NoulAnswer(probability=noul)`; any other figure the wire sends on it is not read.
+- `choice`: `LabelAnswer` with the probabilities named by label in the order asked, `chosen` the wire's `choice`, and its `confidence`.
+- `score`: the probabilities keyed by level index become the level names in order; `expected_level` is the wire's `score`; `echo` is the `legend`'s values in index order with `echo_of="descriptions"`, checked against the levels asked; and its `confidence`.
+- An answer `{"type": "refusal"}` is a `Refusal`, and its siblings stand.
+- Each answer's `evidence`, the passages the wire quotes for it, is carried in its `extras` under `evidence`, as the wire sent it; an answer with none has no such key, and no `Span` is built from it.
+  An `evidence` that `extras` cannot hold, a number read as an infinity or a value nested too deep, makes the answer a `Fault` with `Rule.kind_shape` naming `evidence`.
+- A label the wire left out stays out and one it added is kept after the asked ones, so validation faults the answer.
+  An answer whose `type` is not its question's, or whose fields are not the kind's wire shape (a number too large for a float included), is that question's `Fault` with `Rule.kind_shape`.
+  A key with no question is dropped with a warning.
+
+**Provenance.** `elicitation="passthrough"`; `calibrated` false, from the record; `model_reported` the body's `model`; no `snapshot`, since OpenRouter pins no version a caller can ask for, so every response has the `no-snapshot` warning and the snapshot `not-pinned`; `usage` the integer `input_tokens` and `output_tokens`, a reported 0 kept as 0, with the body's `usage` as `raw_usage`, and none where the body has no `usage`; `request_id` the body's `id`; `raw_body` the parsed body; `prompt_sent` the body sent, in its order; `versions` empty and `not-applicable`; `client_versions` `httpx2`'s; a token count or request id the wire leaves out `not-reported`; nothing claimed.
+`extras` holds `cost`, `is_byok` and `cost_details` from the body's `usage` and `provider`, the serving provider, from the body, each as the wire sent it and absent where it sent none; a figure `extras` cannot hold is left out, with a warning of code `extras-value-dropped` whose field is its key.
+A body with `truncated: true` adds a `provider-truncated` warning on `state`.
+A failed call carries no request id: no header OpenRouter is known to send carries one.
+
+**Errors.** OpenRouter's error body is `{"error": {"code", "message", "metadata"}}`; the `ProviderError`'s message quotes that `error` object whole, as compact JSON, with the key filtered out.
+The status table is `HttpLeaf`'s, so 408, 409, 429 and every 5xx are retryable, `retry-after-ms` and then `Retry-After` read on any status, a 413 is marked too large, and a 401 is marked `holds_for_leaf`.
+`OpenRouter.map_status` departs from it only where the body's `error.metadata.limit_source` places the cause of a 402 or a 403:
+
+| Status | `limit_source` | `holds_for_leaf` | Retryable | `diagnosis` |
+|---|---|---|---|---|
+| 402 or 403 | `openrouter_credits`, `openrouter_key_limit`, `openrouter_guardrail_budget` or `openrouter_workspace_budget` | yes | no | yes |
+| 402 | `openrouter_in_flight_budget` | no | yes | yes |
+| 403 | none, or any other value: a guardrail or moderation block on this request | no | no | no |
+| 402 | none, or any other value | no | no | no |
+
+A 402 or 403 whose body is not a JSON object holding an `error` object takes the table as it stands, so such a 403 is marked.
+The `diagnosis` is the leaf's own account, built from the status, the `limit_source`, the `resets_at` the metadata gives and, for the in-flight budget, the wait `Retry-After` asks; it never quotes the wire's `message` or `remedy_hint`, and the key is filtered from it.
+A 429, the free listing's daily cap among them, is retryable and unmarked, since no documented field tells the daily cap from the per-minute one; the retries end at the deadline.
+A 404 is unmarked, and so is a 422, raven-1's refusal of a trajectory in none of its formats or of a request past one of its limits.
+The leaf makes no further call to diagnose an error.
+
+**The record**, the same for both models:
+
+| Field | Value |
+|---|---|
+| `kinds` | `noul`, `choice`, `score` |
+| `modalities`, `image_carriers` | JSON only; none |
+| `opt_in_features`, `feature_kinds`, `feature_modalities` | none |
+| `max_input_tokens`, `max_question_tokens` | none known: LangChain gives 5,000,000 trajectory tokens and OpenRouter's endpoint record a `max_prompt_tokens` of 16,000 with no meaning stated, and raven-1 caps no question with the state; preflight warns `unchecked-limit` on each wire request unless the `Dispatcher` is given `max_input_tokens` |
+| `max_body_bytes` | 39,000,000: LangChain's 40 MB, read as 40,000,000 bytes, less 1,000,000 bytes, more than the leaf's JSON around the payload adds to Fit's measure of ten questions within the 500-token cap |
+| `max_questions` | 10 |
+| `max_text_parts`, `max_images`, `max_images_per_question` | 0 |
+| `max_image_bytes`, `max_total_image_bytes`, `min_image_side`, `max_image_side`, `max_image_pixels`, `max_image_tiles` | 0; `image_tile_side` none; `image_media_types` none |
+| `max_labels`, `max_levels`, `min_levels` | 16, 10, 2: `max_levels` is OpenRouter's 10, the stricter of its model page and LangChain's 16 |
+| `max_total_options`, `key_patterns` | `UNBOUNDED`, none |
+| `value_types`, `list_value_types` | empty: no extraction |
+| `confidence` | `choice` and `score`: `undocumented` (the model gives it, by no published formula); none for `noul` |
+| `rounding` | two decimals for probabilities and for the expected level, as LangChain documents |
+| `calibrated`, `snapshot_pinnable` | false |
+| `carries_noul_descriptions`, `carries_structured_instructions`, `returns_refusal` | true |
+| `recounts_state_per_question`, `truncates_silently` | false |
+
+raven-1 clamps a `noul` to 0.01 to 0.99, and selects the passages of a long trajectory relevant to the questions before it decides, rather than cutting by position; neither is a field of the record.
+OpenRouter caps nesting at 64 levels in the state, an instruction and each criterion; a deeper value is refused by the wire with 400.
+
+**The estimator**, `OpenRouterEstimator(*, margin=0.1)`, counts what the leaf sends: 260 tokens of overhead; the state's JSON as sent, and each question's key, its instruction (a structured one as its JSON) and its criteria, as text, an ASCII letter or space at 5.5 to a token, every other ASCII character at 1.05 tokens, and text outside ASCII at 2.75 UTF-8 bytes to a token; 8 tokens a question; and 7 for each criterion sent, a `choice` label, a `score` level or a described side of a `noul`.
+The state is counted once, whatever the number of questions, so each half of a request split in two estimates no more than the whole.
+These figures are System One's and are not yet measured on raven-1: `scripts/calibrate_openrouter.py` measures ten bodies on the free listing, and the figures will be fitted from them.
 
 ## GLiNER
 

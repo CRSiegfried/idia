@@ -54,6 +54,7 @@ _REGISTRY: Final[dict[str, _Entry]] = {
     "cloudflare-clef": _Entry(target="idia.providers.cloudflare:Clef", extra="cloudflare"),
     "cloudflare-clairic": _Entry(target="idia.providers.cloudflare:Clairic", extra="cloudflare"),
     "gliner": _Entry(target="idia.providers.gliner:Gliner", extra="gliner"),
+    "openrouter": _Entry(target="idia.providers.openrouter:OpenRouter", extra="openrouter"),
 }
 """Provider name to its leaf and its extra: every leaf idia ships but the core's test
 doubles."""
@@ -62,6 +63,7 @@ _EXTRAS: Final[dict[str, tuple[str, ...]]] = {
     "system-one": ("httpx2",),
     "openai": ("openai", "httpx2"),
     "cloudflare": ("httpx2",),
+    "openrouter": ("httpx2",),
     "gliner": ("gliner2", "torch", "transformers", "huggingface_hub", "google", "sentencepiece"),
 }
 """Extra name to the top-level modules its dependencies install, for the import guard."""
