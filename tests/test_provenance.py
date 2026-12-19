@@ -336,8 +336,8 @@ def _two_noul_plan(script: list[Any], **dispatcher: Any) -> RequestFailed | Resp
     return asyncio.run(ask())
 
 
-def test_a_wire_request_left_unsent_by_a_credential_error_gives_not_sent_to_all() -> None:
-    refused = ProviderError("unauthorized", status_code=401, request_id="r-1")
+def test_a_wire_request_left_unsent_by_a_marked_error_gives_not_sent_to_all() -> None:
+    refused = ProviderError("unauthorized", status_code=401, request_id="r-1", holds_for_leaf=True)
     ended = _two_noul_plan([refused])
     assert isinstance(ended, RequestFailed)
     first, unsent = ended.response.outcomes

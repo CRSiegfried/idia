@@ -46,10 +46,11 @@ Then it sends the plan's wire requests concurrently, each on its own, so the lea
   The attempt is retried when the error's `is_retryable` is true, the policy has attempts left, a limiter can be taken before the deadline, and the retry delay ends before the deadline.
   When the error is not retryable or the policy's attempts are spent, the wire request fails with that error, the last one raised.
   When a retry is due but the deadline cannot fit it, its delay ending past the deadline, a limiter refusing or its wait ending past the deadline, or the deadline passing before the call, the wire request fails with `DeadlineExceeded`, saying the deadline ended it; the attempts made stay listed with the provider's errors, and the outcome's own `request_id` is `None`, each attempt keeping its own.
-- A wire request that fails with a credential error, a `ProviderError` whose `is_retryable` is false and whose `status_code` is 401 or 403, leaves unsent every wire request of the call that has not yet made its first call, checked before its limiters are taken and again before the call; one already in a call runs to its end, and one waiting to retry makes no further call and ends with its own last error, its attempts listed.
+- A wire request that fails with an error the leaf marks as holding for it, a `ProviderError` whose `holds_for_leaf` is true, leaves unsent every wire request of the call that has not yet made its first call, checked before its limiters are taken and again before the call; one already in a call runs to its end, and one waiting to retry makes no further call and ends with its own last error, its attempts listed.
+  The dispatcher reads the mark alone, never the status: a 401 or 403 the leaf leaves unmarked does not stop the plan, and a marked error with no status, such as a refusal before anything is sent, does; the error's `diagnosis` reaches the outcome unread.
   Without a `ConcurrencyLimit`, a bad key is usually refused on every wire request of the plan, since all are in a call before the first refusal returns.
-  The first credential error to arrive is the one the unsent outcomes carry.
-  Each unsent one has an outcome as for a wire request never sent because the deadline passed, but with the credential error itself, the same object: its keys, the leaf's name and model, no attempts, no request id, its own `started_at`, a near-zero `latency` and preflight's `unchecked-limit` warnings for it.
+  The first marked error to arrive is the one the unsent outcomes carry.
+  Each unsent one has an outcome as for a wire request never sent because the deadline passed, but with the marked error itself, the same object: its keys, the leaf's name and model, no attempts, no request id, its own `started_at`, a near-zero `latency` and preflight's `unchecked-limit` warnings for it.
   An unsent outcome holds the same error object as the failed one, so `outcome.error.request_id` names the failed wire request while the unsent outcome's own `request_id` is `None`.
   The stop belongs to that `answer` call alone: the dispatcher keeps no flag, so a concurrent or later call sends as usual.
   It also ends at that dispatcher: a composite's other members are not stopped by it.
@@ -66,7 +67,7 @@ Either way: before the first attempt, the wire request is never sent; before a r
 A leaf marks the wire's refusal of a wire request for its size with a `ProviderError` whose `too_large` is true, which is never retryable.
 When a plan's wire request of more than one question ends with such an error, its questions are sent once more as two halves: the first ceil(n/2) of its n questions, then the rest, in plan order, each with the state and options as planned and its own `unchecked-limit` warnings from Fit against the dispatcher's `capabilities`, with no preflight, estimate or packing again.
 The halves start as soon as the refused wire request ends, concurrently with each other and with the rest of the plan, under the same deadline; the refused wire request has given back its concurrency slot by then, so `ConcurrencyLimit(1)` sends them in turn and never deadlocks.
-Each half is a wire request of its own through the same loop: its own retries under the `RetryPolicy`, a fresh count of attempts, its own limiter waits, and the credential stop, which leaves a half not yet called unsent as it does any other wire request.
+Each half is a wire request of its own through the same loop: its own retries under the `RetryPolicy`, a fresh count of attempts, its own limiter waits, and the stop on a marked error, which leaves a half not yet called unsent as it does any other wire request.
 A half is never split again, whatever its size, and neither is a one-question wire request or a re-ask: each refused as too large simply fails.
 There is no switch to turn the split off.
 
@@ -123,7 +124,7 @@ With `reask=True`, once every plan wire request and every half has ended, each, 
 A `Refusal` is not re-asked.
 The re-ask's outcome is appended after the plan's and the halves' outcomes, and only the keys its answers hold override the first answers.
 A re-ask that fails leaves the plan's fault standing in `answers`, with the failed re-ask outcome beside the plan's.
-After a credential error, in the plan or in a re-ask already called, a re-ask not yet called is left unsent in the same way: its unsent outcome is appended after the plan's, and the plan's fault stands.
+After a marked error, in the plan or in a re-ask already called, a re-ask not yet called is left unsent in the same way: its unsent outcome is appended after the plan's, and the plan's fault stands.
 
 ## Router and Fallback
 
@@ -134,13 +135,13 @@ A composite has no `plan`; its members' checks run inside `answer`.
 An empty `members` raises `ValueError` at build, as an empty `Fallback` does.
 A mapping held in a variable is annotated, as `routes: dict[Kind, Provider] = {"noul": decisions, "extraction": clairic}`, because a type checker infers an unannotated dict literal's keys as `str` and its values as the members' own type, and `Mapping` is invariant in its key, so a strict checker refuses `Router(routes)`; a literal written in the call itself needs no annotation.
 Each member gets the questions of its kinds as one request of its own, with the request's state, deadline and options unchanged, their keys in the order built, the members in the mapping's order of first appearance; a member with no questions is not called.
-Members run concurrently, so a credential error stops only the plan of the dispatcher it came from: every other member with questions still makes its first call.
+Members run concurrently, so a marked error stops only the plan of the dispatcher it came from: every other member with questions still makes its first call.
 The outcomes are concatenated in member order, the answers are the union, and the response warnings are the members' concatenated.
 A member's `RequestFailed` joins the others' responses; when every member fails, `RequestFailed` carries them all.
 
 `Fallback(members: Sequence[Provider])` gives each member in turn the same request and the same deadline; an empty `members` raises `ValueError`.
 It falls through on `RequestFailed` only; a `DoesNotFit` propagates.
-A member stopped by a credential error before any of its wire requests answered raises `RequestFailed`, so the next member is tried, by design, since it may hold a different credential.
+A member stopped by a marked error before any of its wire requests answered raises `RequestFailed`, so the next member is tried, by design, since the error holds for that member's leaf only: the next may hold a different key or model.
 A member that answered part of its plan before the error returns its `Response`, and no later member is tried.
 Likewise a member whose refused wire request was halved returns a `Response` when a half answered, and the fallback does not fall through; a router's member splits its own wire requests, and its halves' outcomes come among that member's outcomes.
 The failed members' `failed_attempts` are listed, in order, before the answering member's own on its first outcome, whether that outcome answered or failed; that outcome's `latency` is its own plus the time the earlier members took, and its `started_at` is the fallback's own start.

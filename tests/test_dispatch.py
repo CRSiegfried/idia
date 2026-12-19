@@ -658,9 +658,15 @@ def test_failed_reask_leaves_the_fault_standing() -> None:
     assert response.outcomes[1].keys == ("q",)
 
 
-def test_credential_failure_leaves_the_wire_requests_not_yet_called_unsent() -> None:
+def test_a_marked_error_leaves_the_wire_requests_not_yet_called_unsent() -> None:
     # A Decisions-shaped leaf: 200 questions a wire request, so 201 make two.
-    error = ProviderError("HTTP 401: invalid key", status_code=401, request_id="req-401")
+    error = ProviderError(
+        "HTTP 401: invalid key",
+        status_code=401,
+        request_id="req-401",
+        holds_for_leaf=True,
+        diagnosis="the key was refused",
+    )
     leaf = _leaf([error, _yes("again")], max_questions=200)
     # One slot, so the second wire request is still waiting when the first fails.
     dispatcher = Dispatcher(leaf, concurrency=ConcurrencyLimit(1))
@@ -676,6 +682,7 @@ def test_credential_failure_leaves_the_wire_requests_not_yet_called_unsent() -> 
     assert unsent.keys == keys[200:]
     assert unsent.attempts == 0
     assert unsent.error is error
+    assert unsent.error.diagnosis == "the key was refused"
     assert unsent.failed_attempts == ()
     assert unsent.request_id is None
     assert (unsent.provider, unsent.model_requested) == (leaf.name, leaf.model)
@@ -690,13 +697,25 @@ def test_credential_failure_leaves_the_wire_requests_not_yet_called_unsent() -> 
 
 
 @pytest.mark.parametrize(
-    ("status", "retryable", "stops"),
-    [(403, False, True), (401, True, False), (500, False, False), (None, False, False)],
+    ("status", "retryable", "marked", "stops"),
+    [
+        pytest.param(403, False, False, False, id="unmarked-403"),
+        pytest.param(401, False, False, False, id="unmarked-401"),
+        pytest.param(401, True, False, False, id="retryable-401"),
+        pytest.param(500, False, False, False, id="unmarked-500"),
+        pytest.param(None, False, False, False, id="unmarked-no-status"),
+        pytest.param(403, False, True, True, id="marked-403"),
+        pytest.param(500, False, True, True, id="marked-500"),
+        pytest.param(None, False, True, True, id="marked-no-status"),
+    ],
 )
-def test_only_a_non_retryable_401_or_403_stops_the_plan(
-    status: int | None, retryable: bool, stops: bool
+def test_an_unmarked_403_does_not_stop_the_plan(
+    status: int | None, retryable: bool, marked: bool, stops: bool
 ) -> None:
-    error = ProviderError("refused", status_code=status, is_retryable=retryable)
+    # The mark alone stops the plan; the status is never read.
+    error = ProviderError(
+        "refused", status_code=status, is_retryable=retryable, holds_for_leaf=marked
+    )
     leaf = _leaf([error, error], max_questions=1)
     response = _failure(
         Dispatcher(
@@ -708,8 +727,8 @@ def test_only_a_non_retryable_401_or_403_stops_the_plan(
     assert [outcome.attempts for outcome in response.outcomes] == ([1, 0] if stops else [1, 1])
 
 
-def test_credential_failure_leaves_the_reask_unsent_and_the_fault_standing() -> None:
-    error = ProviderError("HTTP 401: invalid key", status_code=401)
+def test_a_marked_error_leaves_the_reask_unsent_and_the_fault_standing() -> None:
+    error = ProviderError("HTTP 401: invalid key", status_code=401, holds_for_leaf=True)
     leaf = _leaf([{"a": _off_sum()}, error, {"c": _good()}], max_questions=1)
     response = _answer(
         Dispatcher(leaf, reask=True, concurrency=ConcurrencyLimit(1)),
@@ -724,8 +743,8 @@ def test_credential_failure_leaves_the_reask_unsent_and_the_fault_standing() -> 
     assert set(response.answers) == {"a"}
 
 
-def test_credential_failure_on_a_reask_leaves_the_later_reasks_unsent() -> None:
-    error = ProviderError("HTTP 403: forbidden", status_code=403)
+def test_a_marked_error_on_a_reask_leaves_the_later_reasks_unsent() -> None:
+    error = ProviderError("HTTP 403: forbidden", status_code=403, holds_for_leaf=True)
     leaf = _leaf([{"a": _off_sum()}, {"b": _off_sum()}, error], max_questions=1)
     response = _answer(
         Dispatcher(leaf, reask=True, concurrency=ConcurrencyLimit(1)),
@@ -775,9 +794,9 @@ def test_a_concurrency_limit_of_one_sends_a_plan_one_wire_request_at_a_time() ->
     assert most == 1
 
 
-def test_credential_failure_lets_the_wire_requests_already_in_a_call_finish() -> None:
+def test_a_marked_error_lets_the_wire_requests_already_in_a_call_finish() -> None:
     # No limit: both wire requests are in a call when the first is refused.
-    error = ProviderError("HTTP 401: invalid key", status_code=401)
+    error = ProviderError("HTTP 401: invalid key", status_code=401, holds_for_leaf=True)
 
     async def script(wire_request: WireRequest, deadline: Deadline) -> Item:
         await asyncio.sleep(0)  # The other wire request's call starts meanwhile.
@@ -790,9 +809,9 @@ def test_credential_failure_lets_the_wire_requests_already_in_a_call_finish() ->
     assert all(outcome.error is error for outcome in response.outcomes)
 
 
-def test_the_unsent_carry_the_first_credential_error_to_arrive() -> None:
-    first = ProviderError("HTTP 401: first", status_code=401)
-    second = ProviderError("HTTP 401: second", status_code=401)
+def test_the_unsent_carry_the_first_marked_error_to_arrive() -> None:
+    first = ProviderError("HTTP 401: first", status_code=401, holds_for_leaf=True)
+    second = ProviderError("HTTP 401: second", status_code=401, holds_for_leaf=True)
     errors = iter((first, second))
 
     async def script(wire_request: WireRequest, deadline: Deadline) -> Item:
@@ -808,9 +827,9 @@ def test_the_unsent_carry_the_first_credential_error_to_arrive() -> None:
     assert response.outcomes[2].error is first
 
 
-def test_credential_failure_stops_a_retry_waiting_on_its_sleep() -> None:
+def test_a_marked_error_stops_a_retry_waiting_on_its_sleep() -> None:
     busy = ProviderError("HTTP 429: busy", status_code=429, is_retryable=True, retry_after=0.05)
-    refused = ProviderError("HTTP 401: invalid key", status_code=401)
+    refused = ProviderError("HTTP 401: invalid key", status_code=401, holds_for_leaf=True)
 
     async def script(wire_request: WireRequest, deadline: Deadline) -> Item:
         if wire_request.questions[0].key == "a":
@@ -1186,8 +1205,8 @@ def test_a_half_never_sent_once_the_deadline_has_passed_ends_with_deadline_excee
         assert half.attempts == 0
 
 
-def test_a_credential_error_leaves_the_halves_not_yet_called_unsent() -> None:
-    error = ProviderError("HTTP 401: invalid key", status_code=401)
+def test_a_marked_error_leaves_the_halves_not_yet_called_unsent() -> None:
+    error = ProviderError("HTTP 401: invalid key", status_code=401, holds_for_leaf=True)
 
     def script(wire_request: WireRequest, deadline: Deadline) -> Item:
         keys = [q.key for q in wire_request.questions]

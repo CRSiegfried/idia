@@ -33,7 +33,7 @@ import time
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import replace
 from types import TracebackType
-from typing import Final, Self, TypeAlias
+from typing import Self, TypeAlias
 
 from idia.core import (
     DETAILS,
@@ -94,19 +94,11 @@ def _no_time_to_retry() -> DeadlineExceeded:
 
 _FAIL = Fail()
 
-_CREDENTIAL_STATUSES: Final = frozenset({401, 403})
-"""The statuses of a credential error: a non-retryable one with either leaves the rest of
-the call's wire requests unsent."""
-
-
-def _is_credential_error(error: ProviderError) -> bool:
-    """A credential error: not retryable, with a 401 or 403 status."""
-    return not error.is_retryable and error.status_code in _CREDENTIAL_STATUSES
-
 
 class _Stop:
-    """One ``answer`` call's credential stop: the first credential error any of its wire
-    requests met, or ``None``. A wire request not yet called when it is set is left unsent."""
+    """One ``answer`` call's stop: the first error any of its wire requests met that the
+    leaf marked as holding for it (``holds_for_leaf``), or ``None``. A wire request not yet
+    called when it is set is left unsent."""
 
     def __init__(self) -> None:
         self.error: ProviderError | None = None
@@ -252,7 +244,8 @@ class Dispatcher:
     async def answer(self, request: Request) -> Response:
         plan = self.plan(request)
         deadline = request.deadline
-        # A credential error stops this call only: its wire requests not yet called go unsent.
+        # An error the leaf marks as holding for it stops this call only: its wire requests
+        # not yet called go unsent.
         stop = _Stop()
         results, halves = await self._send_plan(plan, deadline, stop)
         answers, outcomes = _merge(results)
@@ -351,8 +344,9 @@ class Dispatcher:
         stop: _Stop,
     ) -> list[_Result]:
         """One more wire request per sent wire request, a plan's or a half's in the order
-        given, whose answers hold a fault, sent concurrently once those are done; after a
-        credential error, each not yet called is left unsent. A re-ask is never split."""
+        given, whose answers hold a fault, sent concurrently once those are done; after an
+        error the leaf marks as holding for it, each not yet called is left unsent. A re-ask
+        is never split."""
         sends: list[tuple[WireRequest, tuple[Notice, ...]]] = []
         for wire_request, (_, received) in sent:
             if received is None:
@@ -374,7 +368,7 @@ class Dispatcher:
     def _unsent(
         self, wire_request: WireRequest, error: ProviderError, warnings: tuple[Notice, ...]
     ) -> _Result:
-        """The outcome of a wire request left unsent after a credential error: that error,
+        """The outcome of a wire request left unsent after an error the leaf marked: that error,
         no attempts and no request id, as for one never sent because the deadline passed, so
         every provenance detail is ``not-sent``."""
         started_at = time.time()
@@ -495,7 +489,7 @@ class Dispatcher:
     ) -> WireResponse | ProviderError | _Unsent:
         """The attempt loop: each call after the limiter waits, retried by the policy.
 
-        The credential stop is checked before the limiters and again before each call:
+        The stop is checked before the limiters and again before each call:
         set before the first call, it returns :class:`_Unsent`, so the wire request is never
         sent; set before a retry, it ends the wire request with its own last error.
         Otherwise it returns the wire response, or the error it ends with: the last
@@ -533,7 +527,7 @@ class Dispatcher:
                         usage=None,
                     )
                 )
-                if stop.error is None and _is_credential_error(error):
+                if stop.error is None and error.holds_for_leaf:
                     stop.error = error
                 last = error
             finally:
