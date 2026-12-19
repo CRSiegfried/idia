@@ -1,6 +1,7 @@
 """A client the leaf created follows the running event loop; an injected one is refused on
 another loop; a closed leaf, and a client that reports itself closed, are refused before
-sending; a ``RuntimeError`` the SDK lets through mid-call is mapped."""
+sending, each refusal marked ``holds_for_leaf``; a ``RuntimeError`` the SDK lets through
+mid-call is mapped, unmarked."""
 
 # pyright: reportPrivateUsage=false
 
@@ -180,6 +181,7 @@ def test_a_closed_leaf_is_refused_and_creates_no_client(
         )
     assert raised.value.message == "the leaf is closed"
     assert not raised.value.is_retryable
+    assert (raised.value.holds_for_leaf, raised.value.diagnosis) == (True, None)
     assert len(transports) == 1
 
 
@@ -194,6 +196,7 @@ def test_an_injected_client_on_another_loop_is_refused() -> None:
     error = raised.value
     assert error.message == OTHER_LOOP
     assert not error.is_retryable
+    assert (error.holds_for_leaf, error.diagnosis) == (True, None)
     assert error.status_code is None
     assert transport.sent == 1
     assert not injected.is_closed()
@@ -244,6 +247,7 @@ def test_a_closed_sdk_client_is_refused_before_sending(chat: bool) -> None:
     error = raised.value
     assert error.message == "the client is closed"
     assert not error.is_retryable
+    assert (error.holds_for_leaf, error.diagnosis) == (True, None)
     assert error.status_code is None
     assert transport.sent == 0
 
@@ -264,8 +268,9 @@ def test_a_created_sdk_client_the_caller_closes_is_refused_before_sending(
         await leaf.client.close()
         await leaf.call(_REQUEST, Deadline.after(5))
 
-    with pytest.raises(ProviderError, match=r"^the client is closed$"):
+    with pytest.raises(ProviderError, match=r"^the client is closed$") as raised:
         asyncio.run(close_and_call())
+    assert raised.value.holds_for_leaf
     assert [t.sent for t in transports] == [0]
 
 
@@ -283,5 +288,6 @@ def test_an_injected_leaf_after_aclose_is_refused_and_its_client_stays_open() ->
         asyncio.run(call_close_and_call())
     assert raised.value.message == "the leaf is closed"
     assert not raised.value.is_retryable
+    assert raised.value.holds_for_leaf
     assert transport.sent == 1
     assert not injected.is_closed()

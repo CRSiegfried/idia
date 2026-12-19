@@ -17,6 +17,7 @@ import asyncio
 import json
 import math
 import os
+import re
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from types import TracebackType
 from typing import Final, Self, cast
@@ -52,6 +53,23 @@ from idia.providers.http import (
 API_KEY_ENV: Final = "OPENAI_API_KEY"
 REQUEST_ID_HEADER: Final = "x-request-id"
 _QUOTA_CODE: Final = "insufficient_quota"
+_UNKNOWN_MODEL_CODE: Final = "model_not_found"
+_HEADER_VALUE: Final = re.compile(r"(?:[^\x00\s]+(?:[ \t]+[^\x00\s]+)*)?")
+"""A header value the client can carry, once it is ASCII: no NUL, no line break, and no
+space or tab at either end."""
+_URL_REFUSALS: Final = (httpx2.UnsupportedProtocol, httpx2.InvalidURL)
+
+Judgement = Callable[[BaseException], tuple[bool, str | None]]
+"""Whether a request refused as malformed before sending was refused for something of the
+leaf's own, and the leaf's ``diagnosis`` of it, if it has one."""
+
+
+def _not_own(error: BaseException) -> tuple[bool, str | None]:
+    return False, None
+
+
+def _carried(value: str) -> bool:
+    return value.isascii() and _HEADER_VALUE.fullmatch(value) is not None
 
 
 class OpenAILeafBase:
@@ -98,9 +116,31 @@ class OpenAILeafBase:
         if fresh:
             self._client = self._create()
         if self._client.is_closed():
-            raise ProviderError("the client is closed")
+            raise ProviderError("the client is closed", holds_for_leaf=True)
         self._loop = loop
-        return await send(deadline, make_call, self._credentials)
+        return await send(deadline, make_call, self._credentials, self._own_refusal)
+
+    def _own_refusal(self, error: BaseException) -> tuple[bool, str | None]:
+        """Whether a request refused as malformed before sending was refused for the leaf's
+        own values, judged by testing them and never by the error's text: a URL refusal
+        when the base URL names no ``http`` or ``https`` scheme or no host, with no
+        diagnosis; any other refusal when the API key, the organization or the project,
+        tested in that order, holds a character an HTTP header cannot carry, with a
+        diagnosis naming that field and quoting nothing."""
+        client = self._client
+        if isinstance(error, _URL_REFUSALS):
+            url = client.base_url
+            return url.scheme not in ("http", "https") or not url.host, None
+        key = getattr(client, "api_key", None)
+        fields = (
+            ("API key", f"Bearer {key}" if isinstance(key, str) else None),
+            ("organization", client.organization),
+            ("project", client.project),
+        )
+        for field, value in fields:
+            if value is not None and not _carried(value):
+                return True, f"the {field} holds a character an HTTP header cannot carry"
+        return False, None
 
     def _credentials(self) -> tuple[str, ...]:
         """The keys the client sends with, read when an error is built, since the SDK can
@@ -143,33 +183,29 @@ async def send(
     deadline: Deadline,
     make_call: Callable[[], Awaitable[object]],
     credentials: Callable[[], tuple[str, ...]] = lambda: (),
+    own_refusal: Judgement = _not_own,
 ) -> httpx2.Response:
     """Make one SDK call under the deadline and return its raw HTTP response.
 
     ``make_call`` starts a ``with_raw_response`` call. A status that is not a success is
     read by :func:`status_error`, a 429 whose error code is ``insufficient_quota`` made not
     retryable; a connection error or timeout is retryable, but a request the client refuses
-    before sending because it is malformed is not (:func:`http.malformed_request`); any
-    other SDK error is not retryable. A bare ``RuntimeError`` the SDK lets through mid-call,
-    the backstop for a connection that died under the client, is :func:`client_failed`'s
-    retryable error, and a subclass propagates. Each error's text has the keys
-    ``credentials`` gives, read when the error is built, filtered out.
+    before sending because it is malformed is not (:func:`http.malformed_request`), and is
+    marked ``holds_for_leaf``, with its diagnosis, where ``own_refusal`` judges it the
+    leaf's own; any other SDK error is not retryable. A bare ``RuntimeError`` the SDK lets
+    through mid-call, the backstop for a connection that died under the client, is
+    :func:`client_failed`'s retryable error, and a subclass propagates. Each error's text
+    has the keys ``credentials`` gives, read when the error is built, filtered out.
     """
     try:
         raw = await within(deadline, make_call())
     except openai.APIStatusError as error:
         raise map_status_error(error, credentials()) from None
-    except UnicodeEncodeError as error:  # a header value the SDK cannot encode, before sending
-        raise cast(
-            ProviderError, http.malformed_request(error, credentials(), holds_for_leaf=False)
-        ) from None
+    except UnicodeEncodeError as error:  # a value the SDK cannot encode, before sending
+        raise cast(ProviderError, _malformed(error, credentials(), own_refusal)) from None
     except openai.APIConnectionError as error:  # APITimeoutError is a subclass
         keys = credentials()
-        malformed = (
-            http.malformed_request(error.__cause__, keys, holds_for_leaf=False)
-            if error.__cause__
-            else None
-        )
+        malformed = _malformed(error.__cause__, keys, own_refusal) if error.__cause__ else None
         if malformed is not None:
             raise malformed from None
         text = _without_keys(str(error), *keys)
@@ -187,12 +223,22 @@ async def send(
     return response
 
 
+def _malformed(
+    error: BaseException, credentials: tuple[str, ...], own_refusal: Judgement
+) -> ProviderError | None:
+    """:func:`http.malformed_request`, marked as ``own_refusal`` judges the refusal."""
+    holds, diagnosis = own_refusal(error)
+    return http.malformed_request(error, credentials, holds_for_leaf=holds, diagnosis=diagnosis)
+
+
 def map_status_error(
     error: openai.APIStatusError, credentials: tuple[str, ...] = ()
 ) -> ProviderError:
     """The status table over the SDK's error, a quota exhausted arriving as 429 made not
-    retryable; a 413 keeps the table's too-large mark, the one size refusal known;
-    ``credentials`` are filtered out of the body's detail, which is kept whole."""
+    retryable and marked ``holds_for_leaf``, as is a 404 whose code is ``model_not_found``,
+    besides the table's own marks; a 413 keeps the table's too-large mark, the one size
+    refusal known; ``credentials`` are filtered out of the body's detail, which is kept
+    whole, the message staying the table's."""
     response = error.response
     mapped = status_error(
         error.status_code,
@@ -201,14 +247,16 @@ def map_status_error(
         error.request_id or None,
         credentials,
     )
-    if error.status_code == 429 and error.code == _QUOTA_CODE:
+    spent = error.status_code == 429 and error.code == _QUOTA_CODE
+    unknown = error.status_code == 404 and error.code == _UNKNOWN_MODEL_CODE
+    if spent or unknown:
         return ProviderError(
-            f"{mapped.message} (quota exhausted)",
-            is_retryable=False,
+            mapped.message,
             retry_after=mapped.retry_after,
-            status_code=429,
+            status_code=error.status_code,
             request_id=mapped.request_id,
-            too_large=mapped.too_large,
+            holds_for_leaf=True,
+            diagnosis=mapped.diagnosis,
         )
     return mapped
 

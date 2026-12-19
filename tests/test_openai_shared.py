@@ -30,7 +30,7 @@ from idia.providers import _openai
 from idia.providers._openai import OpenAIEstimator, send
 from idia.providers.chat.openai import OpenAIChat
 from idia.providers.openai_decisions import OpenAIDecisions
-from tests._openai_cases import decisions_request
+from tests._openai_cases import chat_request, decisions_request
 from tests._support import png_header
 
 _REQUEST = decisions_request("noul")
@@ -124,14 +124,55 @@ def test_no_other_status_is_marked_too_large(status: int) -> None:
     assert not _raised(_wire(status, _error("context_length_exceeded"))).too_large
 
 
-def test_a_quota_exhausted_arriving_as_429_is_not_retryable() -> None:
-    error = _raised(_wire(429, _error("insufficient_quota"), {"retry-after": "3"}))
+def test_a_quota_exhausted_arriving_as_429_is_not_retryable_and_holds_for_the_leaf() -> None:
+    """The rebuild keeps the table's fields and the wire's message as it came."""
+    body = {"error": {"message": "You exceeded your current quota.", "code": "insufficient_quota"}}
+    error = _raised(_wire(429, body, {"retry-after": "3"}))
     assert error.status_code == 429
     assert not error.is_retryable
     assert error.retry_after == 3.0
     assert error.request_id == "req-9"
-    assert "quota" in error.message
+    assert error.message.startswith("HTTP 429: ")
+    assert error.message.endswith('"code":"insufficient_quota"}')
+    assert "You exceeded your current quota." in error.message
     assert not error.too_large
+    assert (error.holds_for_leaf, error.diagnosis) == (True, None)
+
+
+@pytest.mark.parametrize(
+    ("status", "code"),
+    [
+        (401, "invalid_api_key"),
+        (403, "unsupported_country_region_territory"),
+        (404, "model_not_found"),
+        (429, "insufficient_quota"),
+    ],
+)
+def test_an_error_its_next_call_would_meet_too_is_marked(status: int, code: str) -> None:
+    error = _raised(_wire(status, _error(code)))
+    assert (error.holds_for_leaf, error.is_retryable, error.diagnosis) == (True, False, None)
+    assert error.message.startswith(f"HTTP {status}: ")
+    assert error.message.endswith(f'"code":"{code}"}}')
+
+
+@pytest.mark.parametrize(
+    ("status", "code"),
+    [
+        (400, "image_patch_limit_exceeded"),
+        (400, "array_above_max_length"),
+        (400, None),
+        (404, None),
+        (404, "not_found"),
+        (408, None),
+        (413, "request_too_large"),
+        (429, "rate_limit_exceeded"),
+        (500, "server_error"),
+        (503, "insufficient_quota"),
+    ],
+)
+def test_no_other_status_error_is_marked(status: int, code: str | None) -> None:
+    error = _raised(_wire(status, _error(code)))
+    assert (error.holds_for_leaf, error.diagnosis) == (False, None)
 
 
 @pytest.mark.parametrize(
@@ -200,6 +241,8 @@ def test_a_malformed_request_the_sdk_refuses_is_not_retried() -> None:
     error = _raised(_over(handle, api_key="k"))
     assert (error.is_retryable, error.status_code) == (False, None)
     assert error.message == "the request is malformed: LocalProtocolError"
+    # The leaf's own headers pass its test, so the refusal is not read as its own.
+    assert (error.holds_for_leaf, error.diagnosis) == (False, None)
 
 
 def test_a_key_the_sdk_cannot_encode_is_a_malformed_request_quoting_nothing() -> None:
@@ -208,13 +251,124 @@ def test_a_key_the_sdk_cannot_encode_is_a_malformed_request_quoting_nothing() ->
         False,
         "the request is malformed: UnicodeEncodeError",
     )
+    assert error.holds_for_leaf
+    assert error.diagnosis == "the API key holds a character an HTTP header cannot carry"
 
 
-def test_a_base_url_with_no_scheme_is_a_malformed_request_keeping_its_reason() -> None:
+def _refusing(request: httpx2.Request) -> httpx2.Response:
+    """What the real transport does with a header value it cannot carry, quoting it."""
+    raise httpx2.LocalProtocolError(f"Illegal header value {list(request.headers.raw)!r}")
+
+
+_KEY: Final = "sk-proj-abcdefghijklmnopqrstuvwxyz012345"
+
+
+@pytest.mark.parametrize(
+    ("options", "field"),
+    [
+        pytest.param({"api_key": f"{_KEY}\nX"}, "API key", id="key-line-break"),
+        pytest.param({"api_key": f"{_KEY} "}, "API key", id="key-trailing-space"),
+        pytest.param({"api_key": "k", "organization": "org-1\r\n"}, "organization", id="org"),
+        pytest.param(
+            {"api_key": "k", "organization": "org-\u00e9"}, "organization", id="org-non-ascii"
+        ),
+        pytest.param({"api_key": "k", "project": "\x00proj"}, "project", id="project"),
+        pytest.param({"api_key": "k", "project": "pr\u00f6j"}, "project", id="project-non-ascii"),
+    ],
+)
+def test_a_header_value_of_the_leafs_own_it_cannot_carry_is_marked_with_its_field(
+    options: dict[str, str], field: str
+) -> None:
+    """Judged by testing the leaf's own values, never by the refusal's text; the diagnosis
+    names the field and quotes nothing."""
+    error = _raised(_over(_refusing, **options))
+    assert error.message.startswith("the request is malformed: ")
+    assert (error.is_retryable, error.status_code, error.holds_for_leaf) == (False, None, True)
+    assert error.diagnosis == f"the {field} holds a character an HTTP header cannot carry"
+    assert _KEY not in str(error)
+
+
+def test_a_key_quoted_in_a_diagnosis_would_be_filtered() -> None:
+    """The diagnosis goes through the same filter as the message."""
+
+    async def make_call() -> object:
+        raise UnicodeEncodeError("ascii", "x", 0, 1, "no")
+
+    with pytest.raises(ProviderError) as raised:
+        asyncio.run(
+            send(Deadline.after(5), make_call, lambda: (_KEY,), lambda _: (True, f"held {_KEY}"))
+        )
+    assert raised.value.diagnosis == "held <filtered>"
+
+
+def test_a_value_of_the_body_the_client_cannot_encode_is_not_marked() -> None:
+    """The leaf's own values pass, so the refusal turns on what this call carried."""
+
+    async def make_call() -> object:
+        raise UnicodeEncodeError("utf-8", "\ud800", 0, 1, "surrogates not allowed")
+
+    with pytest.raises(ProviderError) as raised:
+        asyncio.run(send(Deadline.after(5), make_call))
+    error = raised.value
+    assert error.message == "the request is malformed: UnicodeEncodeError"
+    assert (error.is_retryable, error.holds_for_leaf, error.diagnosis) == (False, False, None)
+
+
+@pytest.mark.parametrize("base_url", ["wire.test/", "ftp://wire.test/"])
+def test_a_base_url_the_client_cannot_use_is_a_malformed_request_keeping_its_reason(
+    base_url: str,
+) -> None:
     # The real transport refuses the scheme before connecting; a mock transport would not.
-    error = _raised(AsyncOpenAI(api_key="k", base_url="wire.test/"))
+    error = _raised(AsyncOpenAI(api_key="k", base_url=base_url))
     assert (error.is_retryable, error.status_code) == (False, None)
     assert error.message.startswith("the request is malformed: UnsupportedProtocol: ")
+    assert (error.holds_for_leaf, error.diagnosis) == (True, None)
+
+
+def test_a_url_refusal_with_a_usable_base_url_is_not_the_leafs_own() -> None:
+    leaf = OpenAIDecisions(client=_over(_never, api_key="k", base_url="https://wire.test/v1"))
+    assert leaf._own_refusal(httpx2.InvalidURL("the path cannot be parsed")) == (False, None)
+
+
+def test_a_url_refusal_with_a_base_url_naming_no_host_is_the_leafs_own() -> None:
+    leaf = OpenAIDecisions(client=_over(_never, api_key="k", base_url="https://:80/"))
+    assert leaf._own_refusal(httpx2.UnsupportedProtocol("no host")) == (True, None)
+
+
+def test_the_chat_leaf_marks_a_header_value_of_its_own_alike() -> None:
+    leaf = OpenAIChat(model="gpt-4.1", client=_over(_never, api_key="k", project="pr\u00f6j"))
+    with pytest.raises(ProviderError) as raised:
+        asyncio.run(leaf.call(chat_request("noul"), Deadline.after(5)))
+    assert raised.value.holds_for_leaf
+    assert raised.value.diagnosis == "the project holds a character an HTTP header cannot carry"
+
+
+@pytest.mark.parametrize(
+    ("make_error", "retryable"),
+    [
+        pytest.param(lambda: httpx2.ConnectError("refused"), True, id="connection"),
+        pytest.param(lambda: httpx2.ReadTimeout("slow"), True, id="timeout"),
+        pytest.param(lambda: RuntimeError("Event loop is closed"), True, id="backstop"),
+    ],
+)
+def test_a_failure_with_no_status_is_not_marked_even_with_a_bad_own_value(
+    make_error: Callable[[], Exception], retryable: bool
+) -> None:
+    def handle(request: httpx2.Request) -> httpx2.Response:
+        raise make_error()
+
+    error = _raised(_over(handle, api_key="k", organization="org-1\n"))
+    assert (error.is_retryable, error.holds_for_leaf, error.diagnosis) == (retryable, False, None)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [b"not json", {"model": "gpt-6-luna"}],
+    ids=["not-json", "no-answers"],
+)
+def test_an_unreadable_body_is_not_marked(body: object) -> None:
+    error = _raised(_wire(200, body))
+    assert (error.is_retryable, error.holds_for_leaf, error.diagnosis) == (False, False, None)
 
 
 def test_a_plain_connection_error_from_the_sdk_stays_retryable() -> None:
