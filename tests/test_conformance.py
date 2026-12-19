@@ -744,11 +744,11 @@ def test_p19_compares_errors_by_their_fields() -> None:
 
 class CredentialFailureHarness(ScriptedHarness):
     """The scripted wire whose recorded failure is a credential error: a 401, not
-    retryable."""
+    retryable, that the leaf marks as holding for it."""
 
     def _item(self, exchange: Exchange, wire_request: WireRequest) -> Item:
         if isinstance(exchange, Failure):
-            return ProviderError("credentials refused", status_code=401)
+            return ProviderError("credentials refused", status_code=401, holds_for_leaf=True)
         return super()._item(exchange, wire_request)
 
 

@@ -2112,7 +2112,8 @@ class Outcome:
     def attempts(self) -> int:
         """How many calls were made: every failed attempt, plus one when the request was
         answered. The dispatcher lists every failed attempt, so nothing is stored. It is 0
-        for a wire request never sent: past the deadline, or after a credential error."""
+        for a wire request never sent: past the deadline, or after an error the leaf marked as
+        holding for it."""
         return len(self.failed_attempts) + (1 if self.error is None else 0)
 
 

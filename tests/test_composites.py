@@ -18,6 +18,7 @@ from idia import (
     WARNING_OVERFLOW_POLICY,
     WARNING_UNCHECKED_LIMIT,
     Capabilities,
+    ConcurrencyLimit,
     Deadline,
     Dispatcher,
     DoesNotFit,
@@ -330,6 +331,30 @@ def test_router_all_members_failing_raises_request_failed() -> None:
     assert dict(response.answers) == {}
 
 
+def test_a_marked_error_stops_only_its_own_members_plan_in_a_router() -> None:
+    refused = ProviderError("HTTP 401: invalid key", status_code=401, holds_for_leaf=True)
+    a_leaf = Scripted(
+        name="a", model="a-1", capabilities=capabilities(max_questions=1), script=[refused]
+    )
+    a = Dispatcher(a_leaf, retry=QUICK, concurrency=ConcurrencyLimit(1))
+    b_leaf, b = _member("b", max_questions=1)
+    response = _run(
+        Router({"noul": a, "choice": b}),
+        request(noul("x"), noul("y"), choice("z"), choice("w")),
+    )
+    # a's second wire request is left unsent; b makes every call of its own plan.
+    assert len(a_leaf.calls) == 1
+    assert len(b_leaf.calls) == 2
+    assert [(o.provider, o.attempts) for o in response.outcomes] == [
+        ("a", 1),
+        ("a", 0),
+        ("b", 1),
+        ("b", 1),
+    ]
+    assert response.outcomes[1].error is refused
+    assert set(response.answers) == {"z", "w"}
+
+
 def test_router_response_warnings_are_the_members_concatenated() -> None:
     def shortening(name: str) -> Dispatcher:
         leaf = Scripted(
@@ -456,6 +481,18 @@ def test_fallback_all_members_failing_carries_every_members_outcomes() -> None:
     assert [outcome.provider for outcome in response.outcomes] == ["a", "b"]
     assert [outcome.error is not None for outcome in response.outcomes] == [True, True]
     assert dict(response.answers) == {}
+
+
+def test_a_fallback_tries_its_next_member_after_a_marked_error() -> None:
+    refused = ProviderError("HTTP 403: forbidden", status_code=403, holds_for_leaf=True)
+    a_leaf, a = _member("a", [refused])
+    b_leaf, b = _member("b")
+    response = _run(Fallback([a, b]), request())
+    assert len(a_leaf.calls) == 1
+    assert len(b_leaf.calls) == 1
+    assert response.outcomes[-1].provider == "b"
+    assert response.outcomes[-1].error is None
+    assert response.outcomes[-1].failed_attempts[0].error is refused
 
 
 def test_a_composite_has_no_public_plan() -> None:
