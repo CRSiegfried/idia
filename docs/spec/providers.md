@@ -396,7 +396,7 @@ The leaf makes no further call to diagnose an error.
 | `max_questions` | 10 |
 | `max_text_parts`, `max_images`, `max_images_per_question` | 0 |
 | `max_image_bytes`, `max_total_image_bytes`, `min_image_side`, `max_image_side`, `max_image_pixels`, `max_image_tiles` | 0; `image_tile_side` none; `image_media_types` none |
-| `max_labels`, `max_levels`, `min_levels` | 16, 16, 2: eleven levels were answered and seventeen refused with 422 naming at most 16, as LangChain documents, where OpenRouter's model page gives 10 |
+| `max_labels`, `max_levels`, `min_levels` | 16, 16, 2: eleven and sixteen levels were answered and seventeen refused with 422 naming at most 16, as LangChain documents, where OpenRouter's model page gives 10 |
 | `max_total_options`, `key_patterns` | `UNBOUNDED`, none |
 | `value_types`, `list_value_types` | empty: no extraction |
 | `confidence` | `choice` and `score`: `undocumented` (the model gives it, by no published formula); none for `noul` |
