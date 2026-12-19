@@ -975,6 +975,28 @@ def test_an_error_status_carries_the_request_id() -> None:
     assert (error.status_code, error.request_id, error.is_retryable) == (401, "r-401", False)
 
 
+@pytest.mark.parametrize("status", [401, 403])
+def test_a_401_or_403_keeps_the_tables_mark_with_no_diagnosis(status: int) -> None:
+    error = _raised(Wire({"detail": "nope"}, status=status).leaf(), _one(_NOUL))
+    assert (error.holds_for_leaf, error.diagnosis, error.is_retryable) == (True, None, False)
+
+
+@pytest.mark.parametrize(
+    ("status", "body"),
+    [
+        (400, {"detail": {"error_type": "max_tokens_exceeded"}}),
+        (400, {"detail": "bad"}),
+        (404, {"detail": "no such model"}),
+        (413, {"detail": "too big"}),
+        (429, {"error": "quota exceeded"}),
+        (500, {"detail": "boom"}),
+    ],
+)
+def test_no_other_status_holds_for_the_leaf(status: int, body: object) -> None:
+    error = _raised(Wire(body, status=status).leaf(), _one(_NOUL))
+    assert (error.holds_for_leaf, error.diagnosis) == (False, None)
+
+
 def test_every_429_is_retryable_until_a_quota_body_is_known() -> None:
     wire = Wire({"error": "quota exceeded"}, status=429, headers={"retry-after-ms": "250"})
     error = _raised(wire.leaf(), _one(_NOUL))
@@ -1214,6 +1236,38 @@ def test_the_too_large_mark_keeps_every_other_field_of_the_inherited_error() -> 
     base = HttpLeaf.map_status(leaf, response)
     marked = leaf.map_status(response)
     assert (base.too_large, marked.too_large) == (False, True)
+    assert {k: v for k, v in vars(marked).items() if k != "too_large"} == {
+        k: v for k, v in vars(base).items() if k != "too_large"
+    }
+    assert str(marked) == str(base)
+
+
+def test_the_too_large_mark_keeps_a_diagnosis_the_inherited_error_carries(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every field of the inherited error survives the rebuild, ``diagnosis`` and
+    ``holds_for_leaf`` among them, compared field by field so a field added later is
+    caught too."""
+    response = httpx2.Response(
+        400,
+        json={"detail": {"error_type": "max_tokens_exceeded"}},
+        request=httpx2.Request("POST", "https://example.invalid/"),
+    )
+    base = ProviderError(
+        "HTTP 400: over",
+        status_code=400,
+        request_id="req-1",
+        retry_after=3.0,
+        diagnosis="the question is over the limit",
+    )
+
+    def inherited(self: HttpLeaf, response: httpx2.Response) -> ProviderError:
+        return base
+
+    monkeypatch.setattr(HttpLeaf, "map_status", inherited)
+    marked = Wire({}).leaf().map_status(response)
+    assert marked is not base
+    assert (marked.too_large, marked.diagnosis) == (True, "the question is over the limit")
     assert {k: v for k, v in vars(marked).items() if k != "too_large"} == {
         k: v for k, v in vars(base).items() if k != "too_large"
     }

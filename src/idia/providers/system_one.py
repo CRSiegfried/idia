@@ -484,6 +484,8 @@ class SystemOne(HttpLeaf):
             status_code=base.status_code,
             request_id=base.request_id,
             too_large=True,
+            holds_for_leaf=base.holds_for_leaf,
+            diagnosis=base.diagnosis,
         )
 
     def _top_level(
