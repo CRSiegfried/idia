@@ -719,7 +719,7 @@ def test_256_values_are_refused_by_the_wire_and_by_preflight_first() -> None:
     assert refused.value.check == "max_labels"
 
 
-def test_an_unknown_model_is_sent_as_given_and_its_404_is_not_retried() -> None:
+def test_an_unknown_model_is_sent_as_given_and_its_404_holds_for_the_leaf() -> None:
     cassette = load(DECISIONS_DIR, UNKNOWN_MODEL)
     response = cassette["response"]
     wire = Wire(
@@ -732,6 +732,7 @@ def test_an_unknown_model_is_sent_as_given_and_its_404_is_not_retried() -> None:
     assert error.request_id == response["headers"]["x-request-id"]
     assert error.message.startswith("HTTP 404: ")
     assert "model_not_found" in error.message
+    assert (error.holds_for_leaf, error.diagnosis) == (True, None)
     assert body_key(wire.body_sent) == body_key(cassette["request"]["body"])
     assert wire.body_sent["model"] == UNKNOWN_MODEL_NAME
     assert cassette["expected"] is None
