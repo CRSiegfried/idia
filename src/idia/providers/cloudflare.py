@@ -628,7 +628,9 @@ class _CloudflareLeaf(HttpLeaf):
             for cause, text in ((quota, _QUOTA_DIAGNOSIS), (unknown_model, _MODEL_DIAGNOSIS))
             if cause
         ]
-        diagnosis = _without_keys("; ".join(causes)) if by_code else base.diagnosis
+        diagnosis = (
+            _without_keys("; ".join(causes), *self._credentials) if by_code else base.diagnosis
+        )
         return ProviderError(
             f"HTTP {response.status_code}: {detail}",
             is_retryable=base.is_retryable and not quota and not past_context and not holds,
